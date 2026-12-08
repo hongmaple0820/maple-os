@@ -239,6 +239,16 @@ mod platform {
     const WS_EX_NOACTIVATE: isize = 0x0800_0000;
     const WS_EX_NOREDIRECTIONBITMAP: isize = 0x0020_0000;
     const WS_EX_APPWINDOW: isize = 0x0004_0000;
+    const WS_EX_WINDOWEDGE: isize = 0x0000_0100;
+    const WS_EX_CLIENTEDGE: isize = 0x0000_0200;
+    const WS_EX_DLGMODALFRAME: isize = 0x0000_0001;
+    const WS_EX_STATICEDGE: isize = 0x0002_0000;
+
+    const FORBIDDEN_EX: isize = WS_EX_WINDOWEDGE
+        | WS_EX_CLIENTEDGE
+        | WS_EX_DLGMODALFRAME
+        | WS_EX_STATICEDGE
+        | WS_EX_APPWINDOW;
 
     const SWP_NOSIZE: u32 = 0x0001;
     const SWP_NOMOVE: u32 = 0x0002;
@@ -256,7 +266,7 @@ mod platform {
     const VK_MENU: i32 = 0x12;
     const VK_RCONTROL: i32 = 0xA3;
 
-    pub fn apply_stage_chrome(window: &Window, click_through: bool) {
+    pub fn apply_stage_chrome(window: &Window) {
         let hwnd = window.hwnd();
         if hwnd == 0 {
             return;
@@ -268,16 +278,8 @@ mod platform {
             SetWindowLongPtrW(hwnd, GWL_STYLE, style as usize as isize);
 
             let mut ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            ex &= !WS_EX_APPWINDOW;
-            ex |= WS_EX_TOOLWINDOW
-                | WS_EX_LAYERED
-                | WS_EX_NOACTIVATE
-                | WS_EX_NOREDIRECTIONBITMAP;
-            if click_through {
-                ex |= WS_EX_TRANSPARENT;
-            } else {
-                ex &= !WS_EX_TRANSPARENT;
-            }
+            ex &= !FORBIDDEN_EX;
+            ex |= WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP;
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
             SetWindowPos(
                 hwnd,
@@ -289,6 +291,19 @@ mod platform {
                 SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
         }
+    }
+
+    pub fn enable_stage_overlay_exstyle(window: &Window, click_through: bool) {
+        let hwnd = window.hwnd();
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            let mut ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            ex |= WS_EX_NOACTIVATE;
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+        }
+        let _ = set_click_through(window, click_through);
     }
 
     pub fn set_window_visible_noactivate(window: &Window, visible: bool) {
@@ -323,9 +338,8 @@ mod platform {
         }
         let mut ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
         if on {
-            ex |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            ex |= WS_EX_TRANSPARENT | WS_EX_LAYERED;
         } else {
-            ex |= WS_EX_LAYERED;
             ex &= !WS_EX_TRANSPARENT;
         }
         unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex) };
@@ -427,8 +441,10 @@ mod platform {
     use tao::dpi::{LogicalPosition, LogicalSize};
     use tao::window::Window;
 
-    pub fn apply_stage_chrome(_window: &Window, click_through: bool) {
-        let _ = set_click_through(_window, click_through);
+    pub fn apply_stage_chrome(_window: &Window) {}
+
+    pub fn enable_stage_overlay_exstyle(window: &Window, click_through: bool) {
+        let _ = set_click_through(window, click_through);
     }
 
     pub fn set_window_visible_noactivate(window: &Window, visible: bool) {
@@ -776,14 +792,7 @@ fn main() {
             }
         };
 
-        platform::apply_stage_chrome(&window, true);
-        platform::set_window_bounds_logical(
-            &window,
-            placed.work_area.x,
-            placed.work_area.y,
-            placed.work_area.w,
-            placed.work_area.h,
-        );
+        platform::apply_stage_chrome(&window);
 
         let queue_ref = Rc::clone(&ipc_queue);
         let mon_id_for_ipc = mon_id.clone();
@@ -827,6 +836,15 @@ fn main() {
             }
         };
 
+        platform::set_window_bounds_logical(
+            &window,
+            placed.work_area.x,
+            placed.work_area.y,
+            placed.work_area.w,
+            placed.work_area.h,
+        );
+        platform::enable_stage_overlay_exstyle(&window, true);
+
         stages.push(DisplayStage {
             placement: placed,
             window,
@@ -836,11 +854,6 @@ fn main() {
             visible: false,
             saved_foreground: None,
         });
-    }
-
-    if stages.is_empty() {
-        eprintln!("No display stages could be initialized.");
-        std::process::exit(1);
     }
 
     let tray_handle = tray::build();
@@ -854,6 +867,11 @@ fn main() {
             &init_js,
             &ipc_queue,
         );
+    }
+
+    if stages.is_empty() && cockpit_window.is_none() {
+        eprintln!("No display stages or cockpit window could be initialized.");
+        std::process::exit(1);
     }
 
     let started_at = Instant::now();
