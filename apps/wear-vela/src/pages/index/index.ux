@@ -1,0 +1,47 @@
+<template>
+  <div class="oled-root">
+    <text class="header">{{title}}</text>
+    <text class="status">{{busy}} busy · {{qMinText}}</text>
+    <div class="card" if="{{hasAsk}}">
+      <text class="actor">{{ask.nd}} · {{ask.ag}}</text>
+      <text class="summary">{{ask.sm}}</text>
+      <text class="warn" if="{{circuitBroken}}">{{warnText}}</text>
+      <div class="actions">
+        <input class="btn-allow" type="button" value="{{allowLabel}}" if="{{canApproveOnWrist}}" onclick="onAllow" />
+        <input class="btn-deny" type="button" value="{{denyLabel}}" onclick="onDeny" />
+      </div>
+    </div>
+    <text class="idle" else>{{idleText}}</text>
+  </div>
+</template>
+
+<style>
+  .oled-root {
+    width: 192px;
+    height: 490px;
+    background-color: #000000;
+    flex-direction: column;
+    padding: 18px 12px;
+  }
+  .header { color: #e2e8f0; font-size: 20px; font-weight: bold; }
+  .status { color: #38bdf8; font-size: 15px; margin-top: 6px; }
+  .card { margin-top: 14px; padding: 10px; background-color: #0b0f17; border-radius: 14px; flex-direction: column; }
+  .actor { color: #fbbf24; font-size: 14px; }
+  .summary { color: #f8fafc; font-size: 16px; margin-top: 6px; }
+  .warn { color: #fb7185; font-size: 14px; margin-top: 8px; }
+  .actions { flex-direction: column; margin-top: 12px; }
+  .btn-allow { background-color: #10b981; color: #000000; height: 48px; border-radius: 24px; margin-bottom: 8px; }
+  .btn-deny { background-color: #ef4444; color: #ffffff; height: 48px; border-radius: 24px; }
+  .idle { color: #64748b; font-size: 16px; margin-top: 32px; }
+</style>
+
+<script>
+  import { createVelaController } from "../../lib/vela-controller.mjs";
+  export default {
+    private: { title: "Magpie Deck", busy: 0, qMinText: "--%", hasAsk: false, ask: null, circuitBroken: false, canApproveOnWrist: false, warnText: "", allowLabel: "Allow", denyLabel: "Deny", idleText: "All quiet" },
+    onInit() { this.ctrl = createVelaController({ locale: "zh" }); },
+    onFrame(raw) { Object.assign(this, this.ctrl.applyCompactFrame(raw)); },
+    onAllow() { return this.ctrl.buildDecisionPayload("allow-once"); },
+    onDeny() { return this.ctrl.buildDecisionPayload("deny"); }
+  };
+</script>

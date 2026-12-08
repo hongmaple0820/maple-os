@@ -1,0 +1,7 @@
+{
+  "modelVersion": "5.0.2",
+  "name": "magpie_deck_harmony",
+  "version": "0.1.0",
+  "description": "Magpie Deck HarmonyOS Wear Engine companion app",
+  "dependencies": {}
+}
