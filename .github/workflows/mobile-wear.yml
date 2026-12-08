@@ -1,0 +1,46 @@
+name: mobile-wear
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - 'apps/mobile/**'
+      - 'apps/wear-vela/**'
+      - 'apps/wear-harmony/**'
+      - 'apps/wear-watchos/**'
+      - '.github/workflows/mobile-wear.yml'
+  workflow_dispatch:
+
+jobs:
+  android-and-vela:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Link workspace and build Xiaomi Vela .rpk
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          node apps/wear-vela/scripts/build-rpk.mjs
+      - name: Build Android APK and run JUnit tests
+        working-directory: apps/mobile/android
+        run: gradle assembleDebug testDebugUnitTest --no-daemon
+
+  apple-watchos-ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run MagpieWatchCore SwiftPM tests
+        working-directory: apps/wear-watchos
+        run: swift test
+      - name: Validate XcodeGen project.yml
+        working-directory: apps/mobile/ios
+        run: |
+          brew install xcodegen
+          xcodegen generate

@@ -1,0 +1,40 @@
+{
+  "name": "magpie-deck",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Magpie Deck (鹊枢) — cross-device multi-agent command deck, desktop HUD, multi-pet stage, and microkernel daemon",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "鸿枫 / hongmaple <2496155694@qq.com> (https://scale-os.hongmaple.top/)",
+  "homepage": "https://hongmaple0820.github.io/magpie-deck/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hongmaple0820/magpie-deck.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hongmaple0820/magpie-deck/issues"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "plugins/*"
+  ],
+  "scripts": {
+    "test": "node scripts/test-all.mjs",
+    "check:honesty": "node scripts/check-honesty.mjs",
+    "check:compliance": "node scripts/check-compliance.mjs",
+    "smoke:handshake": "node scripts/smoke-handshake.mjs",
+    "soak:test": "node scripts/soak-compressed.mjs",
+    "dev:demo": "node scripts/dev-demo.mjs",
+    "release:dry": "node scripts/release.mjs --mode split --dry-run --allow-dirty",
+    "release:pack": "node scripts/release.mjs --mode pack --allow-dirty",
+    "release:test": "node --test scripts/release.test.mjs",
+    "install:test": "node --test scripts/install-lifecycle.test.mjs",
+    "build:android": "node scripts/build-mobile-wear.mjs --target android",
+    "build:harmony": "node scripts/build-mobile-wear.mjs --target harmony",
+    "build:vela": "node apps/wear-vela/scripts/build-rpk.mjs"
+  }
+}

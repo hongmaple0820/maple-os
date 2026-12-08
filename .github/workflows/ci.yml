@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node-version: [22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Link workspace packages
+        run: npm install --no-audit --no-fund --ignore-scripts
+
+      - name: Run workspace unit & integration tests
+        run: npm test
+
+      - name: Run honesty invariant gate
+        run: npm run check:honesty
+
+      - name: Run maple-strike compliance gate
+        run: npm run check:compliance
+
+      - name: Run daemon handshake & 10-MCP smoke check
+        run: npm run smoke:handshake
+
+      - name: Run compressed soak stability check
+        run: npm run soak:test
