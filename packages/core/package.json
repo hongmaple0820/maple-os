@@ -1,0 +1,26 @@
+{
+  "name": "@magpie-deck/core",
+  "version": "0.1.0",
+  "description": "Microkernel core for Magpie Deck (鹊枢): SQLite WAL storage, RingBuffer, TruthEngine, ApprovalGate, UsageLedger, MeshNode, and dual-tier PluginHost.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "鸿枫 / hongmaple <2496155694@qq.com> (https://scale-os.hongmaple.top/)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hongmaple0820/magpie-deck.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@magpie-deck/contracts": "*",
+    "@magpie-deck/i18n": "*",
+    "@magpie-deck/plugin-sdk": "*"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

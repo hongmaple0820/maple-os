@@ -1,0 +1,25 @@
+{
+  "name": "@magpie-deck/contracts",
+  "version": "0.1.0",
+  "description": "Shared protocol schemas, enums, SQLite DDL, MCP contracts, and pure validators for Magpie Deck.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "鸿枫 / hongmaple <2496155694@qq.com> (https://scale-os.hongmaple.top/)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hongmaple0820/magpie-deck.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./enums": "./src/enums.mjs",
+    "./sql-schema": "./src/sql-schema.mjs",
+    "./mcp-contracts": "./src/mcp-contracts.mjs",
+    "./validators": "./src/validators.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
