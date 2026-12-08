@@ -1,0 +1,129 @@
+html,
+body.stage-body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+
+.stage-root {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  background: transparent;
+  overflow: hidden;
+}
+
+.stage-hud-slot {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+}
+
+.stage-status-pill {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 20;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.obs-privacy-banner {
+  position: fixed;
+  top: 10px;
+  left: 12px;
+  z-index: 25;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  color: #a7f3d0;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+.stage-pets-layer,
+.stage-bubbles-layer,
+.stage-planes-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.stage-pet {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: left 240ms ease, top 240ms ease;
+}
+
+.pet-nameplate {
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stage-bubble {
+  position: absolute;
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  border-radius: 12px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.35);
+}
+
+.stage-bubble.kind-waiting {
+  border-color: rgba(245, 158, 11, 0.72);
+}
+
+.stage-bubble.kind-happy {
+  border-color: rgba(16, 185, 129, 0.72);
+}
+
+.paper-plane-node {
+  position: absolute;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 10px rgba(34, 211, 238, 0.45));
+}
+
+.state-NeedsYouAlert .pet-sprite {
+  animation: magpie-hop 0.7s ease-in-out infinite alternate;
+}
+
+.state-HappyCelebrate .pet-sprite {
+  animation: magpie-cheer 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes magpie-hop {
+  from { transform: translateY(0); }
+  to { transform: translateY(-7px); }
+}
+
+@keyframes magpie-cheer {
+  from { transform: translateY(0) rotate(-5deg); }
+  to { transform: translateY(-5px) rotate(5deg); }
+}

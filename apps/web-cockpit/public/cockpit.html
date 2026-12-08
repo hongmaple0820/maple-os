@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Magpie Deck — Command Cockpit</title>
+  <link rel="stylesheet" href="hud.css">
+  <link rel="stylesheet" href="cockpit.css">
+</head>
+<body class="cockpit-body">
+  <header class="cockpit-header">
+    <div class="brand-block">
+      <div class="brand-title" id="brand-title">Magpie Deck</div>
+      <div class="brand-sub" id="brand-sub">Multi-Agent Command Cockpit</div>
+    </div>
+    <div class="header-controls">
+      <span id="conn-pill" class="mh-pill">Reconnecting...</span>
+      <select id="hud-mode-select" class="ctrl-select" aria-label="HUD Mode">
+        <option value="bar">Bar</option>
+        <option value="notch">Notch</option>
+        <option value="orb">Orb</option>
+        <option value="dock">Dock</option>
+      </select>
+      <button id="locale-btn" class="mh-btn xs" type="button">EN / 中文</button>
+      <select id="theme-select" class="ctrl-select" aria-label="Theme">
+        <option value="auto">Auto</option>
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+      </select>
+      <button id="privacy-btn" class="mh-btn xs" type="button">Privacy</button>
+      <button id="shield-btn" class="mh-btn xs" type="button">Focus Shield</button>
+      <a class="mh-btn xs link-btn" href="stage.html" target="_blank" rel="noopener">Stage</a>
+      <a class="mh-btn xs link-btn" href="stage/obs" target="_blank" rel="noopener">OBS</a>
+    </div>
+  </header>
+
+  <nav class="cockpit-tabs" role="tablist">
+    <button class="tab-btn active" data-tab="overview" type="button">Cockpit</button>
+    <button class="tab-btn" data-tab="workbench" type="button">Workbench</button>
+    <button class="tab-btn" data-tab="receipt" type="button">3D Handover Receipt</button>
+    <button class="tab-btn" data-tab="stage" type="button">Live Stage</button>
+    <button class="tab-btn" data-tab="plugins" type="button">Plugin Sandbox</button>
+  </nav>
+
+  <main class="cockpit-main">
+    <section id="panel-overview" class="tab-panel active">
+      <div class="card">
+        <div class="card-head">
+          <h2>HUD Preview</h2>
+          <div class="btn-row">
+            <button id="pat-pip-btn" class="mh-btn xs primary" type="button">Pat Pip</button>
+            <button id="refresh-btn" class="mh-btn xs" type="button">Refresh</button>
+          </div>
+        </div>
+        <div id="hud-preview-slot" class="hud-preview-slot"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2 id="approvals-title">Pending Approvals</h2></div>
+          <div id="approvals-list" class="list-stack"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 id="quotas-title">Quotas & Usage</h2></div>
+          <div id="quotas-list" class="list-stack"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2 id="sessions-title">Agent Sessions</h2></div>
+        <div id="sessions-list" class="list-stack"></div>
+      </div>
+    </section>
+
+    <section id="panel-workbench" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <h2 id="wb-title">T3 Workbench (Lazy Loaded)</h2>
+          <div class="btn-row">
+            <button id="wb-load-btn" class="mh-btn xs primary" type="button">Load Workspace</button>
+          </div>
+        </div>
+        <div id="wb-status" class="muted-sub">Idle — activates only when opened.</div>
+        <div id="wb-tree" class="list-stack"></div>
+      </div>
+    </section>
+
+    <section id="panel-receipt" class="tab-panel">
+      <div id="receipt-mount"></div>
+    </section>
+
+    <section id="panel-stage" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <h2 id="stage-panel-title">Multi-Pet Collaborative Stage</h2>
+          <div class="btn-row">
+            <button id="stage-pat-btn" class="mh-btn xs primary" type="button">Pat Pip</button>
+            <button id="stage-social-btn" class="mh-btn xs" type="button">Trigger Pet Chat</button>
+          </div>
+        </div>
+        <div id="stage-preview-canvas" class="stage-preview-box"></div>
+      </div>
+    </section>
+
+    <section id="panel-plugins" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 id="sandbox-title">Sandboxed Plugin UI Slot</h2>
+            <div id="sandbox-sub" class="muted-sub"></div>
+          </div>
+          <button id="sandbox-push-btn" class="mh-btn xs primary" type="button">Push Snapshot</button>
+        </div>
+        <div id="sandbox-mount"></div>
+        <div id="sandbox-log" class="sandbox-log"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="cockpit-footer">
+    <span>Magpie Deck (鹊枢) · Original author: 鸿枫 / hongmaple</span>
+    <span>Magpie Deck Community License v1.0</span>
+  </footer>
+
+  <script type="module" src="cockpit.mjs"></script>
+</body>
+</html>

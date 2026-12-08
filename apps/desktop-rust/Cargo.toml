@@ -1,0 +1,22 @@
+[package]
+name = "magpie-deck-stage"
+version = "0.1.0"
+edition = "2021"
+license-file = "LICENSE"
+authors = ["鸿枫 / hongmaple <2496155694@qq.com>"]
+description = "Magpie Deck (鹊枢) single-transparent-window-per-display native stage shell"
+
+[dependencies]
+tao = "0.37"
+wry = "0.57"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = "0.19"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

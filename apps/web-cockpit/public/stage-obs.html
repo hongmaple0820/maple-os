@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" data-obs="1" data-privacy-forced="1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Magpie Deck — OBS Transparent Broadcast Theater</title>
+  <link rel="stylesheet" href="hud.css">
+  <link rel="stylesheet" href="stage.css">
+</head>
+<body class="stage-body stage-obs">
+  <main id="stage-root" class="stage-root" aria-label="OBS Transparent Broadcast Theater">
+    <div id="obs-banner" class="obs-privacy-banner">OBS Broadcast · Privacy Mask Forced</div>
+    <div id="hud-slot" class="stage-hud-slot"></div>
+    <div id="stage-status-pill" class="stage-status-pill" hidden></div>
+    <div id="pets-layer" class="stage-pets-layer"></div>
+    <div id="bubbles-layer" class="stage-bubbles-layer"></div>
+    <div id="planes-layer" class="stage-planes-layer"></div>
+  </main>
+  <script type="module" src="stage.mjs"></script>
+</body>
+</html>
