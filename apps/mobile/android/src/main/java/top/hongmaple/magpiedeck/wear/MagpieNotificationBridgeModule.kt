@@ -80,6 +80,7 @@ class MagpieNotificationBridgeModule(private val context: Context) {
                 context,
                 notifyId * 10 + 1,
                 Intent(ACTION_DECIDE)
+                    .setPackage(context.packageName)
                     .putExtra(EXTRA_ASK_ID, askId)
                     .putExtra(EXTRA_FENCE_TOKEN, fenceToken)
                     .putExtra(EXTRA_DECISION, "allow-once"),
@@ -92,6 +93,7 @@ class MagpieNotificationBridgeModule(private val context: Context) {
             context,
             notifyId * 10 + 2,
             Intent(ACTION_DECIDE)
+                .setPackage(context.packageName)
                 .putExtra(EXTRA_ASK_ID, askId)
                 .putExtra(EXTRA_FENCE_TOKEN, fenceToken)
                 .putExtra(EXTRA_DECISION, "deny"),
@@ -104,6 +106,7 @@ class MagpieNotificationBridgeModule(private val context: Context) {
             context,
             notifyId * 10 + 3,
             Intent(ACTION_DECIDE)
+                .setPackage(context.packageName)
                 .putExtra(EXTRA_ASK_ID, askId)
                 .putExtra(EXTRA_FENCE_TOKEN, fenceToken)
                 .putExtra(EXTRA_DECISION, "reply"),

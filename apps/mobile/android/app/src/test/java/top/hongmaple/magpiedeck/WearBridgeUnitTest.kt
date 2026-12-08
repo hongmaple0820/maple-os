@@ -64,4 +64,15 @@ class WearBridgeUnitTest {
         assertTrue(client.isHighRiskCircuitBroken(2))
         assertTrue(client.isHighRiskCircuitBroken(3))
     }
+
+    @Test
+    fun parseConnectionInputExtractsTailscaleHostAndFragmentToken() {
+        val (url1, tok1) = MainActivity.parseConnectionInput("http://100.82.139.92:3477/#token=abc_123")
+        assertEquals("http://100.82.139.92:3477", url1)
+        assertEquals("abc_123", tok1)
+
+        val (url2, tok2) = MainActivity.parseConnectionInput("http://192.168.1.6:3477/cockpit.html/", "fallback_tok")
+        assertEquals("http://192.168.1.6:3477", url2)
+        assertEquals("fallback_tok", tok2)
+    }
 }

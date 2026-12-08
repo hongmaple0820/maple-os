@@ -34,6 +34,76 @@ import {
 } from "./lock.mjs";
 import { McpRouterError, createMcpRouter } from "./mcp-router.mjs";
 
+export function isTailscaleIpv4(ip) {
+  if (typeof ip !== "string") return false;
+  const parts = ip.split(".");
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  // Carrier-Grade NAT / Tailscale 100.64.0.0/10
+  return nums[0] === 100 && nums[1] >= 64 && nums[1] <= 127;
+}
+
+export function collectNetworkInfo({ host = "127.0.0.1", port, environmentId, hostName, token } = {}) {
+  const ifaces = os.networkInterfaces();
+  const addresses = [];
+  const seenIps = new Set();
+
+  for (const [iface, entries] of Object.entries(ifaces)) {
+    if (!Array.isArray(entries)) continue;
+    for (const entry of entries) {
+      if (!entry || entry.internal) continue;
+      if (entry.family !== "IPv4" && entry.family !== 4) continue;
+      const ip = entry.address;
+      if (!ip || ip.startsWith("127.") || ip.startsWith("169.254.") || seenIps.has(ip)) continue;
+      seenIps.add(ip);
+      addresses.push({
+        iface,
+        ip,
+        kind: isTailscaleIpv4(ip) ? "tailscale" : "lan",
+      });
+    }
+  }
+
+  addresses.sort((a, b) => {
+    if (a.kind === b.kind) return a.ip.localeCompare(b.ip);
+    return a.kind === "tailscale" ? -1 : 1;
+  });
+
+  const mobileUrls = [];
+  if (Number.isInteger(port) && port > 0) {
+    const suffix = token ? `/#token=${token}` : "/";
+    for (const addr of addresses) {
+      const urlBase = `http://${addr.ip}:${port}`;
+      mobileUrls.push({
+        kind: addr.kind,
+        iface: addr.iface,
+        label: addr.kind === "tailscale" ? `Tailscale (${addr.ip})` : `LAN (${addr.iface}: ${addr.ip})`,
+        baseUrl: urlBase,
+        cockpitUrl: `${urlBase}${suffix}`,
+      });
+    }
+    const adbBase = `http://127.0.0.1:${port}`;
+    mobileUrls.push({
+      kind: "adb",
+      iface: "loopback",
+      label: "ADB USB Reverse (127.0.0.1)",
+      baseUrl: adbBase,
+      cockpitUrl: `${adbBase}${suffix}`,
+    });
+  }
+
+  return {
+    ok: true,
+    host,
+    port,
+    environmentId,
+    hostName,
+    addresses,
+    mobileUrls,
+  };
+}
+
 export const DAEMON_VERSION = "0.1.0";
 export const BRIDGE_PROTOCOL_VERSION = 1;
 const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MiB
@@ -238,6 +308,12 @@ export async function startDaemon({
 
   /** @type {Set<import("node:http").ServerResponse>} */
   const sseClients = new Set();
+  /** @type {Map<string, { clientPlugin: string, connectedAt: number, lastSeenAt: number, toolCalls: number, lastTool?: string }>} */
+  const bridgeClients = new Map();
+
+  function listBridgeClients() {
+    return [...bridgeClients.values()];
+  }
 
   function broadcastEvent(eventName, data) {
     if (sseClients.size === 0) return;
@@ -331,7 +407,7 @@ export async function startDaemon({
     const stageSnap = hudStage.getStageState({ privacyMode });
     const hudSnap = hudStage.getHudSnapshot({ privacyMode });
     broadcastEvent("stage.updated", stageSnap);
-    broadcastEvent("hud.updated", hudSnap);
+    broadcastEvent("hud.updated", { ...hudSnap, bridgeClients: listBridgeClients() });
   }
 
   async function syncHudStage({ broadcast = true } = {}) {
@@ -496,6 +572,20 @@ export async function startDaemon({
           });
           return;
         }
+        const now = Date.now();
+        const pluginName = String(body?.clientPlugin || "unknown-plugin").trim() || "unknown-plugin";
+        const prev = bridgeClients.get(pluginName);
+        bridgeClients.set(pluginName, {
+          clientPlugin: pluginName,
+          connectedAt: prev?.connectedAt ?? now,
+          lastSeenAt: now,
+          toolCalls: prev?.toolCalls ?? 0,
+          ...(prev?.lastTool ? { lastTool: prev.lastTool } : {}),
+        });
+        broadcastEvent("bridge.updated", {
+          bridgeClients: listBridgeClients(),
+          at: now,
+        });
         sendJson(res, 200, {
           ok: true,
           protocolVersion: BRIDGE_PROTOCOL_VERSION,
@@ -537,10 +627,37 @@ export async function startDaemon({
 
         const args = await readJsonBody(req);
         const result = await mcpRouter.invoke(toolName, args);
+        if (bridgeClients.size > 0) {
+          const now = Date.now();
+          for (const client of bridgeClients.values()) {
+            client.toolCalls += 1;
+            client.lastSeenAt = now;
+            client.lastTool = toolName;
+          }
+          broadcastEvent("bridge.updated", {
+            bridgeClients: listBridgeClients(),
+            at: now,
+          });
+        }
         if (toolName === "update_hud_settings" && result?.updated) {
           await syncHudStage({ broadcast: true });
         }
         sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/network-info") {
+        sendJson(
+          res,
+          200,
+          collectNetworkInfo({
+            host,
+            port: actualPort,
+            environmentId,
+            hostName,
+            token: effectiveToken,
+          }),
+        );
         return;
       }
 
@@ -553,7 +670,7 @@ export async function startDaemon({
             ? true
             : Boolean(settings.privacyMode);
         const snap = hudStage.getHudSnapshot({ privacyMode });
-        sendJson(res, 200, { ok: true, ...snap });
+        sendJson(res, 200, { ok: true, ...snap, bridgeClients: listBridgeClients() });
         return;
       }
 

@@ -10,7 +10,7 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startDaemon } from "../apps/daemon/src/index.mjs";
@@ -20,25 +20,63 @@ const REPO_ROOT = resolve(HERE, "..");
 
 function parseArgs(argv = process.argv.slice(2)) {
   const opts = {
+    host: "127.0.0.1",
     port: 3477,
     locale: "zh",
     homeDir: "",
     launchStage: false,
+    openCockpit: false,
     writeInfo: "",
   };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a === "--port" && argv[i + 1]) opts.port = Number(argv[++i]);
+    if (a === "--host" && argv[i + 1]) opts.host = argv[++i];
+    else if (a.startsWith("--host=")) opts.host = a.slice(7);
+    else if (a === "--port" && argv[i + 1]) opts.port = Number(argv[++i]);
     else if (a.startsWith("--port=")) opts.port = Number(a.slice(7));
     else if (a === "--locale" && argv[i + 1]) opts.locale = argv[++i];
     else if (a.startsWith("--locale=")) opts.locale = a.slice(9);
     else if (a === "--home" && argv[i + 1]) opts.homeDir = argv[++i];
     else if (a.startsWith("--home=")) opts.homeDir = a.slice(7);
     else if (a === "--launch-stage") opts.launchStage = true;
+    else if (a === "--open-cockpit" || a === "--cockpit") opts.openCockpit = true;
     else if (a === "--write-info" && argv[i + 1]) opts.writeInfo = argv[++i];
     else if (a.startsWith("--write-info=")) opts.writeInfo = a.slice(13);
   }
   return opts;
+}
+
+function collectMobileConnectUrls(port, token, boundHost) {
+  const urls = [];
+  const seen = new Set();
+  if (boundHost === "0.0.0.0" || boundHost === "::") {
+    for (const [iface, entries] of Object.entries(os.networkInterfaces())) {
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries) {
+        if (!entry || entry.internal) continue;
+        if (entry.family !== "IPv4" && entry.family !== 4) continue;
+        const ip = entry.address;
+        if (!ip || ip.startsWith("127.") || ip.startsWith("169.254.") || seen.has(ip)) continue;
+        seen.add(ip);
+        const parts = ip.split(".").map(Number);
+        const isTs = parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
+        urls.push({
+          kind: isTs ? "tailscale" : "lan",
+          iface,
+          ip,
+          cockpitUrl: `http://${ip}:${port}/#token=${token}`,
+        });
+      }
+    }
+    urls.sort((a, b) => (a.kind === b.kind ? a.ip.localeCompare(b.ip) : a.kind === "tailscale" ? -1 : 1));
+  }
+  urls.push({
+    kind: "adb",
+    iface: "loopback",
+    ip: "127.0.0.1",
+    cockpitUrl: `http://127.0.0.1:${port}/#token=${token}`,
+  });
+  return urls;
 }
 
 const opts = parseArgs();
@@ -59,7 +97,7 @@ writeFileSync(
 
 const daemon = await startDaemon({
   homeDir,
-  host: "127.0.0.1",
+  host: opts.host,
   port: Number.isInteger(opts.port) && opts.port >= 0 ? opts.port : 3477,
   locale: opts.locale,
   priceBook: {
@@ -67,6 +105,8 @@ const daemon = await startDaemon({
     "openai/gpt-5-codex": { inputPer1M: 2.5, outputPer1M: 10.0, cacheReadPer1M: 0.25 },
   },
 });
+
+const localHttpBase = `http://127.0.0.1:${daemon.port}`;
 
 const envId = daemon.environmentId;
 const demoSessions = [
@@ -134,14 +174,14 @@ const authHeaders = {
 };
 
 for (const s of demoSessions) {
-  await fetch(`${daemon.baseUrl}/api/sessions`, {
+  await fetch(`${localHttpBase}/api/sessions`, {
     method: "POST",
     headers: authHeaders,
     body: JSON.stringify(s),
   });
 }
 
-await fetch(`${daemon.baseUrl}/api/usage`, {
+await fetch(`${localHttpBase}/api/usage`, {
   method: "POST",
   headers: authHeaders,
   body: JSON.stringify({
@@ -155,7 +195,7 @@ await fetch(`${daemon.baseUrl}/api/usage`, {
     observedAt: now,
   }),
 });
-await fetch(`${daemon.baseUrl}/api/usage`, {
+await fetch(`${localHttpBase}/api/usage`, {
   method: "POST",
   headers: authHeaders,
   body: JSON.stringify({
@@ -170,7 +210,7 @@ await fetch(`${daemon.baseUrl}/api/usage`, {
   }),
 });
 
-const lowAskRes = await fetch(`${daemon.baseUrl}/api/approvals`, {
+const lowAskRes = await fetch(`${localHttpBase}/api/approvals`, {
   method: "POST",
   headers: authHeaders,
   body: JSON.stringify({
@@ -186,7 +226,7 @@ const lowAskRes = await fetch(`${daemon.baseUrl}/api/approvals`, {
 }).then((r) => r.json());
 const lowAsk = lowAskRes.ask;
 
-const critAskRes = await fetch(`${daemon.baseUrl}/api/approvals`, {
+const critAskRes = await fetch(`${localHttpBase}/api/approvals`, {
   method: "POST",
   headers: authHeaders,
   body: JSON.stringify({
@@ -202,7 +242,7 @@ const critAskRes = await fetch(`${daemon.baseUrl}/api/approvals`, {
 }).then((r) => r.json());
 const critAsk = critAskRes.ask;
 
-await fetch(`${daemon.baseUrl}/api/mcp/send_message`, {
+await fetch(`${localHttpBase}/api/mcp/send_message`, {
   method: "POST",
   headers: authHeaders,
   body: JSON.stringify({
@@ -211,28 +251,31 @@ await fetch(`${daemon.baseUrl}/api/mcp/send_message`, {
   }),
 });
 
-const pairRes = await fetch(`${daemon.baseUrl}/api/mesh/pair`, {
+const pairRes = await fetch(`${localHttpBase}/api/mesh/pair`, {
   method: "POST",
   headers: { Authorization: `Bearer ${daemon.token}`, "Content-Type": "application/json" },
-  body: JSON.stringify({ baseUrl: daemon.baseUrl, allowLoopback: true }),
+  body: JSON.stringify({ baseUrl: localHttpBase, allowLoopback: true }),
 }).then((r) => r.json());
 
-const imCodeRes = await fetch(`${daemon.baseUrl}/api/im/bind-code`, {
+const imCodeRes = await fetch(`${localHttpBase}/api/im/bind-code`, {
   method: "POST",
   headers: { Authorization: `Bearer ${daemon.token}`, "Content-Type": "application/json" },
   body: JSON.stringify({ channel: "wecom" }),
 }).then((r) => r.json());
 
+const mobileUrls = collectMobileConnectUrls(daemon.port, daemon.token, opts.host);
 const info = {
   pid: process.pid,
   homeDir,
   environmentId: envId,
+  host: opts.host,
   port: daemon.port,
-  baseUrl: daemon.baseUrl,
+  baseUrl: localHttpBase,
   token: daemon.token,
-  cockpitUrl: `${daemon.baseUrl}/#token=${daemon.token}`,
-  stageUrl: `${daemon.baseUrl}/stage.html#token=${daemon.token}`,
-  obsUrl: `${daemon.baseUrl}/stage/obs#token=${daemon.token}`,
+  cockpitUrl: `${localHttpBase}/#token=${daemon.token}`,
+  stageUrl: `${localHttpBase}/stage.html#token=${daemon.token}`,
+  obsUrl: `${localHttpBase}/stage/obs#token=${daemon.token}`,
+  mobileUrls,
   pairingUrl: pairRes.pairingUrl,
   imBindCommand: imCodeRes.commandHint,
   asks: [
@@ -251,7 +294,9 @@ let stageProc = null;
 if (opts.launchStage) {
   const exe = join(REPO_ROOT, "apps", "desktop-rust", "target", "release", process.platform === "win32" ? "magpie-deck-stage.exe" : "magpie-deck-stage");
   if (existsSync(exe)) {
-    stageProc = spawn(exe, ["--port", String(daemon.port), "--token", daemon.token], {
+    const stageArgs = ["--port", String(daemon.port), "--token", daemon.token];
+    if (opts.openCockpit) stageArgs.push("--open-cockpit");
+    stageProc = spawn(exe, stageArgs, {
       env: { ...process.env, MAGPIE_DECK_HOME: homeDir },
       stdio: "inherit",
     });
@@ -263,9 +308,11 @@ console.log([
   "==============================================================",
   "  鹊枢 · Magpie Deck Live Demo Ready",
   "==============================================================",
+  `  Bind Host    : ${opts.host}:${daemon.port}`,
   `  Cockpit UI   : ${info.cockpitUrl}`,
   `  Pet Stage    : ${info.stageUrl}`,
   `  OBS Theater  : ${info.obsUrl}`,
+  ...mobileUrls.map((m) => `  Mobile (${m.kind.toUpperCase()}) : ${m.cockpitUrl}`),
   `  ADB Reverse  : adb reverse tcp:${daemon.port} tcp:${daemon.port}`,
   `  IM Bind Cmd  : ${info.imBindCommand} (WeCom / QQ / Bilibili DM)`,
   `  Mesh Pairing : ${info.pairingUrl}`,

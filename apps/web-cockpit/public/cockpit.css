@@ -223,6 +223,26 @@ body.cockpit-body {
   color: var(--muted);
 }
 
+.inline-reply {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reply-input {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 12px;
+  min-width: 170px;
+}
+
+.copy-row .item-main {
+  word-break: break-all;
+}
+
 .stage-preview-box {
   display: flex;
   flex-wrap: wrap;

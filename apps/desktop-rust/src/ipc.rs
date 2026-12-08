@@ -79,6 +79,7 @@ pub enum StageToRustMsg {
     SetHideFromCapture {
         hidden: bool,
     },
+    OpenCockpit,
 }
 
 /// Rust Native Shell -> Frontend Stage IPC events (Blueprint §9.2).
@@ -180,6 +181,7 @@ pub fn selftest_ipc() -> Result<(), String> {
         r#"{"cmd":"jump_to_session","sessionId":"sess-1","client":"codex","projectPath":"E:/project/demo","pid":4242}"#,
         r#"{"cmd":"set_click_through_lock","locked":true}"#,
         r#"{"cmd":"set_hide_from_capture","hidden":true}"#,
+        r#"{"cmd":"open_cockpit"}"#,
     ];
 
     for raw in stage_cases {
@@ -290,6 +292,11 @@ mod tests {
         assert_eq!(
             parse_stage_msg(r#"{"cmd":"set_hide_from_capture","hidden":false}"#).unwrap(),
             StageToRustMsg::SetHideFromCapture { hidden: false }
+        );
+
+        assert_eq!(
+            parse_stage_msg(r#"{"cmd":"open_cockpit"}"#).unwrap(),
+            StageToRustMsg::OpenCockpit
         );
     }
 

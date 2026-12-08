@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
+use tao::event_loop::{ControlFlow, EventLoop, EventLoopWindowTarget};
 use tao::window::{Window, WindowBuilder};
 use wry::WebViewBuilder;
 
@@ -34,6 +34,7 @@ const READY_FALLBACK_TIMEOUT: Duration = Duration::from_millis(3500);
 struct CliArgs {
     port: u16,
     token: Option<String>,
+    open_cockpit: bool,
     selftest_ipc: bool,
     selftest_hitlease: bool,
 }
@@ -45,6 +46,7 @@ where
     let mut out = CliArgs {
         port: DEFAULT_PORT,
         token: None,
+        open_cockpit: false,
         selftest_ipc: false,
         selftest_hitlease: false,
     };
@@ -68,6 +70,7 @@ where
                     }
                 }
             }
+            "--open-cockpit" | "--cockpit" => out.open_cockpit = true,
             "--selftest-ipc" => out.selftest_ipc = true,
             "--selftest-hitlease" => out.selftest_hitlease = true,
             _ => {}
@@ -122,6 +125,13 @@ fn build_stage_url(port: u16, token: Option<&str>) -> String {
     match token.filter(|t| !t.trim().is_empty()) {
         Some(tok) => format!("http://127.0.0.1:{port}/stage.html#token={tok}"),
         None => format!("http://127.0.0.1:{port}/stage.html"),
+    }
+}
+
+fn build_cockpit_url(port: u16, token: Option<&str>) -> String {
+    match token.filter(|t| !t.trim().is_empty()) {
+        Some(tok) => format!("http://127.0.0.1:{port}/#token={tok}"),
+        None => format!("http://127.0.0.1:{port}/"),
     }
 }
 
@@ -557,24 +567,77 @@ mod tray {
     }
 }
 
-fn open_cockpit_browser(port: u16, token: Option<&str>) {
-    let url = match token.filter(|t| !t.trim().is_empty()) {
-        Some(tok) => format!("http://127.0.0.1:{port}/#token={tok}"),
-        None => format!("http://127.0.0.1:{port}/"),
+struct CockpitWindow {
+    window: Window,
+    #[allow(dead_code)]
+    webview: wry::WebView,
+}
+
+fn ensure_and_show_cockpit_window(
+    slot: &mut Option<CockpitWindow>,
+    event_loop: &EventLoopWindowTarget<()>,
+    port: u16,
+    token: Option<&str>,
+    init_js: &str,
+    ipc_queue: &Rc<SharedIpcQueue>,
+) {
+    if let Some(cw) = slot.as_ref() {
+        cw.window.set_visible(true);
+        cw.window.set_minimized(false);
+        cw.window.set_focus();
+        return;
+    }
+
+    let cockpit_url = build_cockpit_url(port, token);
+    let wb = WindowBuilder::new()
+        .with_title("Magpie Deck — Command Cockpit")
+        .with_decorations(true)
+        .with_resizable(true)
+        .with_inner_size(LogicalSize::new(1240.0, 820.0))
+        .with_visible(true);
+
+    let window = match wb.build(event_loop) {
+        Ok(w) => w,
+        Err(err) => {
+            eprintln!("Failed to create native Cockpit window: {err}");
+            return;
+        }
     };
-    #[cfg(windows)]
-    {
-        let _ = std::process::Command::new("cmd")
-            .args(["/c", "start", "", &url])
-            .spawn();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open").arg(&url).spawn();
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+
+    let queue_ref = Rc::clone(ipc_queue);
+    let wv_builder = WebViewBuilder::new()
+        .with_url(&cockpit_url)
+        .with_devtools(false)
+        .with_initialization_script(init_js)
+        .with_ipc_handler(move |req: wry::http::Request<String>| {
+            if let Ok(msg) = parse_stage_msg(req.body()) {
+                queue_ref
+                    .pending
+                    .borrow_mut()
+                    .push(("COCKPIT".to_string(), msg));
+            }
+        });
+
+    #[cfg(target_os = "linux")]
+    let webview_res = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        match window.default_vbox() {
+            Some(vbox) => wv_builder.build_gtk(vbox),
+            None => Err(wry::Error::InitScriptError),
+        }
+    };
+    #[cfg(not(target_os = "linux"))]
+    let webview_res = wv_builder.build(&window);
+
+    match webview_res {
+        Ok(webview) => {
+            window.set_focus();
+            *slot = Some(CockpitWindow { window, webview });
+        }
+        Err(err) => {
+            eprintln!("Failed to create native Cockpit WebView: {err}");
+        }
     }
 }
 
@@ -781,6 +844,18 @@ fn main() {
     }
 
     let tray_handle = tray::build();
+    let mut cockpit_window: Option<CockpitWindow> = None;
+    if cli.open_cockpit {
+        ensure_and_show_cockpit_window(
+            &mut cockpit_window,
+            &event_loop,
+            cli.port,
+            token.as_deref(),
+            &init_js,
+            &ipc_queue,
+        );
+    }
+
     let started_at = Instant::now();
     let mut focus_shield = FocusShieldStateMachine::default();
     let mut last_focus_poll = Instant::now() - FOCUS_POLL_INTERVAL;
@@ -788,14 +863,21 @@ fn main() {
     let mut prev_hotkey: Option<(bool, bool, u8)> = None;
     let mut global_lock = false;
 
-    event_loop.run(move |event, _target, control_flow| {
+    event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::WaitUntil(Instant::now() + CURSOR_TICK);
 
         match event {
             Event::WindowEvent {
+                window_id,
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                if let Some(cw) = cockpit_window.as_ref() {
+                    if cw.window.id() == window_id {
+                        cw.window.set_visible(false);
+                        return;
+                    }
+                }
                 *control_flow = ControlFlow::Exit;
             }
             Event::MainEventsCleared => {
@@ -882,6 +964,16 @@ fn main() {
                                 let _ = platform::set_hide_from_capture(&st.window, hidden);
                             }
                         }
+                        StageToRustMsg::OpenCockpit => {
+                            ensure_and_show_cockpit_window(
+                                &mut cockpit_window,
+                                target,
+                                cli.port,
+                                token.as_deref(),
+                                &init_js,
+                                &ipc_queue,
+                            );
+                        }
                     }
                 }
 
@@ -896,7 +988,14 @@ fn main() {
                                 let _ = platform::set_click_through(&st.window, global_lock);
                             }
                         } else if ev.id == t.open_cockpit {
-                            open_cockpit_browser(cli.port, token.as_deref());
+                            ensure_and_show_cockpit_window(
+                                &mut cockpit_window,
+                                target,
+                                cli.port,
+                                token.as_deref(),
+                                &init_js,
+                                &ipc_queue,
+                            );
                         } else if ev.id == t.quit {
                             *control_flow = ControlFlow::Exit;
                             return;
@@ -992,6 +1091,7 @@ mod tests {
         let def = parse_cli_args(Vec::<String>::new());
         assert_eq!(def.port, 3477);
         assert!(def.token.is_none());
+        assert!(!def.open_cockpit);
         assert!(!def.selftest_ipc);
         assert!(!def.selftest_hitlease);
 
@@ -1000,11 +1100,13 @@ mod tests {
             "4555".into(),
             "--token".into(),
             "secret-tok".into(),
+            "--open-cockpit".into(),
             "--selftest-ipc".into(),
             "--selftest-hitlease".into(),
         ]);
         assert_eq!(custom.port, 4555);
         assert_eq!(custom.token.as_deref(), Some("secret-tok"));
+        assert!(custom.open_cockpit);
         assert!(custom.selftest_ipc);
         assert!(custom.selftest_hitlease);
     }
@@ -1014,6 +1116,10 @@ mod tests {
         let url = build_stage_url(3477, Some("tok_abc"));
         assert_eq!(url, "http://127.0.0.1:3477/stage.html#token=tok_abc");
         assert!(!url.contains("?token="));
+
+        let cockpit = build_cockpit_url(3477, Some("tok_abc"));
+        assert_eq!(cockpit, "http://127.0.0.1:3477/#token=tok_abc");
+        assert!(!cockpit.contains("?token="));
 
         let init = build_init_script(Some("tok_abc"));
         assert!(init.contains("window.__MAGPIE_TOKEN__ = \"tok_abc\";"));

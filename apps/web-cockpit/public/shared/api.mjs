@@ -125,6 +125,7 @@ export function openEventStream(handlers = {}, { token = getAuthToken(), EventSo
     "stage.updated",
     "hud.updated",
     "receipt.handover",
+    "bridge.updated",
   ];
 
   for (const name of eventNames) {
@@ -202,4 +203,12 @@ export function fetchWorkbenchCheckpoints(repoDir, sessionId) {
 
 export function rollbackWorkbenchCheckpoint(payload = {}) {
   return apiFetch("/api/workbench/checkpoints/rollback", { method: "POST", body: payload });
+}
+
+export function fetchNetworkInfo() {
+  return apiFetch("/api/network-info");
+}
+
+export function createTestApproval(payload = {}) {
+  return apiFetch("/api/approvals", { method: "POST", body: payload });
 }

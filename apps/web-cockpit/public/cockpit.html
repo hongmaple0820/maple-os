@@ -29,8 +29,8 @@
       </select>
       <button id="privacy-btn" class="mh-btn xs" type="button">Privacy</button>
       <button id="shield-btn" class="mh-btn xs" type="button">Focus Shield</button>
-      <a class="mh-btn xs link-btn" href="stage.html" target="_blank" rel="noopener">Stage</a>
-      <a class="mh-btn xs link-btn" href="stage/obs" target="_blank" rel="noopener">OBS</a>
+      <button id="stage-jump-btn" class="mh-btn xs" type="button">Stage</button>
+      <a class="mh-btn xs link-btn" href="stage/obs">OBS</a>
     </div>
   </header>
 
@@ -69,6 +69,18 @@
       <div class="card">
         <div class="card-head"><h2 id="sessions-title">Agent Sessions</h2></div>
         <div id="sessions-list" class="list-stack"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 id="bridge-title">Plugin Bridge & Mobile Connect</h2>
+          <div class="btn-row">
+            <button id="trigger-low-ask-btn" class="mh-btn xs primary" type="button">+ Low Ask</button>
+            <button id="trigger-crit-ask-btn" class="mh-btn xs danger" type="button">+ Critical Ask</button>
+          </div>
+        </div>
+        <div id="bridge-list" class="list-stack"></div>
+        <div id="mobile-urls-list" class="list-stack" style="margin-top:8px;"></div>
       </div>
     </section>
 

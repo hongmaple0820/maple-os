@@ -324,4 +324,37 @@ describe("daemon HTTP + Auth + SSE + ApprovalGate", () => {
       });
     }
   });
+
+  it("tracks plugin bridge handshakes, MCP toolCall counters, and returns authenticated network-info", async () => {
+    const homeDir = makeTempHome();
+    const daemon = await startDaemon({ homeDir, port: 0 });
+    activeDaemons.push(daemon);
+
+    const handshake = await apiJson(daemon, "/api/bridge/handshake", {
+      method: "POST",
+      body: { protocolVersion: 1, clientPlugin: "magpie-hud" },
+    });
+    assert.equal(handshake.status, 200);
+
+    const mcpCall = await apiJson(daemon, "/api/mcp/list_sessions", {
+      method: "POST",
+      body: {},
+    });
+    assert.equal(mcpCall.status, 200);
+
+    const hudSnap = await apiJson(daemon, "/api/hud/snapshot");
+    assert.equal(hudSnap.status, 200);
+    assert.ok(Array.isArray(hudSnap.data.bridgeClients));
+    const hudClient = hudSnap.data.bridgeClients.find((c) => c.clientPlugin === "magpie-hud");
+    assert.ok(hudClient, "magpie-hud must appear in bridgeClients");
+    assert.equal(hudClient.toolCalls, 1);
+    assert.equal(hudClient.lastTool, "list_sessions");
+
+    const netInfo = await apiJson(daemon, "/api/network-info");
+    assert.equal(netInfo.status, 200);
+    assert.equal(netInfo.data.ok, true);
+    assert.equal(netInfo.data.port, daemon.port);
+    assert.ok(Array.isArray(netInfo.data.mobileUrls));
+    assert.ok(netInfo.data.mobileUrls.some((u) => u.kind === "adb" && u.cockpitUrl.includes(`#token=${daemon.token}`)));
+  });
 });

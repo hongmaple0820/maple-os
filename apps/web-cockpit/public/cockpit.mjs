@@ -4,9 +4,11 @@
 
 import { renderHudWidget } from "./hud.mjs";
 import {
+  createTestApproval,
   decideApproval,
   fetchHandoverReceipt,
   fetchHudSnapshot,
+  fetchNetworkInfo,
   fetchStageState,
   fetchWorkbenchStatus,
   fetchWorkbenchTree,
@@ -42,7 +44,10 @@ export function startCockpitApp({
     hudSnapshot: null,
     stageState: null,
     receipt: null,
+    networkInfo: null,
+    bridgeClients: [],
   };
+  const notifiedAskIds = new Set();
 
   const els = {
     brandTitle: doc.getElementById("brand-title"),
@@ -53,6 +58,7 @@ export function startCockpitApp({
     themeSelect: doc.getElementById("theme-select"),
     privacyBtn: doc.getElementById("privacy-btn"),
     shieldBtn: doc.getElementById("shield-btn"),
+    stageJumpBtn: doc.getElementById("stage-jump-btn"),
     hudPreviewSlot: doc.getElementById("hud-preview-slot"),
     approvalsTitle: doc.getElementById("approvals-title"),
     approvalsList: doc.getElementById("approvals-list"),
@@ -60,6 +66,11 @@ export function startCockpitApp({
     quotasList: doc.getElementById("quotas-list"),
     sessionsTitle: doc.getElementById("sessions-title"),
     sessionsList: doc.getElementById("sessions-list"),
+    bridgeTitle: doc.getElementById("bridge-title"),
+    bridgeList: doc.getElementById("bridge-list"),
+    mobileUrlsList: doc.getElementById("mobile-urls-list"),
+    triggerLowAskBtn: doc.getElementById("trigger-low-ask-btn"),
+    triggerCritAskBtn: doc.getElementById("trigger-crit-ask-btn"),
     receiptMount: doc.getElementById("receipt-mount"),
     stagePanelTitle: doc.getElementById("stage-panel-title"),
     stagePreviewCanvas: doc.getElementById("stage-preview-canvas"),
@@ -120,6 +131,15 @@ export function startCockpitApp({
     if (els.approvalsTitle) els.approvalsTitle.textContent = tClient(loc, "approvals.title");
     if (els.quotasTitle) els.quotasTitle.textContent = tClient(loc, "quotas.title");
     if (els.sessionsTitle) els.sessionsTitle.textContent = tClient(loc, "sessions.title");
+    if (els.bridgeTitle) {
+      els.bridgeTitle.textContent = loc === "zh" ? "插件桥接 & 移动端直连" : "Plugin Bridge & Mobile Connect";
+    }
+    if (els.triggerLowAskBtn) {
+      els.triggerLowAskBtn.textContent = loc === "zh" ? "+ 触发低风险审批" : "+ Low Ask";
+    }
+    if (els.triggerCritAskBtn) {
+      els.triggerCritAskBtn.textContent = loc === "zh" ? "+ 触发高危审批" : "+ Critical Ask";
+    }
     if (els.stagePanelTitle) els.stagePanelTitle.textContent = tClient(loc, "stage.title");
     if (els.sandboxTitle) els.sandboxTitle.textContent = tClient(loc, "sandbox.title");
     if (els.sandboxSub) els.sandboxSub.textContent = tClient(loc, "sandbox.subtitle");
@@ -238,11 +258,93 @@ export function startCockpitApp({
         const rows = sessions.map((s) => {
           const r = doc.createElement("div");
           r.className = "item-row";
+          const main = doc.createElement("div");
+          main.className = "item-main";
           const phaseLabel = tClient(loc, `phases.${s.phase || "unknown"}`);
-          r.textContent = `[${phaseLabel}] ${s.client}@${s.hostLabel || "local"} · ${s.title || s.id} · ${s.projectPath} (${tClient(loc, "sessions.sourcePrefix")} ${s.source?.kind ?? "none"})`;
+          main.textContent = `[${phaseLabel}] ${s.client}@${s.hostLabel || "local"} · ${s.title || s.id} · ${s.projectPath} (${tClient(loc, "sessions.sourcePrefix")} ${s.source?.kind ?? "none"})`;
+
+          const replyWrap = doc.createElement("div");
+          replyWrap.className = "inline-reply";
+          const input = doc.createElement("input");
+          input.type = "text";
+          input.className = "reply-input";
+          input.placeholder = loc === "zh" ? `发消息给 ${s.id}...` : `Send to ${s.id}...`;
+          const sendBtn = doc.createElement("button");
+          sendBtn.type = "button";
+          sendBtn.className = "mh-btn xs";
+          sendBtn.textContent = loc === "zh" ? "发送" : "Send";
+          sendBtn.addEventListener("click", async () => {
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = "";
+            await invokeMcpTool("send_message", { to: s.id, text });
+            await refreshAll();
+          });
+          replyWrap.append(input, sendBtn);
+          r.append(main, replyWrap);
           return r;
         });
         els.sessionsList.replaceChildren(...rows);
+      }
+    }
+
+    // Bridge clients + Mobile connection URLs
+    if (els.bridgeList) {
+      const clients = Array.isArray(state.bridgeClients) ? state.bridgeClients : [];
+      if (clients.length === 0) {
+        const empty = doc.createElement("div");
+        empty.className = "empty-row";
+        empty.textContent =
+          loc === "zh"
+            ? "等待插件握手（magpie-hud 启动并探测到 daemon.lock 后将实时显示）"
+            : "Waiting for plugin handshake (magpie-hud connects automatically when active)";
+        els.bridgeList.replaceChildren(empty);
+      } else {
+        const rows = clients.map((c) => {
+          const row = doc.createElement("div");
+          row.className = "item-row";
+          const main = doc.createElement("div");
+          main.className = "item-main";
+          const lastToolText = c.lastTool ? ` · ${c.lastTool}` : "";
+          main.textContent = `[ONLINE] ${c.clientPlugin} · ${loc === "zh" ? "MCP 调用" : "MCP calls"}: ${c.toolCalls ?? 0}${lastToolText}`;
+          row.append(main);
+          return row;
+        });
+        els.bridgeList.replaceChildren(...rows);
+      }
+    }
+
+    if (els.mobileUrlsList) {
+      const urls = Array.isArray(state.networkInfo?.mobileUrls) ? state.networkInfo.mobileUrls : [];
+      if (urls.length === 0) {
+        els.mobileUrlsList.replaceChildren();
+      } else {
+        const rows = urls.map((u) => {
+          const row = doc.createElement("div");
+          row.className = "item-row copy-row";
+          const main = doc.createElement("div");
+          main.className = "item-main";
+          const displayUrl = state.privacyMode ? `${u.baseUrl}/#token=***` : u.cockpitUrl;
+          main.textContent = `${u.label}: ${displayUrl}`;
+          const copyBtn = doc.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "mh-btn xs";
+          copyBtn.textContent = loc === "zh" ? "复制连接串" : "Copy URL";
+          copyBtn.addEventListener("click", async () => {
+            try {
+              await win.navigator?.clipboard?.writeText(u.cockpitUrl);
+              copyBtn.textContent = loc === "zh" ? "已复制" : "Copied";
+              setTimeout(() => {
+                copyBtn.textContent = loc === "zh" ? "复制连接串" : "Copy URL";
+              }, 1600);
+            } catch {
+              copyBtn.textContent = u.baseUrl;
+            }
+          });
+          row.append(main, copyBtn);
+          return row;
+        });
+        els.mobileUrlsList.replaceChildren(...rows);
       }
     }
   }
@@ -302,19 +404,49 @@ export function startCockpitApp({
     }
   }
 
+  function notifyAndroidNewAsks(asks) {
+    const bridge = win?.MagpieAndroid;
+    if (!bridge || typeof bridge.pushApprovalNotification !== "function") return;
+    if (!Array.isArray(asks)) return;
+    for (const ask of asks) {
+      if (!ask?.askId || notifiedAskIds.has(ask.askId)) continue;
+      notifiedAskIds.add(ask.askId);
+      const rk = ask.riskLevel === "critical" ? 3 : ask.riskLevel === "high" ? 2 : ask.riskLevel === "medium" ? 1 : 0;
+      try {
+        bridge.pushApprovalNotification(
+          String(ask.askId),
+          Number(ask.fenceToken ?? 0),
+          `Magpie Deck [${String(ask.riskLevel || "low").toUpperCase()}]`,
+          String(ask.summary || ask.toolName || "Approval Required"),
+          rk,
+        );
+      } catch {
+        /* ignore JS bridge errors outside Android */
+      }
+    }
+  }
+
   async function refreshAll() {
     try {
-      const [hudRes, stageRes, recRes] = await Promise.all([
+      const [hudRes, stageRes, recRes, netRes] = await Promise.all([
         fetchHudSnapshot({ privacy: state.privacyMode }),
         fetchStageState({ privacy: state.privacyMode }),
         fetchHandoverReceipt({ privacy: state.privacyMode }),
+        fetchNetworkInfo().catch(() => null),
       ]);
       state.hudSnapshot = hudRes?.snapshot ?? hudRes;
+      state.bridgeClients = Array.isArray(hudRes?.bridgeClients)
+        ? hudRes.bridgeClients
+        : state.bridgeClients;
       state.stageState = stageRes?.stage ?? stageRes;
       state.receipt = recRes?.receipt ?? recRes;
+      if (netRes?.ok) {
+        state.networkInfo = netRes;
+      }
       state.hudMode = state.hudSnapshot?.hudMode ?? state.hudMode;
       state.focusShieldActive = Boolean(state.stageState?.focusShield?.active);
       state.connected = true;
+      notifyAndroidNewAsks(state.hudSnapshot?.asks);
       renderAll();
     } catch {
       state.connected = false;
@@ -385,6 +517,35 @@ export function startCockpitApp({
   });
 
   els.refreshBtn?.addEventListener("click", () => refreshAll());
+  els.stageJumpBtn?.addEventListener("click", () => {
+    doc.querySelector('.tab-btn[data-tab="stage"]')?.click();
+  });
+  els.triggerLowAskBtn?.addEventListener("click", async () => {
+    const ts = Date.now();
+    await createTestApproval({
+      askId: `ask_live_low_${ts}`,
+      sessionId: (state.hudSnapshot?.sessions ?? [])[0]?.id || "demo-codex",
+      kind: "approval",
+      toolName: "run_command",
+      summary: "npm test",
+      rawArguments: "npm test",
+      now: ts,
+    });
+    await refreshAll();
+  });
+  els.triggerCritAskBtn?.addEventListener("click", async () => {
+    const ts = Date.now();
+    await createTestApproval({
+      askId: `ask_live_crit_${ts}`,
+      sessionId: (state.hudSnapshot?.sessions ?? [])[0]?.id || "demo-codex",
+      kind: "approval",
+      toolName: "run_command",
+      summary: "Clean dist & build cache",
+      rawArguments: '{"command":"rm -rf dist"}',
+      now: ts,
+    });
+    await refreshAll();
+  });
   els.sandboxPushBtn?.addEventListener("click", () => {
     if (state.hudSnapshot) sandboxHost.pushSnapshot(state.hudSnapshot);
   });
@@ -427,7 +588,16 @@ export function startCockpitApp({
         state.hudSnapshot = state.privacyMode
           ? applyPrivacyMask(payload, true)
           : payload;
+        if (Array.isArray(payload?.bridgeClients)) {
+          state.bridgeClients = payload.bridgeClients;
+        }
         renderAll();
+      },
+      "bridge.updated": (payload) => {
+        if (Array.isArray(payload?.bridgeClients)) {
+          state.bridgeClients = payload.bridgeClients;
+          renderOverview();
+        }
       },
       "stage.updated": (payload) => {
         state.stageState = state.privacyMode
