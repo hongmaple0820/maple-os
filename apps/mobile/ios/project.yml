@@ -1,0 +1,36 @@
+name: MagpieDeckMobile
+options:
+  bundleIdPrefix: top.hongmaple.magpiedeck
+  deploymentTarget:
+    iOS: "16.0"
+    watchOS: "9.0"
+packages:
+  MagpieWatchCore:
+    path: ../../wear-watchos
+targets:
+  MagpieDeckiOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: MagpieDeckApp
+      - path: MagpieDeckWatch/MagpieWatchConnectivityBridge.swift
+    info:
+      path: MagpieDeckApp/Info.plist
+    dependencies:
+      - package: MagpieWatchCore
+      - target: MagpieDeckWatch
+  MagpieDeckWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: ../../wear-watchos/Sources/MagpieWatchApp.swift
+    dependencies:
+      - package: MagpieWatchCore
+      - target: MagpieDeckWatchWidget
+  MagpieDeckWatchWidget:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: ../../wear-watchos/Sources/ComplicationWidget.swift
+    dependencies:
+      - package: MagpieWatchCore

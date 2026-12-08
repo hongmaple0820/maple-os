@@ -1,0 +1,14 @@
+{
+  "name": "MagpieDeckMobile",
+  "displayName": "Magpie Deck",
+  "newArchEnabled": true,
+  "nitroModules": true,
+  "platforms": ["ios", "android"],
+  "ios": {
+    "bundleIdentifier": "top.hongmaple.magpiedeck",
+    "supportsTablet": true
+  },
+  "android": {
+    "package": "top.hongmaple.magpiedeck"
+  }
+}
