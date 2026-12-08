@@ -1,0 +1,27 @@
+{
+  "name": "@magpie-deck/plugin-intel-radar",
+  "version": "0.1.0",
+  "description": "Zero-network-default AI Intel Radar plugin for Magpie Deck (multi-source reset consensus, immutable event-time price book, bilingual briefing & free token deals).",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "鸿枫 / hongmaple <2496155694@qq.com> (https://scale-os.hongmaple.top/)",
+  "homepage": "https://hongmaple0820.github.io/magpie-deck/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hongmaple0820/magpie-deck.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@magpie-deck/contracts": "*",
+    "@magpie-deck/i18n": "*",
+    "@magpie-deck/plugin-sdk": "*"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
