@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for Magpie Deck Command Cockpit, HUD, and Pet Strip windows",
+  "windows": ["cockpit", "hud", "pet-strip"],
+  "permissions": [
+    "core:default",
+    "core:window:default",
+    "core:event:default",
+    "autostart:default",
+    "updater:default"
+  ]
+}

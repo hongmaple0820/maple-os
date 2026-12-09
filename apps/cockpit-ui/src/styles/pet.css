@@ -1,0 +1,118 @@
+/* Compact Bottom Multi-Pet Stage Strip (160-220px, 0-fps idle stop) */
+.pet-strip-root {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent;
+  transition: opacity 220ms ease;
+}
+
+.pet-strip-root.focus-shield {
+  opacity: 0.28;
+}
+
+.pet-actor {
+  position: absolute;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: grab;
+  transition: left 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pet-actor.dragging {
+  cursor: grabbing;
+  transition: none;
+  z-index: 20;
+}
+
+.pet-actor-label {
+  margin-top: -4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(var(--hud-rgb), 0.88);
+  border: 1px solid var(--hud-border);
+  color: var(--fg);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: var(--hud-highlight);
+}
+
+.pet-bubble {
+  position: absolute;
+  bottom: 118px;
+  transform: translateX(-50%);
+  max-width: 210px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(var(--hud-rgb), 0.94);
+  border: 1px solid var(--hud-border);
+  box-shadow: var(--hud-highlight), var(--hud-shadow);
+  color: var(--fg);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: auto;
+  z-index: 15;
+}
+
+.pet-svg {
+  display: block;
+  overflow: visible;
+}
+
+.pet-svg.mood-waiting .pet-body-group {
+  animation: md-pet-hop 1.4s ease-in-out infinite;
+}
+
+.pet-svg.mood-working .pet-wing-l {
+  transform-origin: 30px 68px;
+  animation: md-wing 0.9s ease-in-out infinite;
+}
+
+.pet-svg.mood-working .pet-wing-r {
+  transform-origin: 98px 68px;
+  animation: md-wing 0.9s ease-in-out infinite reverse;
+}
+
+.pet-strip-root.stage-idle .pet-svg .pet-body-group,
+.pet-strip-root.stage-idle .pet-svg .pet-wing-l,
+.pet-strip-root.stage-idle .pet-svg .pet-wing-r {
+  animation: none !important;
+}
+
+@keyframes md-pet-hop {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(-5px); }
+}
+
+@keyframes md-wing {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-10deg); }
+}
+
+.paper-plane-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.paper-plane-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(var(--hud-rgb), 0.9);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: var(--ok);
+  font-size: 10px;
+  box-shadow: var(--hud-shadow);
+}
