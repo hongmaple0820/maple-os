@@ -1,0 +1,26 @@
+{
+  "schema": "magpie-deck.plugin.v2",
+  "id": "community.sample-echo",
+  "name": {
+    "en": "Sample Echo Extension",
+    "zh": "示例回显外部插件"
+  },
+  "version": "1.0.0",
+  "tier": "external-rpc",
+  "runtime": {
+    "command": "node",
+    "args": ["index.mjs"],
+    "transport": "stdio-jsonrpc"
+  },
+  "activationEvents": ["onStartup"],
+  "permissions": ["sessions:read", "ui:panel-slot"],
+  "uiSlot": {
+    "id": "sample-echo-panel",
+    "title": {
+      "en": "Echo Sandbox Panel",
+      "zh": "回显沙箱面板"
+    },
+    "entry": "ui/panel.html",
+    "sandbox": "allow-scripts"
+  }
+}

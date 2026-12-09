@@ -1,6 +1,6 @@
 <script>
-  export default {
-    onCreate() {},
-    onDestroy() {}
-  }
+export default {
+  onCreate() {},
+  onDestroy() {},
+};
 </script>

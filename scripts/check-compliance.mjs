@@ -37,7 +37,22 @@ check(licenseText.includes("https://github.com/hongmaple0820/magpie-deck"), "LIC
 const noticesText = readText("THIRD-PARTY-NOTICES.md");
 check(noticesText.includes("Coopanion") && noticesText.includes("wechat-download-api"), "THIRD-PARTY-NOTICES.md must document AGPL-3.0 clean-room isolation");
 
-// 2. Workspace packages license + built-in LICENSE
+// 2. Rust crates license-file & JS workspace apps license + built-in LICENSE
+const cratesDir = join(root, "crates");
+if (existsSync(cratesDir)) {
+  for (const entry of readdirSync(cratesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const relDir = `crates/${entry.name}`;
+    const cargoPath = join(root, relDir, "Cargo.toml");
+    if (!existsSync(cargoPath)) continue;
+    const cargoText = readFileSync(cargoPath, "utf8");
+    const hasLicenseFile =
+      /license-file\.workspace\s*=\s*true/.test(cargoText) ||
+      /license-file\s*=\s*"\.\.\/\.\.\/LICENSE"/.test(cargoText);
+    check(hasLicenseFile, `${relDir}/Cargo.toml must declare license-file pointing to root LICENSE`);
+  }
+}
+
 for (const parent of ["packages", "apps", "plugins"]) {
   const parentDir = join(root, parent);
   if (!existsSync(parentDir)) continue;
@@ -78,8 +93,13 @@ for (const rel of readmeTargets) {
   }
 }
 
-// 4. Required QR assets
-for (const asset of ["docs/assets/zsxq.jpg", "docs/assets/wxPay.jpg", "docs/assets/zfb.jpg"]) {
+// 4. Required QR assets (including wechat-public.jpg)
+for (const asset of [
+  "docs/assets/zsxq.jpg",
+  "docs/assets/wxPay.jpg",
+  "docs/assets/zfb.jpg",
+  "docs/assets/wechat-public.jpg",
+]) {
   const full = join(root, asset);
   check(existsSync(full) && statSync(full).size > 0, `Missing or empty required asset: ${asset}`);
 }
@@ -115,8 +135,8 @@ if (html) {
   }
 }
 
-// 7. Zero typo hits (黄枫 / huangmaple) across repo text files
-const SKIP_DIRS = new Set([".git", "node_modules", "dist", "coverage", "target"]);
+// 7. Zero typo hits (黄枫 / huangmaple) across repo text files & AGPL-3.0 clean-room code scan
+const SKIP_DIRS = new Set([".git", "node_modules", "dist", "coverage", "target", "gen"]);
 function walk(dir) {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -137,8 +157,8 @@ for (const file of walk(root)) {
     errors.push(`Typo hit ("黄枫" / "huangmaple") found in ${rel}`);
   }
 
-  // 8. AGPL-3.0 clean-room scan in source code under packages/, apps/, plugins/, scripts/
-  if (/^(packages|apps|plugins|scripts)\//.test(rel)) {
+  // 8. AGPL-3.0 clean-room scan in source code under crates/, packages/, apps/, plugins/, scripts/
+  if (/^(crates|packages|apps|plugins|scripts)\//.test(rel)) {
     if (/\b(Coopanion|wechat-download-api|cortico)\b/i.test(content)) {
       errors.push(`Potential AGPL-3.0 reference/import found in code file ${rel}`);
     }

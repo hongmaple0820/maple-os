@@ -1,47 +1,155 @@
 <template>
   <div class="oled-root">
-    <text class="header">{{title}}</text>
-    <text class="status">{{busy}} busy · {{qMinText}}</text>
-    <div class="card" if="{{hasAsk}}">
-      <text class="actor">{{ask.nd}} · {{ask.ag}}</text>
-      <text class="summary">{{ask.sm}}</text>
-      <text class="warn" if="{{circuitBroken}}">{{warnText}}</text>
-      <div class="actions">
-        <input class="btn-allow" type="button" value="{{allowLabel}}" if="{{canApproveOnWrist}}" onclick="onAllow" />
-        <input class="btn-deny" type="button" value="{{denyLabel}}" onclick="onDeny" />
+    <text class="brand">MAGPIE DECK</text>
+    <div class="kpi-row">
+      <text class="kpi">Busy {{ busy }}</text>
+      <text class="kpi">Quota {{ qMinDisplay }}</text>
+    </div>
+
+    <div class="ask-card" if="{{ ask }}">
+      <text class="node">{{ ask.nd }} · {{ ask.ag }}</text>
+      <text class="summary">{{ ask.sm }}</text>
+      <text class="warn" if="{{ ask.highRiskLocked }}">HIGH RISK — CONFIRM ON PHONE</text>
+      <div class="btn-col">
+        <input
+          class="btn allow"
+          type="button"
+          value="Allow #{{ ask.ft }}"
+          if="{{ !ask.highRiskLocked }}"
+          onclick="onApprove"
+        />
+        <input class="btn deny" type="button" value="Deny" onclick="onDeny" />
       </div>
     </div>
-    <text class="idle" else>{{idleText}}</text>
+
+    <text class="idle" if="{{ !ask }}">{{ statusText }}</text>
   </div>
 </template>
 
-<style>
-  .oled-root {
-    width: 192px;
-    height: 490px;
-    background-color: #000000;
-    flex-direction: column;
-    padding: 18px 12px;
-  }
-  .header { color: #e2e8f0; font-size: 20px; font-weight: bold; }
-  .status { color: #38bdf8; font-size: 15px; margin-top: 6px; }
-  .card { margin-top: 14px; padding: 10px; background-color: #0b0f17; border-radius: 14px; flex-direction: column; }
-  .actor { color: #fbbf24; font-size: 14px; }
-  .summary { color: #f8fafc; font-size: 16px; margin-top: 6px; }
-  .warn { color: #fb7185; font-size: 14px; margin-top: 8px; }
-  .actions { flex-direction: column; margin-top: 12px; }
-  .btn-allow { background-color: #10b981; color: #000000; height: 48px; border-radius: 24px; margin-bottom: 8px; }
-  .btn-deny { background-color: #ef4444; color: #ffffff; height: 48px; border-radius: 24px; }
-  .idle { color: #64748b; font-size: 16px; margin-top: 32px; }
-</style>
-
 <script>
-  import { createVelaController } from "../../lib/vela-controller.mjs";
-  export default {
-    private: { title: "Magpie Deck", busy: 0, qMinText: "--%", hasAsk: false, ask: null, circuitBroken: false, canApproveOnWrist: false, warnText: "", allowLabel: "Allow", denyLabel: "Deny", idleText: "All quiet" },
-    onInit() { this.ctrl = createVelaController({ locale: "zh" }); },
-    onFrame(raw) { Object.assign(this, this.ctrl.applyCompactFrame(raw)); },
-    onAllow() { return this.ctrl.buildDecisionPayload("allow-once"); },
-    onDeny() { return this.ctrl.buildDecisionPayload("deny"); }
-  };
+import interconnect from "@system.interconnect";
+import vibrator from "@system.vibrator";
+import {
+  buildVelaDecisionPayload,
+  parseVelaCompactFrame,
+  playMorseWaveform,
+} from "../../lib/protocol.mjs";
+
+export default {
+  data: {
+    busy: 0,
+    qMinDisplay: "—",
+    ask: null,
+    statusText: "Connected · All clear",
+    conn: null,
+  },
+  onInit() {
+    this.conn = interconnect.instance();
+    this.conn.onmessage = (msg) => {
+      try {
+        const parsed = parseVelaCompactFrame(msg.data);
+        this.busy = parsed.busy;
+        this.qMinDisplay = parsed.qMinDisplay;
+        this.ask = parsed.ask;
+        if (parsed.collab) {
+          playMorseWaveform(vibrator, "paper-plane-collab");
+        } else if (
+          (parsed.ask && parsed.ask.highRiskLocked) ||
+          (parsed.qMinRaw !== 255 && parsed.qMinRaw <= 15)
+        ) {
+          playMorseWaveform(vibrator, "high-risk-or-low-quota");
+        } else if (parsed.ask) {
+          playMorseWaveform(vibrator, "pending-normal-ask");
+        } else {
+          playMorseWaveform(vibrator, "task-completed");
+        }
+      } catch (e) {
+        this.statusText = String(e.message || e);
+      }
+    };
+  },
+  onApprove() {
+    if (!this.ask || this.ask.highRiskLocked) return;
+    const payload = buildVelaDecisionPayload(this.ask, "allow-once");
+    this.conn.send({ data: payload });
+    playMorseWaveform(vibrator, "task-completed");
+    this.ask = null;
+  },
+  onDeny() {
+    if (!this.ask) return;
+    const payload = buildVelaDecisionPayload(this.ask, "deny");
+    this.conn.send({ data: payload });
+    playMorseWaveform(vibrator, "task-completed");
+    this.ask = null;
+  },
+};
 </script>
+
+<style>
+.oled-root {
+  flex-direction: column;
+  background-color: #000000;
+  padding: 14px;
+  align-items: center;
+}
+.brand {
+  color: #34d399;
+  font-size: 16px;
+  font-weight: bold;
+}
+.kpi-row {
+  flex-direction: row;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 8px;
+}
+.kpi {
+  color: #e5e7eb;
+  font-size: 14px;
+}
+.ask-card {
+  flex-direction: column;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  background-color: #141518;
+}
+.node {
+  color: #34d399;
+  font-size: 13px;
+}
+.summary {
+  color: #ffffff;
+  font-size: 15px;
+  margin-top: 6px;
+}
+.warn {
+  color: #f87171;
+  font-size: 13px;
+  margin-top: 6px;
+}
+.btn-col {
+  flex-direction: column;
+  margin-top: 10px;
+}
+.btn {
+  width: 100%;
+  height: 48px;
+  border-radius: 24px;
+  margin-top: 8px;
+  color: #ffffff;
+  font-size: 16px;
+}
+.allow {
+  background-color: #059669;
+}
+.deny {
+  background-color: #dc2626;
+}
+.idle {
+  color: #9ca3af;
+  margin-top: 28px;
+  font-size: 14px;
+}
+</style>

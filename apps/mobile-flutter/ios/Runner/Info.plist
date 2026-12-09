@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>Magpie Deck</string>
+  <key>CFBundleIdentifier</key>
+  <string>top.hongmaple.magpiedeck</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Scan Magpie Deck QR pairing payload (#pair=) to establish pinned-TLS Tailscale mesh connection.</string>
+  <key>NSFaceIDUsageDescription</key>
+  <string>Confirm high-risk Agent approvals before executing destructive commands on paired PCs.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Discover paired Magpie Deck hosts on local LAN and Tailscale subnet.</string>
+</dict>
+</plist>

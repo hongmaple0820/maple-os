@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+        font-family: system-ui, sans-serif;
+        background: #141518;
+        color: #f4f4f7;
+        font-size: 12px;
+      }
+      .card {
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 8px;
+        padding: 10px 12px;
+        background: #1c1d22;
+      }
+      button {
+        margin-top: 8px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        border: 1px solid rgba(52, 211, 153, 0.45);
+        background: rgba(52, 211, 153, 0.15);
+        color: #34d399;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <strong>community.sample-echo</strong>
+      <div>Sandboxed UI Slot (<code>connect-src 'none'</code>)</div>
+      <button id="ping-btn" type="button">Notify Host</button>
+    </div>
+    <script>
+      document.getElementById("ping-btn").addEventListener("click", () => {
+        window.parent.postMessage({ source: "community.sample-echo", action: "ping" }, "*");
+      });
+    </script>
+  </body>
+</html>

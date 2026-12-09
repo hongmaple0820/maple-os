@@ -1,7 +1,9 @@
 {
-  "modelVersion": "5.0.2",
-  "name": "magpie_deck_harmony",
-  "version": "0.1.0",
-  "description": "Magpie Deck HarmonyOS Wear Engine companion app",
-  "dependencies": {}
+  "name": "magpie-deck-wear-harmony",
+  "version": "2.0.0",
+  "description": "Magpie Deck HarmonyOS / Huawei Watch Tier-2 Wear Engine micro-app",
+  "license": "SEE LICENSE IN LICENSE",
+  "dependencies": {
+    "@kit.WearEngine": "^5.0.0"
+  }
 }

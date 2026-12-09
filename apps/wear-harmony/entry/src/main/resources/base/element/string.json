@@ -1,7 +1,0 @@
-{
-  "string": [
-    { "name": "module_desc", "value": "Magpie Deck Wearable Entry" },
-    { "name": "EntryAbility_desc", "value": "Magpie Deck Companion Ability" },
-    { "name": "EntryAbility_label", "value": "Magpie Deck" }
-  ]
-}

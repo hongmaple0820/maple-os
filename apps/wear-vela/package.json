@@ -1,27 +1,10 @@
 {
-  "name": "@magpie-deck/wear-vela",
-  "version": "0.1.0",
-  "description": "Xiaomi Vela QuickApp wrist micro-client for Magpie Deck (192x490 OLED, <512B frames, rk>=2 circuit breaker).",
+  "name": "magpie-deck-wear-vela",
+  "version": "2.0.0",
+  "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
-  "author": "鸿枫 / hongmaple <2496155694@qq.com> (https://scale-os.hongmaple.top/)",
-  "homepage": "https://hongmaple0820.github.io/magpie-deck/",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/hongmaple0820/magpie-deck.git"
-  },
-  "engines": {
-    "node": ">=22.0.0"
-  },
-  "dependencies": {
-    "@magpie-deck/contracts": "*",
-    "@magpie-deck/i18n": "*",
-    "@magpie-deck/plugin-wearable-bridge": "*"
-  },
-  "exports": {
-    ".": "./src/lib/vela-controller.mjs"
-  },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/protocol.test.mjs"
   }
 }

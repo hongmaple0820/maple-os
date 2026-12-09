@@ -1,0 +1,13 @@
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "mainElement": "EntryAbility",
+    "deviceTypes": ["wearable"],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "requestPermissions": [
+      { "name": "ohos.permission.VIBRATE" }
+    ]
+  }
+}

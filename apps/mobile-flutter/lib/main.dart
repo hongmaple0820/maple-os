@@ -1,0 +1,150 @@
+import 'package:flutter/material.dart';
+import 'l10n/strings.dart';
+import 'models/contracts.dart';
+import 'screens/approvals_screen.dart';
+import 'screens/cockpit_screen.dart';
+import 'screens/pairing_wearable_screen.dart';
+import 'screens/session_terminal_screen.dart';
+import 'services/mesh_client.dart';
+import 'services/native_bridge.dart';
+import 'theme/tokens.dart';
+
+void main() {
+  runApp(const MagpieDeckMobileApp());
+}
+
+class MagpieDeckMobileApp extends StatefulWidget {
+  const MagpieDeckMobileApp({super.key});
+
+  @override
+  State<MagpieDeckMobileApp> createState() => _MagpieDeckMobileAppState();
+}
+
+class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
+  final MeshClient _mesh = MeshClient();
+  final NativeBridge _bridge = NativeBridge();
+  final Set<String> _notifiedAskKeys = <String>{};
+  int _tabIndex = 0;
+  bool _dark = true;
+  bool _zh = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _mesh.addListener(() {
+      final asks = _mesh.allAsks;
+      for (final ask in asks) {
+        final key = '${ask.askId}:${ask.fenceToken}';
+        if (_notifiedAskKeys.add(key)) {
+          _bridge.pushTier1Notification(ask);
+          _bridge.triggerMobileHaptic(
+            ask.riskLevel.isHighRisk ? 'high-risk-or-low-quota' : 'pending-normal-ask',
+          );
+        }
+      }
+      if (asks.isNotEmpty || _mesh.allSessions.isNotEmpty) {
+        final busy = _mesh.allSessions
+            .where((s) => s.phase == SessionPhase.running || s.phase == SessionPhase.waiting)
+            .length;
+        _bridge.syncTier2Frame(WearableFrameModel(
+          ts: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          busy: busy,
+          qMin: 255,
+          ask: asks.isNotEmpty ? asks.first : null,
+        ));
+      }
+      if (mounted) setState(() {});
+    });
+    _bridge.wearableReplies.listen((ev) async {
+      final askId = ev['askId']?.toString();
+      final reply = ev['replyText']?.toString();
+      if (askId == null || reply == null) return;
+      final match = _mesh.allAsks.where((a) => a.askId == askId).firstOrNull;
+      if (match == null) return;
+      final lower = reply.trim().toLowerCase();
+      final action = (lower == 'deny' || reply.trim() == '拒绝') ? 'deny' : 'allow-once';
+      if (action != 'deny' && match.riskLevel.isHighRisk) return;
+      await _mesh.decideRemoteAsk(ask: match, action: action, channel: 'wearable');
+    });
+    _bridge.watchActions.listen((ev) async {
+      final type = ev['type']?.toString();
+      if (type == 'wear-decide') {
+        final askId = ev['askId']?.toString();
+        final action = ev['action']?.toString() ?? 'deny';
+        if (askId == null) return;
+        final match = _mesh.allAsks.where((a) => a.askId == askId).firstOrNull;
+        if (match == null) return;
+        if (action != 'deny' && match.riskLevel.isHighRisk) return;
+        await _mesh.decideRemoteAsk(ask: match, action: action, channel: 'wearable');
+      } else if (type == 'watch-voice-prompt') {
+        final text = ev['text']?.toString().trim() ?? '';
+        if (text.isEmpty) return;
+        final sessions = _mesh.allSessions;
+        final target = sessions
+                .where((s) => s.phase == SessionPhase.running || s.phase == SessionPhase.waiting)
+                .firstOrNull ??
+            sessions.firstOrNull;
+        if (target != null) {
+          await _mesh.sendSessionReply(session: target, text: text);
+        }
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _bridge.dispose();
+    _mesh.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n(_zh);
+    return MaterialApp(
+      title: l10n.appTitle,
+      theme: buildMagpieTheme(_dark),
+      home: Scaffold(
+        appBar: AppBar(
+          title: Text(l10n.appTitle),
+          actions: [
+            IconButton(
+              onPressed: () => setState(() => _zh = !_zh),
+              icon: Text(_zh ? 'EN' : '中', style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            IconButton(
+              onPressed: () => setState(() => _dark = !_dark),
+              icon: Icon(_dark ? Icons.light_mode : Icons.dark_mode),
+            ),
+          ],
+        ),
+        body: IndexedStack(
+          index: _tabIndex,
+          children: [
+            CockpitScreen(mesh: _mesh, l10n: l10n),
+            ApprovalsScreen(mesh: _mesh, l10n: l10n),
+            SessionTerminalScreen(mesh: _mesh, l10n: l10n),
+            PairingWearableScreen(mesh: _mesh, bridge: _bridge, l10n: l10n),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tabIndex,
+          onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+          destinations: [
+            NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: l10n.tabDeck),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: _mesh.allAsks.isNotEmpty,
+                label: Text('${_mesh.allAsks.length}'),
+                child: const Icon(Icons.verified_user_outlined),
+              ),
+              label: l10n.tabAsks,
+            ),
+            NavigationDestination(icon: const Icon(Icons.terminal_outlined), label: l10n.tabTerm),
+            NavigationDestination(icon: const Icon(Icons.watch_outlined), label: l10n.tabMesh),
+          ],
+        ),
+      ),
+    );
+  }
+}
