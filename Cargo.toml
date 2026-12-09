@@ -1,0 +1,63 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/magpie-contracts",
+  "crates/magpie-plugin-host",
+  "crates/magpie-truth",
+  "crates/magpie-scanners",
+  "crates/magpie-delivery",
+  "crates/magpie-usage",
+  "crates/magpie-pets",
+  "crates/magpie-intel",
+  "crates/magpie-mesh",
+  "crates/magpie-wearable",
+  "crates/magpie-workbench",
+  "crates/magpie-im",
+  "crates/magpie-core",
+  "apps/desktop-tauri",
+]
+
+[workspace.package]
+version = "2.0.0-rc.0"
+edition = "2021"
+authors = ["鸿枫 (hongmaple) <2496155694@qq.com>"]
+license-file = "LICENSE"
+repository = "https://github.com/hongmaple0820/magpie-deck"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "process", "io-util"] }
+axum = { version = "0.8", features = ["ws"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+ruzstd = "0.7"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+rand = "0.8"
+hex = "0.4"
+dirs = "6"
+futures-util = "0.3"
+tokio-stream = { version = "0.1", features = ["sync"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pki-types = "1"
+tokio-rustls = "0.26"
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+sha2 = "0.10"
+base64 = "0.22"
+qrcode = "0.14"
+portable-pty = "0.8"
+aes = "0.8"
+cbc = "0.1"
+cipher = "0.4"
+sha1 = "0.10"
+flate2 = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

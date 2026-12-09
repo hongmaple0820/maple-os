@@ -1,0 +1,16 @@
+pub mod discovery;
+pub mod identity;
+pub mod node;
+pub mod protocol;
+pub mod tls;
+
+pub use discovery::{discover_mesh_routes, DiscoveryReport};
+pub use identity::MeshIdentity;
+pub use node::{
+    mesh_plugin, DecideRpcOutcome, MeshDelegate, MeshNode, PairingBundle, PromptRpcOutcome,
+    PtySpawnRpcOutcome, RemotePeerStatus,
+};
+pub use protocol::{
+    encode_pairing_uri, parse_pairing_uri, render_pairing_qr_svg, validate_pairing_against_local,
+    MeshWireMessage, NodeSnapshotPayload,
+};

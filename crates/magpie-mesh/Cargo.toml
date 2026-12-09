@@ -1,0 +1,30 @@
+[package]
+name = "magpie-mesh"
+description = "Zero-config Tailscale/LAN P2P encrypted WSS mesh, TOFU TLS certificate pinning, and Ed25519 peer authentication for Magpie Deck."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+magpie-contracts = { path = "../magpie-contracts" }
+magpie-plugin-host = { path = "../magpie-plugin-host" }
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
+ed25519-dalek.workspace = true
+rcgen.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+qrcode.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+futures-util.workspace = true
+rand.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+thiserror.workspace = true

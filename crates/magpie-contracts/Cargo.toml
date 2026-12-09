@@ -1,0 +1,13 @@
+[package]
+name = "magpie-contracts"
+description = "Frozen shared schemas, honesty invariants, approval gate rules, and IPC/mesh/wearable contracts for Magpie Deck."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

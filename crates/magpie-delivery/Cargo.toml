@@ -1,0 +1,16 @@
+[package]
+name = "magpie-delivery"
+description = "Real writeback & prompt delivery channels for DSH, Claude Code, Codex app-server, and OpenCode CLI."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+magpie-contracts = { path = "../magpie-contracts" }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+dirs.workspace = true
+chrono.workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "magpie-usage"
+description = "1:1 Rust port of magpie-hud usage ledger, immutable event-time pricing snapshots, and quota arbitration."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+magpie-contracts = { path = "../magpie-contracts" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+dirs.workspace = true

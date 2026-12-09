@@ -1,0 +1,14 @@
+[package]
+name = "magpie-wearable"
+description = "Wearable <512B frame codec, Tier-1A/1B Android notification builders, haptic Morse waveforms, and rk>=2 circuit breaker for Magpie Deck."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+magpie-contracts = { path = "../magpie-contracts" }
+magpie-plugin-host = { path = "../magpie-plugin-host" }
+serde.workspace = true
+serde_json.workspace = true

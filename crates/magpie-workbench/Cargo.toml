@@ -1,0 +1,18 @@
+[package]
+name = "magpie-workbench"
+description = "Lazy-activated T3 workbench: portable-pty with 2 MiB ring buffer, Git worktree isolation, hidden-ref checkpoints, line Diff, and Double-Zero-Interference CLI launcher."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+magpie-contracts = { path = "../magpie-contracts" }
+magpie-plugin-host = { path = "../magpie-plugin-host" }
+portable-pty.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true

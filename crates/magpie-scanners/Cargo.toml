@@ -1,0 +1,17 @@
+[package]
+name = "magpie-scanners"
+description = "1:1 Rust port of magpie-hud's 5 flagship client scanners (Claude, Codex, DSH, Antigravity, OpenCode)."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+magpie-contracts = { path = "../magpie-contracts" }
+magpie-truth = { path = "../magpie-truth" }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+chrono.workspace = true

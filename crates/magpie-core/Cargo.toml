@@ -1,0 +1,42 @@
+[package]
+name = "magpie-core"
+description = "Pure Rust microkernel daemon (magpie-deckd): SQLite WAL, ApprovalGate, legacy migration, and Axum HTTP/SSE/MCP server."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "magpie-deckd"
+path = "src/bin/magpie-deckd.rs"
+
+[dependencies]
+magpie-contracts = { path = "../magpie-contracts" }
+magpie-plugin-host = { path = "../magpie-plugin-host" }
+magpie-scanners = { path = "../magpie-scanners" }
+magpie-delivery = { path = "../magpie-delivery" }
+magpie-usage = { path = "../magpie-usage" }
+magpie-pets = { path = "../magpie-pets" }
+magpie-intel = { path = "../magpie-intel" }
+magpie-mesh = { path = "../magpie-mesh" }
+magpie-wearable = { path = "../magpie-wearable" }
+magpie-workbench = { path = "../magpie-workbench" }
+magpie-im = { path = "../magpie-im" }
+rusqlite.workspace = true
+tokio.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+rand.workspace = true
+hex.workspace = true
+dirs.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+tokio-stream.workspace = true
+thiserror.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+tokio-tungstenite.workspace = true
