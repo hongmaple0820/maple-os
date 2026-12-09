@@ -10,32 +10,36 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        node-version: [22, 24]
+        os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      MAGPIE_DECK_INTEL_OFFLINE: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js ${{ matrix.node-version }}
+      - name: Install Linux Tauri WebKitGTK dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
-
-      - name: Link workspace packages
-        run: npm install --no-audit --no-fund --ignore-scripts
-
-      - name: Run workspace unit & integration tests
-        run: npm test
-
-      - name: Run honesty invariant gate
-        run: npm run check:honesty
+          node-version: 22
 
       - name: Run maple-strike compliance gate
-        run: npm run check:compliance
+        run: node scripts/check-compliance.mjs
 
-      - name: Run daemon handshake & 10-MCP smoke check
-        run: npm run smoke:handshake
+      - name: Run honesty invariant gate
+        run: node scripts/check-honesty.mjs
 
-      - name: Run compressed soak stability check
-        run: npm run soak:test
+      - name: Build cockpit-ui TypeScript & Vite bundle
+        run: npm --prefix apps/cockpit-ui ci && npm --prefix apps/cockpit-ui run build
+
+      - name: Run full Rust workspace test suite
+        run: cargo test --workspace
