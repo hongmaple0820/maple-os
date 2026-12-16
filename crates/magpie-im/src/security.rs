@@ -14,6 +14,8 @@ pub enum ImChannel {
     WechatKf,
     QqOfficial,
     QqOnebot,
+    Feishu,
+    Dingtalk,
     BilibiliDm,
 }
 
@@ -24,6 +26,8 @@ impl ImChannel {
             Self::WechatKf => "wechat-kf",
             Self::QqOfficial => "qq-official",
             Self::QqOnebot => "qq-onebot",
+            Self::Feishu => "feishu",
+            Self::Dingtalk => "dingtalk",
             Self::BilibiliDm => "bilibili-dm",
         }
     }
@@ -34,6 +38,8 @@ impl ImChannel {
             "wechat-kf" => Some(Self::WechatKf),
             "qq-official" => Some(Self::QqOfficial),
             "qq-onebot" => Some(Self::QqOnebot),
+            "feishu" | "lark" => Some(Self::Feishu),
+            "dingtalk" | "dingding" => Some(Self::Dingtalk),
             "bilibili-dm" => Some(Self::BilibiliDm),
             _ => None,
         }

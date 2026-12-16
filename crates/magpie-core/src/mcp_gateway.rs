@@ -509,6 +509,18 @@ pub fn builtin_tool_specs() -> Vec<GatewayToolSpec> {
             }),
         },
         GatewayToolSpec {
+            name: "maple_list_skills".to_string(),
+            description: "List the 6 built-in MapleOS companion Skills (operational guides for external agents using POST /mcp).".to_string(),
+            required_level: PermissionLevel::Readonly,
+            default_risk: RiskLevel::Low,
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "skillId": { "type": "string", "description": "Optional exact skill ID to include full SKILL.md markdown." }
+                }
+            }),
+        },
+        GatewayToolSpec {
             name: "maple_dispatch_device_task".to_string(),
             description: "Dispatch a signed controlled task to a paired remote device (e.g., Android Companion phone) over Pinned-TLS WSS. Requires PC approval fence AND target phone SafetyGate explicit consent.".to_string(),
             required_level: PermissionLevel::Execute,
@@ -1293,6 +1305,40 @@ async fn execute_native_tool(
                 .await
                 .map_err(|e| GatewayCallError::new(StatusCode::BAD_REQUEST, "WORKFLOW_LAUNCH_FAILED", e))?;
             Ok(serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".to_string()))
+        }
+        "maple_list_skills" => {
+            if let Some(sid) = args
+                .get("skillId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let doc = crate::gateway_skills::find_maple_skill(
+                    sid,
+                    &state.config.host_name,
+                    state.config.http_port,
+                )
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::NOT_FOUND,
+                        "SKILL_NOT_FOUND",
+                        format!("Unknown MapleOS skill `{sid}`"),
+                    )
+                })?;
+                return Ok(serde_json::to_string_pretty(&doc).unwrap_or_else(|_| doc.markdown));
+            }
+            let skills: Vec<_> = crate::gateway_skills::builtin_maple_skills(
+                &state.config.host_name,
+                state.config.http_port,
+            )
+            .into_iter()
+            .map(|d| d.meta)
+            .collect();
+            let out = json!({
+                "count": skills.len(),
+                "skills": skills,
+            });
+            Ok(serde_json::to_string_pretty(&out).unwrap_or_else(|_| out.to_string()))
         }
         "maple_dispatch_device_task" => {
             let target_env_id = args

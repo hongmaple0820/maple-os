@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -5,6 +7,10 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::gateway_skills::{
+    builtin_maple_skills, default_external_skill_roots, find_maple_skill,
+    install_maple_skills_to_roots,
+};
 use crate::mcp_gateway::{
     build_gateway_status, invoke_gateway_tool, list_gateway_tools, load_gateway_policy,
     save_gateway_policy, GatewayPolicyUpdate, GatewayToolCallRequest, MCP_PROTOCOL_VERSION,
@@ -132,6 +138,93 @@ pub async fn handle_get_gateway_invocation(
             .into_response(),
         Err(err) => (
             StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_list_gateway_skills(State(state): State<AppState>) -> impl IntoResponse {
+    let skills: Vec<_> = builtin_maple_skills(&state.config.host_name, state.config.http_port)
+        .into_iter()
+        .map(|d| d.meta)
+        .collect();
+    let default_targets: Vec<String> = default_external_skill_roots(&state.config.agents_home)
+        .into_iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    Json(json!({
+        "at": now_ms(),
+        "count": skills.len(),
+        "mcpEndpoint": format!("http://127.0.0.1:{}/mcp", state.config.http_port),
+        "defaultTargetDirs": default_targets,
+        "skills": skills,
+    }))
+}
+
+pub async fn handle_get_gateway_skill(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    match find_maple_skill(&id, &state.config.host_name, state.config.http_port) {
+        Some(doc) => Json(json!({
+            "ok": true,
+            "skill": doc,
+        }))
+        .into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("MapleOS skill `{id}` not found") })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallGatewaySkillsBody {
+    #[serde(default)]
+    pub target_dirs: Vec<String>,
+    #[serde(default)]
+    pub skill_ids: Vec<String>,
+}
+
+pub async fn handle_install_gateway_skills(
+    State(state): State<AppState>,
+    Json(body): Json<InstallGatewaySkillsBody>,
+) -> Response {
+    let targets: Vec<PathBuf> = if body.target_dirs.is_empty() {
+        default_external_skill_roots(&state.config.agents_home)
+    } else {
+        body.target_dirs
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .collect()
+    };
+    let skill_filter = (!body.skill_ids.is_empty()).then_some(body.skill_ids.as_slice());
+
+    match install_maple_skills_to_roots(
+        &state.config.host_name,
+        state.config.http_port,
+        &targets,
+        skill_filter,
+    ) {
+        Ok(installed) => {
+            state.event_bus.publish(
+                "gateway",
+                json!({ "action": "skills-installed", "count": installed.len() }),
+            );
+            Json(json!({
+                "ok": true,
+                "count": installed.len(),
+                "installed": installed,
+            }))
+            .into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
             Json(json!({ "ok": false, "error": err })),
         )
             .into_response(),

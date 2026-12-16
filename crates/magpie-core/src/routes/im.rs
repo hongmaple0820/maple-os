@@ -5,8 +5,9 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use futures_util::SinkExt;
 use magpie_im::{
-    build_onebot_private_reply, decrypt_wecom_message, extract_xml_tag, parse_onebot_event,
-    parse_wecom_plaintext, verify_wecom_signature, ImChannel, ImChannelConfig,
+    build_onebot_private_reply, decrypt_wecom_message, extract_xml_tag, parse_dingtalk_event,
+    parse_feishu_event, parse_onebot_event, parse_wecom_plaintext, verify_dingtalk_signature,
+    verify_wecom_signature, FeishuInboundEvent, ImChannel, ImChannelConfig,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -33,6 +34,13 @@ fn im_config_public_view(cfg: &ImChannelConfig) -> Value {
         "onebotTokenConfigured": !cfg.onebot_access_token.trim().is_empty(),
         "qqOfficialTokenConfigured": !cfg.qq_official_token.trim().is_empty(),
         "qqOfficialApiBase": cfg.qq_official_api_base,
+        "feishuWebhookUrl": cfg.feishu_webhook_url,
+        "feishuSecretConfigured": !cfg.feishu_webhook_secret.trim().is_empty(),
+        "feishuVerificationTokenConfigured": !cfg.feishu_verification_token.trim().is_empty(),
+        "feishuWebhookPath": "/webhook/feishu",
+        "dingtalkWebhookUrl": cfg.dingtalk_webhook_url,
+        "dingtalkSecretConfigured": !cfg.dingtalk_webhook_secret.trim().is_empty(),
+        "dingtalkWebhookPath": "/webhook/dingtalk",
         "bilibiliRoomId": cfg.bilibili_room_id,
         "bilibiliDmEnabled": cfg.bilibili_dm_enabled,
         "wecomWebhookPath": "/webhook/wecom",
@@ -64,6 +72,11 @@ pub struct ImConfigUpdateBody {
     pub onebot_access_token: Option<String>,
     pub qq_official_token: Option<String>,
     pub qq_official_api_base: Option<String>,
+    pub feishu_webhook_url: Option<String>,
+    pub feishu_webhook_secret: Option<String>,
+    pub feishu_verification_token: Option<String>,
+    pub dingtalk_webhook_url: Option<String>,
+    pub dingtalk_webhook_secret: Option<String>,
     pub bilibili_room_id: Option<u64>,
     pub bilibili_dm_enabled: Option<bool>,
 }
@@ -102,6 +115,24 @@ pub async fn handle_im_save_config(
     }
     if let Some(v) = body.qq_official_api_base {
         cfg.qq_official_api_base = v.trim().to_string();
+    }
+    if let Some(v) = body.feishu_webhook_url {
+        cfg.feishu_webhook_url = v.trim().to_string();
+    }
+    if let Some(v) = body.feishu_webhook_secret.filter(|s| !s.trim().is_empty()) {
+        cfg.feishu_webhook_secret = v.trim().to_string();
+    }
+    if let Some(v) = body
+        .feishu_verification_token
+        .filter(|s| !s.trim().is_empty())
+    {
+        cfg.feishu_verification_token = v.trim().to_string();
+    }
+    if let Some(v) = body.dingtalk_webhook_url {
+        cfg.dingtalk_webhook_url = v.trim().to_string();
+    }
+    if let Some(v) = body.dingtalk_webhook_secret.filter(|s| !s.trim().is_empty()) {
+        cfg.dingtalk_webhook_secret = v.trim().to_string();
     }
     if let Some(v) = body.bilibili_room_id {
         cfg.bilibili_room_id = v;
@@ -581,7 +612,8 @@ pub async fn handle_im_push_text(
     let channel = body.channel.trim().to_ascii_lowercase();
     let to_user = body.to_user.trim();
     let text = body.text.trim();
-    if to_user.is_empty() || text.is_empty() {
+    let webhook_channel = matches!(channel.as_str(), "feishu" | "lark" | "dingtalk" | "dingding");
+    if (!webhook_channel && to_user.is_empty()) || text.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({ "ok": false, "error": "toUser and text are required" })),
@@ -623,6 +655,22 @@ pub async fn handle_im_push_text(
                 }
             }
         }
+        "feishu" | "lark" => match state.im.push_text_to_feishu(text).await {
+            Ok(resp) => Json(json!({ "ok": true, "channel": "feishu", "response": resp })).into_response(),
+            Err(err) => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": err })),
+            )
+                .into_response(),
+        },
+        "dingtalk" | "dingding" => match state.im.push_text_to_dingtalk(text).await {
+            Ok(resp) => Json(json!({ "ok": true, "channel": "dingtalk", "response": resp })).into_response(),
+            Err(err) => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": err })),
+            )
+                .into_response(),
+        },
         other => (
             StatusCode::BAD_REQUEST,
             Json(json!({ "ok": false, "error": format!("unsupported channel `{other}`") })),
@@ -716,10 +764,122 @@ pub async fn handle_im_push_ask(
             )
                 .into_response(),
         },
+        "feishu" | "lark" => match state.im.push_ask_to_feishu(&ask).await {
+            Ok(resp) => Json(json!({ "ok": true, "channel": "feishu", "response": resp })).into_response(),
+            Err(err) => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": err })),
+            )
+                .into_response(),
+        },
+        "dingtalk" | "dingding" => match state.im.push_ask_to_dingtalk(&ask).await {
+            Ok(resp) => Json(json!({ "ok": true, "channel": "dingtalk", "response": resp })).into_response(),
+            Err(err) => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": err })),
+            )
+                .into_response(),
+        },
         other => (
             StatusCode::BAD_REQUEST,
             Json(json!({ "ok": false, "error": format!("unsupported channel `{other}`") })),
         )
             .into_response(),
     }
+}
+
+/// Official Feishu Event Subscription v2 webhook (`POST /webhook/feishu`).
+pub async fn handle_feishu_inbound(
+    State(state): State<AppState>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let cfg = state.im.config();
+    let expected_token = (!cfg.feishu_verification_token.trim().is_empty())
+        .then_some(cfg.feishu_verification_token.as_str());
+
+    match parse_feishu_event(&payload, expected_token) {
+        Ok(FeishuInboundEvent::Challenge(challenge)) => {
+            Json(json!({ "challenge": challenge })).into_response()
+        }
+        Ok(FeishuInboundEvent::Message {
+            sender_open_id,
+            display_name,
+            is_group,
+            text,
+            ..
+        }) => {
+            let reply = state.im.process_inbound(
+                ImChannel::Feishu,
+                &sender_open_id,
+                &display_name,
+                is_group,
+                &text,
+            );
+            Json(json!({
+                "ok": true,
+                "channel": "feishu",
+                "reply": reply,
+            }))
+            .into_response()
+        }
+        Ok(FeishuInboundEvent::Ignored) => Json(json!({ "ok": true, "ignored": true })).into_response(),
+        Err(code) => (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "ok": false, "code": code })),
+        )
+            .into_response(),
+    }
+}
+
+/// Official DingTalk Outgoing Bot webhook (`POST /webhook/dingtalk`) with HMAC-SHA256 verification.
+pub async fn handle_dingtalk_inbound(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let cfg = state.im.config();
+    if !cfg.dingtalk_webhook_secret.trim().is_empty() {
+        let ts_ms = headers
+            .get("timestamp")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .unwrap_or(0);
+        let sign = headers
+            .get("sign")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if ts_ms == 0 || !verify_dingtalk_signature(ts_ms, &cfg.dingtalk_webhook_secret, sign) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "ok": false,
+                    "code": "INVALID_DINGTALK_SIGNATURE",
+                    "error": "Missing or invalid DingTalk HMAC-SHA256 signature"
+                })),
+            )
+                .into_response();
+        }
+    }
+
+    let Some(msg) = parse_dingtalk_event(&payload) else {
+        return Json(json!({ "ok": true, "ignored": true })).into_response();
+    };
+    let reply = state.im.process_inbound(
+        ImChannel::Dingtalk,
+        &msg.sender_id,
+        &msg.display_name,
+        msg.is_group,
+        &msg.text,
+    );
+    if let Some(ref reply_text) = reply {
+        return Json(json!({
+            "ok": true,
+            "channel": "dingtalk",
+            "reply": reply_text,
+            "msgtype": "text",
+            "text": { "content": reply_text }
+        }))
+        .into_response();
+    }
+    Json(json!({ "ok": true, "channel": "dingtalk", "reply": Value::Null })).into_response()
 }

@@ -1,5 +1,7 @@
 pub mod bilibili;
 pub mod bot_center;
+pub mod dingtalk;
+pub mod feishu;
 pub mod qq;
 pub mod security;
 pub mod wecom;
@@ -22,6 +24,14 @@ pub use bilibili::{
 };
 pub use bot_center::{
     matches_cron, AutomationRule, AutomationRunLog, BotCenter, BotProfile, MemoryRevision,
+};
+pub use dingtalk::{
+    build_dingtalk_ask_markdown, build_dingtalk_text_payload, parse_dingtalk_event,
+    push_dingtalk_webhook, sign_dingtalk, verify_dingtalk_signature, DingTalkInboundMessage,
+};
+pub use feishu::{
+    build_feishu_ask_card, build_feishu_text_payload, hmac_sha256, parse_feishu_event,
+    push_feishu_webhook, sign_feishu_webhook, FeishuInboundEvent,
 };
 pub use qq::{
     build_onebot_private_reply, parse_onebot_event, parse_qq_official_dispatch,
@@ -80,6 +90,16 @@ pub struct ImChannelConfig {
     #[serde(default)]
     pub qq_official_api_base: String,
     #[serde(default)]
+    pub feishu_webhook_url: String,
+    #[serde(default)]
+    pub feishu_webhook_secret: String,
+    #[serde(default)]
+    pub feishu_verification_token: String,
+    #[serde(default)]
+    pub dingtalk_webhook_url: String,
+    #[serde(default)]
+    pub dingtalk_webhook_secret: String,
+    #[serde(default)]
     pub bilibili_room_id: u64,
     #[serde(default)]
     pub bilibili_dm_enabled: bool,
@@ -94,6 +114,8 @@ pub struct ImStatusSnapshot {
     pub onebot_token_configured: bool,
     pub onebot_connected: bool,
     pub qq_official_connected: bool,
+    pub feishu_configured: bool,
+    pub dingtalk_configured: bool,
     pub bilibili_room_id: u64,
     pub bilibili_live_connected: bool,
     pub bilibili_dm_experimental_notice: String,
@@ -198,6 +220,8 @@ impl ImHub {
             onebot_token_configured: !cfg.onebot_access_token.trim().is_empty(),
             onebot_connected: is_conn("qq-onebot"),
             qq_official_connected: is_conn("qq-official"),
+            feishu_configured: !cfg.feishu_webhook_url.trim().is_empty(),
+            dingtalk_configured: !cfg.dingtalk_webhook_url.trim().is_empty(),
             bilibili_room_id: cfg.bilibili_room_id,
             bilibili_live_connected: is_conn("bilibili-live"),
             bilibili_dm_experimental_notice: BILIBILI_EXPERIMENTAL_NOTICE.to_string(),
@@ -558,14 +582,46 @@ impl ImHub {
     pub fn channel_for_decision() -> DecisionChannel {
         DecisionChannel::Im
     }
+
+    pub async fn push_text_to_feishu(&self, text: &str) -> Result<Value, String> {
+        let cfg = self.config();
+        let secret = (!cfg.feishu_webhook_secret.trim().is_empty())
+            .then_some(cfg.feishu_webhook_secret.as_str());
+        let payload = build_feishu_text_payload(text);
+        push_feishu_webhook(&self.http, &cfg.feishu_webhook_url, secret, payload).await
+    }
+
+    pub async fn push_ask_to_feishu(&self, ask: &ApprovalAsk) -> Result<Value, String> {
+        let cfg = self.config();
+        let secret = (!cfg.feishu_webhook_secret.trim().is_empty())
+            .then_some(cfg.feishu_webhook_secret.as_str());
+        let payload = build_feishu_ask_card(ask);
+        push_feishu_webhook(&self.http, &cfg.feishu_webhook_url, secret, payload).await
+    }
+
+    pub async fn push_text_to_dingtalk(&self, text: &str) -> Result<Value, String> {
+        let cfg = self.config();
+        let secret = (!cfg.dingtalk_webhook_secret.trim().is_empty())
+            .then_some(cfg.dingtalk_webhook_secret.as_str());
+        let payload = build_dingtalk_text_payload(text);
+        push_dingtalk_webhook(&self.http, &cfg.dingtalk_webhook_url, secret, payload).await
+    }
+
+    pub async fn push_ask_to_dingtalk(&self, ask: &ApprovalAsk) -> Result<Value, String> {
+        let cfg = self.config();
+        let secret = (!cfg.dingtalk_webhook_secret.trim().is_empty())
+            .then_some(cfg.dingtalk_webhook_secret.as_str());
+        let payload = build_dingtalk_ask_markdown(ask);
+        push_dingtalk_webhook(&self.http, &cfg.dingtalk_webhook_url, secret, payload).await
+    }
 }
 
 pub fn im_plugin() -> BuiltinModulePlugin {
     BuiltinModulePlugin::new(
         builtin_manifest(
             "builtin.im",
-            "IM Bot Bus (WeCom / QQ / Bilibili)",
-            "IM 机器人总线 (企微 / QQ / B站)",
+            "IM Bot Bus (WeCom / Feishu / DingTalk / QQ / Bilibili)",
+            "IM 机器人总线 (企微 / 飞书 / 钉钉 / QQ / B站)",
             vec![
                 PluginPermission::ApprovalsRead,
                 PluginPermission::PetStageControl,
