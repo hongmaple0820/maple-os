@@ -5,8 +5,10 @@ import 'l10n/strings.dart';
 import 'models/contracts.dart';
 import 'screens/approvals_screen.dart';
 import 'screens/cockpit_screen.dart';
+import 'screens/companion_screen.dart';
 import 'screens/pairing_wearable_screen.dart';
 import 'screens/session_terminal_screen.dart';
+import 'services/companion_bridge.dart';
 import 'services/mesh_client.dart';
 import 'services/native_bridge.dart';
 import 'theme/tokens.dart';
@@ -18,8 +20,9 @@ void main() {
 class MagpieDeckMobileApp extends StatefulWidget {
   final MeshClient? mesh;
   final NativeBridge? bridge;
+  final CompanionBridge? companion;
 
-  const MagpieDeckMobileApp({super.key, this.mesh, this.bridge});
+  const MagpieDeckMobileApp({super.key, this.mesh, this.bridge, this.companion});
 
   @override
   State<MagpieDeckMobileApp> createState() => _MagpieDeckMobileAppState();
@@ -28,6 +31,7 @@ class MagpieDeckMobileApp extends StatefulWidget {
 class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
   late final MeshClient _mesh = widget.mesh ?? MeshClient();
   late final NativeBridge _bridge = widget.bridge ?? NativeBridge();
+  late final CompanionBridge _companion = widget.companion ?? const CompanionBridge();
   late final bool _ownsMesh = widget.mesh == null;
   late final bool _ownsBridge = widget.bridge == null;
   final Set<String> _notifiedAskKeys = <String>{};
@@ -158,6 +162,7 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
             CockpitScreen(mesh: _mesh, l10n: l10n),
             ApprovalsScreen(mesh: _mesh, l10n: l10n),
             SessionTerminalScreen(mesh: _mesh, l10n: l10n),
+            CompanionScreen(mesh: _mesh, companion: _companion, l10n: l10n),
             PairingWearableScreen(mesh: _mesh, bridge: _bridge, l10n: l10n),
           ],
         ),
@@ -175,6 +180,7 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
               label: l10n.tabAsks,
             ),
             NavigationDestination(icon: const Icon(Icons.terminal_outlined), label: l10n.tabTerm),
+            NavigationDestination(icon: const Icon(Icons.smartphone_outlined), label: l10n.tabCompanion),
             NavigationDestination(icon: const Icon(Icons.watch_outlined), label: l10n.tabMesh),
           ],
         ),

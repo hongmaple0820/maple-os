@@ -6,6 +6,7 @@ class L10n {
   String get tabDeck => zh ? '多机甲板' : 'Cockpit';
   String get tabAsks => zh ? '待批与高危' : 'Approvals';
   String get tabTerm => zh ? '会话与终端' : 'Terminal';
+  String get tabCompanion => zh ? '手机控机' : 'Companion';
   String get tabMesh => zh ? '配对与手环' : 'Mesh & Wear';
   String get allNodes => zh ? '全部节点' : 'All Nodes';
   String get pendingTitle => zh ? '跨端审批队列' : 'Cross-Host Approvals';

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_accessibility_desc">MapleOS Companion: user-authorized UI inspection and controlled local actions with SafetyGate protection. Never reads password fields.</string>
+</resources>
