@@ -3,13 +3,14 @@ import { CommandPalette } from "../components/CommandPalette";
 import { GatewayPolicyCard } from "../components/GatewayPolicyCard";
 import type { HudSettings } from "../contracts/types";
 import { normalizeLang, t } from "../lib/i18n";
-import { toggleWindow } from "../lib/tauriBridge";
+import { onTauriStageEvent, toggleWindow } from "../lib/tauriBridge";
 import { useCockpitData } from "../lib/useCockpitData";
 import { AgentsPage } from "../pages/AgentsPage";
 import { BotsPage } from "../pages/BotsPage";
 import { CapabilitiesPage } from "../pages/CapabilitiesPage";
 import { ControlRoomPage, type NavTabId } from "../pages/ControlRoomPage";
 import { DevicesPage } from "../pages/DevicesPage";
+import { PetVoiceCenterPage, type VoiceWakeSignal } from "../pages/PetVoiceCenterPage";
 import { ProjectsPage } from "../pages/ProjectsPage";
 import { SessionsPage } from "../pages/SessionsPage";
 import { SettingsPage } from "../pages/SettingsPage";
@@ -17,7 +18,7 @@ import { UsagePage } from "../pages/UsagePage";
 
 type PrimaryWorkspaceId = "workspace" | "agents" | "devices" | "ecosystem";
 type ShellSectionId = PrimaryWorkspaceId | "usage" | "settings";
-type WorkspaceSubTab = "pulse" | "sessions" | "projects";
+type WorkspaceSubTab = "pulse" | "sessions" | "projects" | "pets";
 type DevicesSubTab = "mesh" | "gateway";
 type EcosystemSubTab = "bots" | "extensions";
 
@@ -80,6 +81,7 @@ export const CockpitApp: React.FC = () => {
   const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
   const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [focusBotId, setFocusBotId] = useState<string | null>(null);
+  const [voiceWakeSignal, setVoiceWakeSignal] = useState<VoiceWakeSignal | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [period, setPeriod] = useState<"24h" | "7d" | "30d">("24h");
   const [selectedEnv, setSelectedEnv] = useState<string>("all");
@@ -121,15 +123,47 @@ export const CockpitApp: React.FC = () => {
   }, [theme, settings?.privacyMode]);
 
   useEffect(() => {
+    const triggerLocalVoiceWake = (petId?: string | null, chord = "Ctrl+Alt+V", source = "hotkey") => {
+      setSection("workspace");
+      setWorkspaceSub("pets");
+      setVoiceWakeSignal((prev) => ({
+        nonce: (prev?.nonce ?? 0) + 1,
+        petId,
+        chord,
+        source,
+      }));
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((v) => !v);
+      } else if (e.ctrlKey && e.altKey && !e.shiftKey && e.key.toLowerCase() === "v") {
+        e.preventDefault();
+        triggerLocalVoiceWake(null, "Ctrl+Alt+V", "in-app-hotkey");
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+
+    let unlistenTauri: (() => void) | null = null;
+    void onTauriStageEvent((msg) => {
+      if (msg.evt === "voice_wake_triggered") {
+        triggerLocalVoiceWake(msg.petId, msg.chord, "global-hotkey");
+      }
+    }).then((fn) => {
+      unlistenTauri = fn;
+    });
+
+    const unsubSseWake = data.subscribeVoiceWake((ev) => {
+      triggerLocalVoiceWake(ev.petId, ev.chord, ev.source);
+    });
+
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      unlistenTauri?.();
+      unsubSseWake();
+    };
+  }, [data.subscribeVoiceWake]);
 
   const rawSessions = data.snapshot?.state.sessions ?? [];
   const rawAsks = data.snapshot?.asks ?? [];
@@ -192,6 +226,10 @@ export const CockpitApp: React.FC = () => {
         setSection("workspace");
         setWorkspaceSub("projects");
         break;
+      case "pets":
+        setSection("workspace");
+        setWorkspaceSub("pets");
+        break;
       case "agents":
         if (targetId) setFocusRunId(targetId);
         setSection("agents");
@@ -233,7 +271,7 @@ export const CockpitApp: React.FC = () => {
     {
       id: "workspace",
       label: zh ? "工作台" : "Workspace",
-      subtitle: zh ? "总览 · 会话 · 项目" : "Pulse · Sessions · Projects",
+      subtitle: zh ? "总览 · 会话 · 项目 · 桌宠语音" : "Pulse · Sessions · Projects · Pets",
       badge: asks.length || activeCount || undefined,
       badgeTone: asks.length > 0 ? "warn" : "live",
     },
@@ -267,6 +305,7 @@ export const CockpitApp: React.FC = () => {
     { id: "overview", label: zh ? "工作台 / 总览脉搏" : "Workspace / Pulse", badge: asks.length || undefined },
     { id: "sessions", label: zh ? "工作台 / 统一会话与文件" : "Workspace / Sessions & Files", badge: activeCount || undefined },
     { id: "projects", label: zh ? "工作台 / 项目空间" : "Workspace / Projects", badge: data.projects.length || undefined },
+    { id: "pets", label: zh ? "工作台 / 桌宠与语音中心" : "Workspace / Pets & Voice Center", badge: data.snapshot?.pets?.pets.length || undefined },
     { id: "agents", label: zh ? "Agent 与工作流" : "Agents & Workflows", badge: runningInstancesCount || undefined },
     { id: "devices", label: zh ? "设备与原生 MCP 网关" : "Devices & Native MCP Gateway", badge: meshPeers.length || undefined },
     { id: "bots", label: zh ? "Bot 与扩展 / Bot 渠道" : "Ecosystem / Bot Channels", badge: data.bots.length || undefined },
@@ -410,6 +449,18 @@ export const CockpitApp: React.FC = () => {
                 >
                   {zh ? "项目空间" : "Projects"}
                   {data.projects.length > 0 && <span className="md-pill tabular-nums">{data.projects.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceSub === "pets"}
+                  className={`ws-subbtn ${workspaceSub === "pets" ? "active" : ""}`}
+                  onClick={() => setWorkspaceSub("pets")}
+                >
+                  {zh ? "桌宠与语音" : "Pets & Voice"}
+                  {(data.snapshot?.pets?.pets.length ?? 0) > 0 && (
+                    <span className="md-pill tabular-nums">{data.snapshot?.pets?.pets.length}</span>
+                  )}
                 </button>
               </div>
             )}
@@ -559,6 +610,24 @@ export const CockpitApp: React.FC = () => {
             />
           )}
 
+          {section === "workspace" && workspaceSub === "pets" && (
+            <PetVoiceCenterPage
+              client={data.client}
+              lang={lang}
+              petsState={data.snapshot?.pets}
+              petPacks={data.petPacks}
+              settings={settings}
+              agentDefinitions={data.agentDefinitions}
+              llmProviders={data.llmProviders}
+              sessions={rawSessions}
+              projects={data.projects}
+              voiceWakeSignal={voiceWakeSignal}
+              onUpdateSettings={data.updateSettings}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
+
           {section === "agents" && (
             <AgentsPage
               client={data.client}
@@ -624,10 +693,7 @@ export const CockpitApp: React.FC = () => {
               client={data.client}
               lang={lang}
               plugins={data.plugins}
-              petPacks={data.petPacks}
-              petsState={data.snapshot?.pets}
-              settings={settings}
-              onUpdateSettings={data.updateSettings}
+              onOpenPetsCenter={() => navigateByTab("pets")}
               onRefresh={refresh}
               onNotice={data.setStatusBanner}
             />

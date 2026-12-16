@@ -93,6 +93,47 @@ pub struct WorkflowEvidenceRecord {
     pub created_at: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PetAgentBindingRecord {
+    pub pet_id: String,
+    pub display_name: String,
+    pub persona_prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_definition_id: Option<String>,
+    pub runtime_client: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    pub voice_lang: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_name: Option<String>,
+    pub voice_rate: f64,
+    pub auto_speak: bool,
+    pub continuous_voice: bool,
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PetConversationTurnRecord {
+    pub id: String,
+    pub pet_id: String,
+    pub role: String,
+    pub content: String,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatched_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub created_at: u64,
+}
+
 /// Thread-safe SQLite WAL storage backing sessions, monotonic approval fences, settings, and messages.
 pub struct Storage {
     conn: Mutex<Connection>,
@@ -374,6 +415,38 @@ impl Storage {
 
              CREATE INDEX IF NOT EXISTS idx_workflow_evidence_run
                ON workflow_evidence (run_id, created_at);
+
+             CREATE TABLE IF NOT EXISTS pet_agent_bindings (
+               pet_id              TEXT PRIMARY KEY,
+               display_name        TEXT NOT NULL,
+               persona_prompt      TEXT NOT NULL DEFAULT '',
+               agent_definition_id TEXT,
+               runtime_client      TEXT NOT NULL DEFAULT 'pip',
+               provider_id         TEXT,
+               model               TEXT,
+               session_id          TEXT,
+               project_id          TEXT,
+               voice_lang          TEXT NOT NULL DEFAULT 'zh-CN',
+               voice_name          TEXT,
+               voice_rate          REAL NOT NULL DEFAULT 1.0,
+               auto_speak          INTEGER NOT NULL DEFAULT 1,
+               continuous_voice    INTEGER NOT NULL DEFAULT 0,
+               updated_at          INTEGER NOT NULL
+             );
+
+             CREATE TABLE IF NOT EXISTS pet_conversations (
+               id                    TEXT PRIMARY KEY,
+               pet_id                TEXT NOT NULL,
+               role                  TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+               content               TEXT NOT NULL,
+               source                TEXT NOT NULL DEFAULT 'text',
+               dispatched_session_id TEXT,
+               model                 TEXT,
+               created_at            INTEGER NOT NULL
+             );
+
+             CREATE INDEX IF NOT EXISTS idx_pet_conversations_pet
+               ON pet_conversations (pet_id, created_at);
 
              CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(
                session_id UNINDEXED,
@@ -2572,6 +2645,168 @@ impl Storage {
             .query_map([lim], Self::row_to_workflow_evidence)
             .map_err(|e| e.to_string())?;
         Ok(rows.flatten().collect())
+    }
+
+    fn row_to_pet_binding(r: &rusqlite::Row<'_>) -> rusqlite::Result<PetAgentBindingRecord> {
+        Ok(PetAgentBindingRecord {
+            pet_id: r.get(0)?,
+            display_name: r.get(1)?,
+            persona_prompt: r.get(2)?,
+            agent_definition_id: r.get(3)?,
+            runtime_client: r.get(4)?,
+            provider_id: r.get(5)?,
+            model: r.get(6)?,
+            session_id: r.get(7)?,
+            project_id: r.get(8)?,
+            voice_lang: r.get(9)?,
+            voice_name: r.get(10)?,
+            voice_rate: r.get(11)?,
+            auto_speak: r.get::<_, i64>(12)? != 0,
+            continuous_voice: r.get::<_, i64>(13)? != 0,
+            updated_at: r.get::<_, i64>(14)?.max(0) as u64,
+        })
+    }
+
+    pub fn list_pet_bindings(&self) -> Result<Vec<PetAgentBindingRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT pet_id, display_name, persona_prompt, agent_definition_id, runtime_client,
+                        provider_id, model, session_id, project_id, voice_lang, voice_name,
+                        voice_rate, auto_speak, continuous_voice, updated_at
+                 FROM pet_agent_bindings
+                 ORDER BY CASE WHEN pet_id = 'pip' THEN 0 ELSE 1 END, updated_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], Self::row_to_pet_binding)
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn get_pet_binding(&self, pet_id: &str) -> Result<Option<PetAgentBindingRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.query_row(
+            "SELECT pet_id, display_name, persona_prompt, agent_definition_id, runtime_client,
+                    provider_id, model, session_id, project_id, voice_lang, voice_name,
+                    voice_rate, auto_speak, continuous_voice, updated_at
+             FROM pet_agent_bindings WHERE pet_id = ?1",
+            [pet_id],
+            Self::row_to_pet_binding,
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn upsert_pet_binding(&self, rec: &PetAgentBindingRecord) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT OR REPLACE INTO pet_agent_bindings (
+                pet_id, display_name, persona_prompt, agent_definition_id, runtime_client,
+                provider_id, model, session_id, project_id, voice_lang, voice_name,
+                voice_rate, auto_speak, continuous_voice, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            params![
+                rec.pet_id,
+                rec.display_name,
+                rec.persona_prompt,
+                rec.agent_definition_id,
+                rec.runtime_client,
+                rec.provider_id,
+                rec.model,
+                rec.session_id,
+                rec.project_id,
+                rec.voice_lang,
+                rec.voice_name,
+                rec.voice_rate.clamp(0.6, 1.8),
+                if rec.auto_speak { 1i64 } else { 0i64 },
+                if rec.continuous_voice { 1i64 } else { 0i64 },
+                rec.updated_at as i64,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_pet_binding(&self, pet_id: &str) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let deleted = conn
+            .execute("DELETE FROM pet_agent_bindings WHERE pet_id = ?1", [pet_id])
+            .map_err(|e| e.to_string())?;
+        Ok(deleted > 0)
+    }
+
+    pub fn append_pet_conversation_turn(
+        &self,
+        turn: &PetConversationTurnRecord,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let role = match turn.role.as_str() {
+            "user" | "assistant" | "system" => turn.role.as_str(),
+            _ => "assistant",
+        };
+        conn.execute(
+            "INSERT OR REPLACE INTO pet_conversations (
+                id, pet_id, role, content, source, dispatched_session_id, model, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                turn.id,
+                turn.pet_id,
+                role,
+                turn.content,
+                turn.source,
+                turn.dispatched_session_id,
+                turn.model,
+                turn.created_at as i64,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_pet_conversation_turns(
+        &self,
+        pet_id: &str,
+        limit: usize,
+    ) -> Result<Vec<PetConversationTurnRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let lim = limit.clamp(1, 200) as i64;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, pet_id, role, content, source, dispatched_session_id, model, created_at
+                 FROM (
+                   SELECT id, pet_id, role, content, source, dispatched_session_id, model, created_at
+                   FROM pet_conversations
+                   WHERE pet_id = ?1
+                   ORDER BY created_at DESC
+                   LIMIT ?2
+                 )
+                 ORDER BY created_at ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![pet_id, lim], |r| {
+                Ok(PetConversationTurnRecord {
+                    id: r.get(0)?,
+                    pet_id: r.get(1)?,
+                    role: r.get(2)?,
+                    content: r.get(3)?,
+                    source: r.get(4)?,
+                    dispatched_session_id: r.get(5)?,
+                    model: r.get(6)?,
+                    created_at: r.get::<_, i64>(7)?.max(0) as u64,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn clear_pet_conversation_turns(&self, pet_id: &str) -> Result<usize, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let n = conn
+            .execute("DELETE FROM pet_conversations WHERE pet_id = ?1", [pet_id])
+            .map_err(|e| e.to_string())?;
+        Ok(n)
     }
 }
 

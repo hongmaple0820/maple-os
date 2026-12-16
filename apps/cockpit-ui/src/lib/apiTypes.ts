@@ -1006,6 +1006,77 @@ export interface DeviceTaskDispatchResponse {
   outcome: DeviceTaskRpcOutcome;
 }
 
+export interface PetAgentBindingRecord {
+  petId: string;
+  displayName: string;
+  personaPrompt: string;
+  agentDefinitionId?: string | null;
+  runtimeClient: string;
+  providerId?: string | null;
+  model?: string | null;
+  sessionId?: string | null;
+  projectId?: string | null;
+  voiceLang: string;
+  voiceName?: string | null;
+  voiceRate: number;
+  autoSpeak: boolean;
+  continuousVoice: boolean;
+  updatedAt: number;
+}
+
+export interface UpsertPetBindingPayload {
+  petId: string;
+  displayName?: string;
+  personaPrompt?: string;
+  agentDefinitionId?: string | null;
+  runtimeClient?: string;
+  providerId?: string | null;
+  model?: string | null;
+  sessionId?: string | null;
+  projectId?: string | null;
+  voiceLang?: string;
+  voiceName?: string | null;
+  voiceRate?: number;
+  autoSpeak?: boolean;
+  continuousVoice?: boolean;
+  summonToStage?: boolean;
+}
+
+export interface PetConversationTurnRecord {
+  id: string;
+  petId: string;
+  role: "user" | "assistant" | "system" | string;
+  content: string;
+  source: "text" | "voice" | string;
+  dispatchedSessionId?: string | null;
+  model?: string | null;
+  createdAt: number;
+}
+
+export interface PetConversePayload {
+  text: string;
+  source?: "text" | "voice";
+  dispatchToSession?: boolean;
+  sessionIdOverride?: string;
+}
+
+export interface PetConverseResponse {
+  ok: boolean;
+  mode: "llm" | "dispatched-session" | "live-telemetry" | "no-llm-configured" | "unmapped-session" | string;
+  userTurn: PetConversationTurnRecord;
+  replyTurn: PetConversationTurnRecord;
+  speakText: string;
+  stage?: PetStageState | null;
+  dispatchedMessage?: { id: string; state: string; client: string };
+}
+
+export interface VoiceWakeEvent {
+  at: number;
+  petId: string;
+  chord: string;
+  source: string;
+}
+
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,

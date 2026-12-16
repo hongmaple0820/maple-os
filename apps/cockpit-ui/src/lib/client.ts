@@ -66,6 +66,10 @@ import type {
   ModeTemplate,
   OpenCollabGatePayload,
   OutboxEntry,
+  PetAgentBindingRecord,
+  PetConversePayload,
+  PetConverseResponse,
+  PetConversationTurnRecord,
   PetInteractPayload,
   PetMovePayload,
   PetStageState,
@@ -85,6 +89,7 @@ import type {
   TreeEntryItem,
   UpsertBotGroupPayload,
   UpsertBotPayload,
+  UpsertPetBindingPayload,
   UsageSeriesPayload,
   WearableFramePayload,
   WorkbenchStatusPayload,
@@ -466,6 +471,60 @@ export class DeckClient {
   deletePetPack(id: string): Promise<{ ok: boolean }> {
     return this.request<{ ok: boolean }>(`/api/pets/packs/${encodeURIComponent(id)}`, {
       method: "DELETE",
+    });
+  }
+
+  listPetBindings(): Promise<{ at: number; bindings: PetAgentBindingRecord[] }> {
+    return this.request<{ at: number; bindings: PetAgentBindingRecord[] }>("/api/pets/bindings");
+  }
+
+  upsertPetBinding(body: UpsertPetBindingPayload): Promise<{
+    ok: boolean;
+    binding: PetAgentBindingRecord;
+    stage?: PetStageState | null;
+  }> {
+    return this.request("/api/pets/bindings", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  deletePetBinding(petId: string): Promise<{ ok: boolean; deleted: boolean }> {
+    return this.request(`/api/pets/bindings/${encodeURIComponent(petId)}`, {
+      method: "DELETE",
+    });
+  }
+
+  getPetHistory(
+    petId: string,
+    limit = 60
+  ): Promise<{ at: number; petId: string; turns: PetConversationTurnRecord[] }> {
+    return this.request(
+      `/api/pets/${encodeURIComponent(petId)}/history?limit=${encodeURIComponent(String(limit))}`
+    );
+  }
+
+  clearPetHistory(petId: string): Promise<{ ok: boolean; cleared: number }> {
+    return this.request(`/api/pets/${encodeURIComponent(petId)}/history`, {
+      method: "DELETE",
+    });
+  }
+
+  conversePet(petId: string, body: PetConversePayload): Promise<PetConverseResponse> {
+    return this.request(`/api/pets/${encodeURIComponent(petId)}/converse`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  triggerVoiceWake(body?: {
+    petId?: string;
+    chord?: string;
+    source?: string;
+  }): Promise<{ ok: boolean; at: number; petId: string; chord: string; stage?: PetStageState | null }> {
+    return this.request("/api/pets/voice/wake", {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
     });
   }
 

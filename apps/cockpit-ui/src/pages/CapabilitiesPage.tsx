@@ -1,27 +1,21 @@
 import React, { useCallback, useEffect, useState } from "react";
 import type {
-  HudSettings,
   McpScope,
   McpServerEntry,
   McpTransport,
   PluginAuditEntry,
   SkillEntry,
 } from "../contracts/types";
-import type { InstalledPetPack, PetStageState, PluginHealth } from "../lib/apiTypes";
+import type { PluginHealth } from "../lib/apiTypes";
 import type { DeckClient } from "../lib/client";
-import { fmtClientLabel, fmtRelativeTime, injectStrictSlotCsp } from "../lib/format";
+import { fmtRelativeTime, injectStrictSlotCsp } from "../lib/format";
 import { t, type Lang } from "../lib/i18n";
-import { PetPackPlayer } from "../stage/PetPackPlayer";
-import { PetSvg, WARDROBE_ACCESSORY_OPTIONS } from "../stage/PetSvg";
 
 interface CapabilitiesPageProps {
   client: DeckClient | null;
   lang: Lang;
   plugins: PluginHealth[];
-  petPacks: InstalledPetPack[];
-  petsState: PetStageState | null | undefined;
-  settings: HudSettings | undefined;
-  onUpdateSettings: (patch: Partial<HudSettings>) => Promise<void>;
+  onOpenPetsCenter?: () => void;
   onRefresh: () => Promise<void>;
   onNotice: (msg: string) => void;
 }
@@ -32,10 +26,7 @@ export const CapabilitiesPage: React.FC<CapabilitiesPageProps> = ({
   client,
   lang,
   plugins,
-  petPacks,
-  petsState,
-  settings,
-  onUpdateSettings,
+  onOpenPetsCenter,
   onRefresh,
   onNotice,
 }) => {
@@ -59,10 +50,6 @@ export const CapabilitiesPage: React.FC<CapabilitiesPageProps> = ({
 
   // Plugins & Audit state
   const [pluginDirInput, setPluginDirInput] = useState("");
-  const [packDirInput, setPackDirInput] = useState("");
-  const [wardrobePetId, setWardrobePetId] = useState("pip");
-  const [summonClient, setSummonClient] = useState("claude");
-  const [petBusy, setPetBusy] = useState(false);
   const [uiSlotHtml, setUiSlotHtml] = useState<{ id: string; title: string; html: string } | null>(
     null
   );
@@ -155,8 +142,8 @@ export const CapabilitiesPage: React.FC<CapabilitiesPageProps> = ({
           onClick={() => setTab("plugins")}
         >
           {zh
-            ? `插件、PetPack 与审计 (${plugins.length})`
-            : `Plugins, PetPacks & Audit (${plugins.length})`}
+            ? `外部插件与审计 (${plugins.length})`
+            : `Plugins & Audit (${plugins.length})`}
         </button>
       </div>
 
@@ -547,399 +534,23 @@ export const CapabilitiesPage: React.FC<CapabilitiesPageProps> = ({
             )}
           </div>
 
-          <div className="two-col">
-            <div className="card">
-              <div className="card-head">
-                <h2 className="card-title">{zh ? "桌宠衣橱 & 混搭配饰" : "Pet Wardrobe & Dress-Up"}</h2>
-                <button
-                  type="button"
-                  className={`md-btn sm ${petsState?.focusShield ? "warn" : ""}`}
-                  onClick={() => {
-                    if (!client) return;
-                    void client
-                      .setFocusShield(!petsState?.focusShield)
-                      .then(() => onRefresh())
-                      .catch((err) => onNotice(err instanceof Error ? err.message : String(err)));
-                  }}
-                >
-                  {t(lang, "focusShieldLabel")}: {petsState?.focusShield ? "ON" : "OFF"}
-                </button>
+          {onOpenPetsCenter && (
+            <div className="gw-strip">
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <strong style={{ fontSize: 12.5 }}>
+                  {zh ? "多桌宠、PetPack v1 与语音运行中心已独立升级" : "Multi-Pet, PetPack v1 & Voice Center Promoted"}
+                </strong>
+                <span className="muted" style={{ fontSize: 11.5 }}>
+                  {zh
+                    ? "桌宠衣橱、Agent 角色绑定与快捷键语音对话已迁出插件页，位于工作台专属入口。"
+                    : "Pet wardrobe, Agent bindings, and hotkey voice chat now live in the dedicated Workspace tab."}
+                </span>
               </div>
-
-              {(() => {
-                const stagePets = petsState?.pets ?? [];
-                const activePet =
-                  stagePets.find((p) => p.petId === wardrobePetId) ?? stagePets[0];
-                const targetId = activePet?.petId ?? "pip";
-                const curPetSettings = settings?.pet ?? {
-                  enabled: true,
-                  skin: "cyber",
-                  size: "md",
-                  x: -1,
-                  y: -1,
-                  autoBubble: true,
-                  showRing: true,
-                  interactive: true,
-                  accessories: {},
-                  perPetSkin: {},
-                };
-                const effectiveSkin = curPetSettings.perPetSkin?.[targetId] || curPetSettings.skin || "cyber";
-                const activeAccessories = curPetSettings.accessories?.[targetId] ?? [];
-                const activePack = effectiveSkin.startsWith("pack:")
-                  ? petPacks.find((pk) => pk.manifest.id === effectiveSkin.slice(5))
-                  : undefined;
-
-                const updatePetSkin = (sk: string, applyGlobal: boolean) => {
-                  const nextPerPet = { ...(curPetSettings.perPetSkin ?? {}) };
-                  if (applyGlobal) {
-                    delete nextPerPet[targetId];
-                    void onUpdateSettings({
-                      pet: { ...curPetSettings, skin: sk, perPetSkin: nextPerPet },
-                    });
-                  } else {
-                    nextPerPet[targetId] = sk;
-                    void onUpdateSettings({
-                      pet: { ...curPetSettings, perPetSkin: nextPerPet },
-                    });
-                  }
-                };
-
-                const toggleAccessory = (accId: string) => {
-                  const cur = curPetSettings.accessories?.[targetId] ?? [];
-                  const next = cur.includes(accId)
-                    ? cur.filter((x) => x !== accId)
-                    : [...cur, accId];
-                  void onUpdateSettings({
-                    pet: {
-                      ...curPetSettings,
-                      accessories: {
-                        ...(curPetSettings.accessories ?? {}),
-                        [targetId]: next,
-                      },
-                    },
-                  });
-                };
-
-                return (
-                  <div style={{ display: "grid", gap: 10 }}>
-                    {stagePets.length > 0 && (
-                      <div className="field-row">
-                        <span>{zh ? "当前装扮目标桌宠" : "Editing Pet"}</span>
-                        <select
-                          className="md-select"
-                          value={targetId}
-                          onChange={(e) => setWardrobePetId(e.target.value)}
-                        >
-                          {stagePets.map((p) => (
-                            <option key={p.petId} value={p.petId}>
-                              {p.displayName || p.petId} ({p.mood})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {(["cyber", "ink", "spirit", "pixel"] as const).map((sk) => (
-                        <button
-                          key={sk}
-                          type="button"
-                          className={`md-btn sm ${effectiveSkin === sk ? "primary" : ""}`}
-                          onClick={() => updatePetSkin(sk, targetId === "pip")}
-                        >
-                          {sk.toUpperCase()}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div style={{ display: "grid", placeItems: "center", padding: 14 }}>
-                      {activePack ? (
-                        <PetPackPlayer
-                          client={client}
-                          pack={activePack}
-                          mood={activePet?.mood ?? "idle"}
-                          playing={!petsState?.focusShield}
-                          sizeOverride={128}
-                        />
-                      ) : (
-                        <PetSvg
-                          skin={effectiveSkin}
-                          mood={activePet?.mood ?? "idle"}
-                          size={128}
-                          accentHex={activePet?.accentHex}
-                          companionTag={targetId}
-                          client={activePet?.client ?? "pip"}
-                          emote={activePet?.emote}
-                          accessories={activeAccessories}
-                        />
-                      )}
-                    </div>
-
-                    <div>
-                      <div className="muted" style={{ fontSize: 11.5, marginBottom: 6 }}>
-                        {zh ? "混搭穿搭配饰（点击穿脱并持久化）" : "Mix-and-Match Accessories"}
-                      </div>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        {WARDROBE_ACCESSORY_OPTIONS.map((opt) => {
-                          const on = activeAccessories.includes(opt.id);
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              className={`md-btn sm ${on ? "primary" : ""}`}
-                              onClick={() => toggleAccessory(opt.id)}
-                            >
-                              {zh ? opt.zh : opt.en}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
+              <button type="button" className="md-btn sm primary" onClick={onOpenPetsCenter}>
+                {zh ? "前往桌宠与语音中心 →" : "Open Pets & Voice Center →"}
+              </button>
             </div>
-
-            <div className="card">
-              <div className="card-head">
-                <h2 className="card-title">
-                  {zh ? "多桌宠互动舞台 & PetPack v1" : "Multi-Pet Stage & PetPack v1"}
-                </h2>
-                <span className="md-pill tabular-nums">{petsState?.pets.length ?? 0} / 6</span>
-              </div>
-
-              {/* Summon Companion Bar */}
-              <div className="reply-row" style={{ marginBottom: 8 }}>
-                <select
-                  className="md-select"
-                  value={summonClient}
-                  onChange={(e) => setSummonClient(e.target.value)}
-                >
-                  {["claude", "codex", "gemini", "dsh", "antigravity", "opencode", "qwen", "cursor", "cline"].map(
-                    (c) => (
-                      <option key={c} value={c}>
-                        {fmtClientLabel(c)}
-                      </option>
-                    )
-                  )}
-                </select>
-                <button
-                  type="button"
-                  className="md-btn sm primary"
-                  disabled={!client || petBusy}
-                  onClick={async () => {
-                    if (!client) return;
-                    setPetBusy(true);
-                    try {
-                      const res = await client.interactPet({
-                        action: "summon",
-                        client: summonClient,
-                        lang,
-                      });
-                      if (res.message) onNotice(res.message);
-                      await onRefresh();
-                    } catch (err) {
-                      onNotice(err instanceof Error ? err.message : String(err));
-                    } finally {
-                      setPetBusy(false);
-                    }
-                  }}
-                >
-                  {zh ? "+ 召唤同伴上台" : "+ Summon Companion"}
-                </button>
-              </div>
-
-              <div className="quota-grid">
-                {(petsState?.pets ?? []).map((p) => {
-                  const label =
-                    p.displayName && p.displayName.trim() !== "羽伴"
-                      ? p.displayName
-                      : p.petId === "pip"
-                      ? "小鹊 · Pip"
-                      : fmtClientLabel(p.client || p.petId);
-                  const petSkin =
-                    settings?.pet.perPetSkin?.[p.petId] || settings?.pet.skin || "cyber";
-                  const petAcc = settings?.pet.accessories?.[p.petId] ?? [];
-                  const doInteract = async (
-                    action: "pet" | "feed" | "play" | "sleep" | "wake" | "dismiss"
-                  ) => {
-                    if (!client) return;
-                    setPetBusy(true);
-                    try {
-                      const res = await client.interactPet({ petId: p.petId, action, lang });
-                      if (res.message) onNotice(res.message);
-                      await onRefresh();
-                    } catch (err) {
-                      onNotice(err instanceof Error ? err.message : String(err));
-                    } finally {
-                      setPetBusy(false);
-                    }
-                  };
-                  return (
-                    <div key={p.petId} className="session-card">
-                      <div className="session-top">
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <PetSvg
-                            skin={petSkin}
-                            mood={p.mood}
-                            size={36}
-                            accentHex={p.accentHex}
-                            companionTag={p.petId}
-                            client={p.client}
-                            emote={p.emote}
-                            accessories={petAcc}
-                          />
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 12.5 }}>{label}</div>
-                            <div className="muted mono" style={{ fontSize: 10.5 }}>
-                              ⚡{p.energy ?? 85}% · ☺{p.happiness ?? 80}% · ♥{p.affection ?? 0}
-                            </div>
-                          </div>
-                        </div>
-                        <span className="md-pill">{p.mood}</span>
-                      </div>
-                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          className="md-btn sm"
-                          disabled={petBusy}
-                          onClick={() => void doInteract("pet")}
-                        >
-                          {zh ? "摸头" : "Pet"}
-                        </button>
-                        <button
-                          type="button"
-                          className="md-btn sm"
-                          disabled={petBusy}
-                          onClick={() => void doInteract("feed")}
-                        >
-                          {zh ? "投喂" : "Feed"}
-                        </button>
-                        {(petsState?.pets.length ?? 0) >= 2 && (
-                          <button
-                            type="button"
-                            className="md-btn sm primary"
-                            disabled={petBusy}
-                            onClick={() => void doInteract("play")}
-                          >
-                            {zh ? "互动玩耍" : "Play"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="md-btn sm"
-                          disabled={petBusy}
-                          onClick={() => void doInteract(p.sleepManual ? "wake" : "sleep")}
-                        >
-                          {p.sleepManual ? (zh ? "唤醒" : "Wake") : zh ? "小憩" : "Sleep"}
-                        </button>
-                        {p.petId !== "pip" && (
-                          <button
-                            type="button"
-                            className="md-btn sm danger"
-                            disabled={petBusy}
-                            onClick={() => void doInteract("dismiss")}
-                          >
-                            {zh ? "遣回" : "Dismiss"}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="card-head" style={{ marginTop: 8 }}>
-                <h3 className="card-title">PetPack v1 ({petPacks.length})</h3>
-              </div>
-              <div className="reply-row">
-                <input
-                  className="md-input"
-                  placeholder={zh ? "本地 PetPack v1 目录路径…" : "Local PetPack v1 folder path…"}
-                  value={packDirInput}
-                  onChange={(e) => setPackDirInput(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="md-btn sm primary"
-                  onClick={async () => {
-                    if (!client || !packDirInput.trim()) return;
-                    try {
-                      await client.importPetPack(packDirInput.trim());
-                      setPackDirInput("");
-                      await onRefresh();
-                    } catch (err) {
-                      onNotice(err instanceof Error ? err.message : String(err));
-                    }
-                  }}
-                >
-                  {zh ? "导入包" : "Import Pack"}
-                </button>
-              </div>
-              <div className="quota-grid">
-                {petPacks.map((pk) => {
-                  const skinVal = `pack:${pk.manifest.id}`;
-                  const active = settings?.pet.skin === skinVal;
-                  return (
-                    <div key={pk.manifest.id} className="switch-row">
-                      <div>
-                        <div style={{ fontWeight: 600 }}>
-                          {lang === "zh" ? pk.manifest.name.zh : pk.manifest.name.en}
-                        </div>
-                        <div className="muted mono" style={{ fontSize: 10.5 }}>
-                          {pk.manifest.id} · {pk.manifest.renderer}
-                          {pk.primaryWebm ? ` · ${pk.primaryWebm}` : ""}
-                          {pk.primaryMov ? ` · ${pk.primaryMov}` : ""}
-                        </div>
-                      </div>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        <button
-                          type="button"
-                          className={`md-btn sm ${active ? "primary" : ""}`}
-                          onClick={() =>
-                            void onUpdateSettings({
-                              pet: {
-                                ...(settings?.pet ?? {
-                                  enabled: true,
-                                  skin: skinVal,
-                                  size: "md",
-                                  x: -1,
-                                  y: -1,
-                                  autoBubble: true,
-                                  showRing: true,
-                                  interactive: true,
-                                  accessories: {},
-                                  perPetSkin: {},
-                                }),
-                                skin: skinVal,
-                              },
-                            })
-                          }
-                        >
-                          {active ? "Active" : "Use"}
-                        </button>
-                        <button
-                          type="button"
-                          className="md-btn sm danger"
-                          onClick={async () => {
-                            if (!client) return;
-                            try {
-                              await client.deletePetPack(pk.manifest.id);
-                              await onRefresh();
-                            } catch (err) {
-                              onNotice(err instanceof Error ? err.message : String(err));
-                            }
-                          }}
-                        >
-                          Del
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
+          )}
 
           {/* Live Plugin AuditLog Table */}
           <div className="card">

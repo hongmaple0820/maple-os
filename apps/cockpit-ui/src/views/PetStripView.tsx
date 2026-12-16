@@ -700,11 +700,31 @@ export const PetStripView: React.FC = () => {
             type="button"
             className="pet-menu-btn"
             onClick={() => {
+              const targetPetId = menuPet.petId;
+              setContextMenu(null);
+              void toggleWindow("cockpit");
+              if (client) {
+                void client
+                  .triggerVoiceWake({ petId: targetPetId, source: "pet-strip" })
+                  .then((res) => {
+                    if (res.stage) setStage(res.stage);
+                  })
+                  .catch(() => {});
+              }
+            }}
+          >
+            <span>{zh ? "唤醒语音对话" : "Voice Talk"}</span>
+            <span>🎙</span>
+          </button>
+          <button
+            type="button"
+            className="pet-menu-btn"
+            onClick={() => {
               setContextMenu(null);
               void toggleWindow("cockpit");
             }}
           >
-            <span>{zh ? "打开衣橱与主控台" : "Open Wardrobe / Deck"}</span>
+            <span>{zh ? "打开桌宠与主控台" : "Open Pets & Deck"}</span>
               <span>⚙</span>
           </button>
           {menuPet.petId !== "pip" && (

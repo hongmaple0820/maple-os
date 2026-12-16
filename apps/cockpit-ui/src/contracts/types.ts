@@ -159,7 +159,8 @@ export type TauriToStageMsg =
   | { evt: "focus_shield_state"; active: boolean; reason: "fullscreen" | "typing-burst" | "none" }
   | { evt: "cursor_hover_state"; hoveredRectId: string | null; modifierUnlockHeld: boolean }
   | { evt: "foreground_screen_luma"; avgLuma: number }
-  | { evt: "hud_snapped"; position: string; suggestedMode?: string | null; x: number; y: number };
+  | { evt: "hud_snapped"; position: string; suggestedMode?: string | null; x: number; y: number }
+  | { evt: "voice_wake_triggered"; petId?: string | null; chord: string };
 
 export type PluginTier = "builtin-crate" | "asset-pack" | "external-rpc";
 export type PluginPermission =
@@ -307,6 +308,7 @@ export interface HudSettings {
     enabled: boolean;
     chord: string;
     leader: string;
+    voiceWake?: string;
     onlyWhenPending: boolean;
   };
   notifications: {
