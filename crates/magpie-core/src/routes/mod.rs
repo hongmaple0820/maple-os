@@ -157,6 +157,10 @@ pub fn protected_router() -> Router<AppState> {
             "/api/mesh/peers/{env_id}",
             delete(mesh::handle_mesh_delete_peer),
         )
+        .route(
+            "/api/mesh/peers/{env_id}/device-task",
+            post(mesh::handle_mesh_dispatch_device_task),
+        )
         .route("/api/mesh/outbox", get(mesh::handle_mesh_list_outbox))
         .route(
             "/api/mesh/outbox/{id}",

@@ -1,10 +1,50 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpie_deck_mobile/l10n/strings.dart';
+import 'package:magpie_deck_mobile/models/contracts.dart';
 import 'package:magpie_deck_mobile/screens/companion_screen.dart';
 import 'package:magpie_deck_mobile/services/companion_bridge.dart';
 import 'package:magpie_deck_mobile/services/mesh_client.dart';
+
+class _FakeMeshSocket extends Stream<dynamic> implements WebSocket {
+  final StreamController<dynamic> _inbound = StreamController<dynamic>.broadcast();
+  final List<Map<String, dynamic>> sentMessages = [];
+
+  @override
+  void add(dynamic data) {
+    if (data is String) {
+      sentMessages.add(jsonDecode(data) as Map<String, dynamic>);
+    }
+  }
+
+  @override
+  StreamSubscription<dynamic> listen(
+    void Function(dynamic event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) =>
+      _inbound.stream.listen(
+        onData,
+        onError: onError,
+        onDone: onDone,
+        cancelOnError: cancelOnError,
+      );
+
+  @override
+  Future<dynamic> close([int? code, String? reason]) async {
+    await _inbound.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -182,5 +222,138 @@ void main() {
     expect(stopCalls, 1);
     expect(find.textContaining('急停锁定中'), findsOneWidget);
     mesh.dispose();
+  });
+
+  test('MeshClient verifies Ed25519 signature on inbound PC device tasks, enforces explicit consent, and returns results over WSS', () async {
+    final ed = Ed25519();
+    final pcKp = await ed.newKeyPair();
+    final pcPub = await pcKp.extractPublicKey();
+    final pcPubHex = pcPub.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+    final fakePeer = PairingPayloadModel(
+      environmentId: 'env_pc_host',
+      hostLabel: 'Workstation-PC',
+      publicKeyHex: pcPubHex,
+      tlsPinSha256: 'a' * 64,
+      routes: const [MeshRouteModel(type: 'lan', url: 'wss://127.0.0.1:3479/mesh/v1')],
+      oneTimeSecret: 'sec',
+      expiresAt: 9999999999999,
+    );
+
+    final launchedPkgs = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'launchApp':
+          final args = call.arguments as Map<Object?, Object?>;
+          expect(args['confirmed'], isTrue);
+          final pkg = args['packageName'].toString();
+          launchedPkgs.add(pkg);
+          return {'ok': true, 'code': 'OK', 'packageName': pkg};
+        case 'captureUiTree':
+          return {'ok': true, 'packageName': 'com.example.notes', 'count': 4, 'redactedPasswordFields': 1};
+        default:
+          return null;
+      }
+    });
+
+    final fakeWs = _FakeMeshSocket();
+    final mesh = MeshClient();
+    mesh.attachCompanionBridge(const CompanionBridge());
+
+    // 1. Invalid signature is rejected immediately without enqueuing or calling native bridge
+    await mesh.handleInboundDeviceTaskFrame(
+      peer: fakePeer,
+      ws: fakeWs,
+      msg: {
+        'type': 'device-task-dispatch',
+        'requestId': 'dt_bad_1',
+        'action': 'launch_app',
+        'paramsJson': '{"packageName":"com.example.notes"}',
+        'summary': 'Tampered request',
+        'signerEnvId': fakePeer.environmentId,
+        'signatureB64': base64Encode(List<int>.filled(64, 0)),
+      },
+    );
+    expect(mesh.pendingDeviceTasks, isEmpty);
+    expect(launchedPkgs, isEmpty);
+    expect(fakeWs.sentMessages.last['type'], 'device-task-result');
+    expect(fakeWs.sentMessages.last['code'], 'INVALID_PEER_SIGNATURE');
+
+    // 2. Valid Ed25519 signature enqueues for explicit user consent (NOT executed until approved)
+    const reqId = 'dt_good_1';
+    const action = 'launch_app';
+    const paramsJson = '{"packageName":"com.example.notes"}';
+    const summary = 'Open Notes app';
+    final sig = await ed.sign(
+      utf8.encode(mesh.buildDeviceTaskSignPayload(reqId, action, paramsJson, summary)),
+      keyPair: pcKp,
+    );
+
+    await mesh.handleInboundDeviceTaskFrame(
+      peer: fakePeer,
+      ws: fakeWs,
+      msg: {
+        'type': 'device-task-dispatch',
+        'requestId': reqId,
+        'action': action,
+        'paramsJson': paramsJson,
+        'summary': summary,
+        'signerEnvId': fakePeer.environmentId,
+        'signatureB64': base64Encode(sig.bytes),
+      },
+    );
+    expect(mesh.pendingDeviceTasks.length, 1);
+    expect(mesh.pendingDeviceTasks.first.signatureVerified, isTrue);
+    expect(launchedPkgs, isEmpty, reason: 'Must wait for explicit user consent');
+
+    // 3. Explicit approval executes via CompanionBridge(confirmed: true) and returns completed outcome
+    final approveOutcome = await mesh.resolveInboundDeviceTask(
+      requestId: reqId,
+      approve: true,
+    );
+    expect(approveOutcome['ok'], isTrue);
+    expect(approveOutcome['status'], 'completed');
+    expect(launchedPkgs, ['com.example.notes']);
+    expect(mesh.pendingDeviceTasks, isEmpty);
+    expect(fakeWs.sentMessages.last['type'], 'device-task-result');
+    expect(fakeWs.sentMessages.last['requestId'], reqId);
+    expect(fakeWs.sentMessages.last['ok'], isTrue);
+    expect(fakeWs.sentMessages.last['status'], 'completed');
+
+    // 4. Explicit denial returns USER_DENIED with zero native execution
+    const denyReqId = 'dt_deny_1';
+    final denySig = await ed.sign(
+      utf8.encode(mesh.buildDeviceTaskSignPayload(denyReqId, action, paramsJson, summary)),
+      keyPair: pcKp,
+    );
+    await mesh.handleInboundDeviceTaskFrame(
+      peer: fakePeer,
+      ws: fakeWs,
+      msg: {
+        'type': 'device-task-dispatch',
+        'requestId': denyReqId,
+        'action': action,
+        'paramsJson': paramsJson,
+        'summary': summary,
+        'signerEnvId': fakePeer.environmentId,
+        'signatureB64': base64Encode(denySig.bytes),
+      },
+    );
+    final denyOutcome = await mesh.resolveInboundDeviceTask(
+      requestId: denyReqId,
+      approve: false,
+    );
+    expect(denyOutcome['ok'], isFalse);
+    expect(denyOutcome['status'], 'denied');
+    expect(denyOutcome['code'], 'USER_DENIED');
+    expect(launchedPkgs, ['com.example.notes']);
+    expect(fakeWs.sentMessages.last['type'], 'device-task-result');
+    expect(fakeWs.sentMessages.last['requestId'], denyReqId);
+    expect(fakeWs.sentMessages.last['status'], 'denied');
+    expect(fakeWs.sentMessages.last['code'], 'USER_DENIED');
+
+    mesh.dispose();
+    await fakeWs.close();
   });
 }

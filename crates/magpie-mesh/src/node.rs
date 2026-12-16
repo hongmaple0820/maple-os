@@ -29,8 +29,8 @@ use crate::identity::{sha256_hex, MeshIdentity};
 use crate::outbox::SyncOutbox;
 use crate::protocol::{
     encode_pairing_uri, parse_pairing_uri, render_pairing_qr_svg, sign_decide_payload,
-    sign_prompt_payload, sign_pty_spawn_payload, validate_pairing_against_local, MeshWireMessage,
-    NodeSnapshotPayload,
+    sign_device_task_payload, sign_prompt_payload, sign_pty_spawn_payload,
+    validate_pairing_against_local, MeshWireMessage, NodeSnapshotPayload,
 };
 use crate::tls::{build_pinned_client_config, build_server_config};
 
@@ -58,6 +58,20 @@ pub struct PtySpawnRpcOutcome {
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pty_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceTaskRpcOutcome {
+    pub request_id: String,
+    pub ok: bool,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -106,6 +120,24 @@ pub trait MeshDelegate: Send + Sync {
 
     fn handle_remote_pty_kill(&self, _pty_id: String) -> Result<(), String> {
         Err("PTY_UNSUPPORTED".to_string())
+    }
+
+    fn handle_remote_device_task(
+        &self,
+        _peer_env_id: String,
+        request_id: String,
+        _action: String,
+        _params: serde_json::Value,
+        _summary: String,
+    ) -> DeviceTaskRpcOutcome {
+        DeviceTaskRpcOutcome {
+            request_id,
+            ok: false,
+            status: "unsupported".to_string(),
+            code: Some("DEVICE_TASK_UNSUPPORTED".to_string()),
+            result: None,
+            error: Some("Target peer does not expose Companion Device Task runtime".to_string()),
+        }
     }
 }
 
@@ -158,6 +190,7 @@ pub struct MeshNode {
     pending_decides: Mutex<HashMap<String, oneshot::Sender<DecideRpcOutcome>>>,
     pending_prompts: Mutex<HashMap<String, oneshot::Sender<PromptRpcOutcome>>>,
     pending_pty_spawns: Mutex<HashMap<String, oneshot::Sender<PtySpawnRpcOutcome>>>,
+    pending_device_tasks: Mutex<HashMap<String, oneshot::Sender<DeviceTaskRpcOutcome>>>,
     pty_output_tx: broadcast::Sender<(String, String, Vec<u8>)>,
     active_secrets: Mutex<HashMap<String, ActiveSecret>>,
     outbox: Arc<SyncOutbox>,
@@ -230,6 +263,7 @@ impl MeshNode {
             pending_decides: Mutex::new(HashMap::new()),
             pending_prompts: Mutex::new(HashMap::new()),
             pending_pty_spawns: Mutex::new(HashMap::new()),
+            pending_device_tasks: Mutex::new(HashMap::new()),
             pty_output_tx,
             active_secrets: Mutex::new(HashMap::new()),
             outbox,
@@ -675,6 +709,76 @@ impl MeshNode {
         };
         tx.send(MeshWireMessage::PtyKill { pty_id })
             .map_err(|_| format!("failed sending PtyKill to `{target_env_id}`"))
+    }
+
+    /// Dispatches a signed controlled device task over Pinned-TLS WSS to a paired peer
+    /// (e.g., an Android Companion phone) and awaits its SafetyGate-governed result.
+    pub async fn dispatch_device_task(
+        &self,
+        target_env_id: &str,
+        action: String,
+        params: serde_json::Value,
+        summary: String,
+        timeout_ms: u64,
+    ) -> Result<DeviceTaskRpcOutcome, String> {
+        let tx = {
+            let guard = self
+                .connected_txs
+                .lock()
+                .map_err(|_| "connected_txs poisoned".to_string())?;
+            guard
+                .get(target_env_id)
+                .cloned()
+                .ok_or_else(|| format!("remote peer `{target_env_id}` is not connected"))?
+        };
+
+        let clamped_timeout = timeout_ms.clamp(1_000, 120_000);
+        let request_id = format!("dt_{}", Uuid::new_v4().simple());
+        let params_obj = if params.is_object() {
+            params
+        } else {
+            serde_json::json!({})
+        };
+        let params_json = serde_json::to_string(&params_obj).unwrap_or_else(|_| "{}".to_string());
+        let sign_bytes = sign_device_task_payload(&request_id, &action, &params_json, &summary);
+        let signature_b64 = STANDARD.encode(self.identity.sign(&sign_bytes));
+
+        let (res_tx, res_rx) = oneshot::channel();
+        if let Ok(mut pending) = self.pending_device_tasks.lock() {
+            pending.insert(request_id.clone(), res_tx);
+        }
+
+        if tx
+            .send(MeshWireMessage::DeviceTaskDispatch {
+                request_id: request_id.clone(),
+                action,
+                params_json,
+                summary,
+                timeout_ms: clamped_timeout,
+                signer_env_id: self.identity.environment_id.clone(),
+                signature_b64,
+            })
+            .is_err()
+        {
+            if let Ok(mut pending) = self.pending_device_tasks.lock() {
+                pending.remove(&request_id);
+            }
+            return Err(format!("failed sending DeviceTaskDispatch to `{target_env_id}`"));
+        }
+
+        match tokio::time::timeout(Duration::from_millis(clamped_timeout), res_rx).await {
+            Ok(Ok(outcome)) => Ok(outcome),
+            Ok(Err(_)) => Err("remote DeviceTaskDispatch channel closed".to_string()),
+            Err(_) => {
+                if let Ok(mut pending) = self.pending_device_tasks.lock() {
+                    pending.remove(&request_id);
+                }
+                Err(format!(
+                    "remote DeviceTaskDispatch timed out after {}ms (awaiting device consent/execution)",
+                    clamped_timeout
+                ))
+            }
+        }
     }
 
     fn verify_and_consume_secret(&self, secret: &str) -> bool {
@@ -1427,6 +1531,82 @@ impl MeshNode {
                     let _ = self
                         .pty_output_tx
                         .send((peer_env_id.to_string(), pty_id, bytes));
+                }
+            }
+            MeshWireMessage::DeviceTaskDispatch {
+                request_id,
+                action,
+                params_json,
+                summary,
+                signer_env_id,
+                signature_b64,
+                ..
+            } => {
+                let sig_ok = (|| -> Result<(), String> {
+                    if signer_env_id != peer_env_id {
+                        return Err("signer env mismatch".to_string());
+                    }
+                    let pub_hex = self
+                        .trusted_peers
+                        .read()
+                        .ok()
+                        .and_then(|g| g.get(peer_env_id).map(|p| p.public_key_hex.clone()))
+                        .ok_or_else(|| "unknown signer peer".to_string())?;
+                    let sig = STANDARD
+                        .decode(signature_b64.as_bytes())
+                        .map_err(|e| e.to_string())?;
+                    let msg_bytes =
+                        sign_device_task_payload(&request_id, &action, &params_json, &summary);
+                    MeshIdentity::verify_peer_signature(&pub_hex, &msg_bytes, &sig)
+                })();
+                if let Err(err) = sig_ok {
+                    let _ = reply_tx.send(MeshWireMessage::DeviceTaskResult {
+                        request_id,
+                        ok: false,
+                        status: "denied".to_string(),
+                        code: Some("INVALID_PEER_SIGNATURE".to_string()),
+                        result: None,
+                        error: Some(err),
+                    });
+                    return;
+                }
+                let params: serde_json::Value =
+                    serde_json::from_str(&params_json).unwrap_or_else(|_| serde_json::json!({}));
+                let out = self.delegate.handle_remote_device_task(
+                    peer_env_id.to_string(),
+                    request_id.clone(),
+                    action,
+                    params,
+                    summary,
+                );
+                let _ = reply_tx.send(MeshWireMessage::DeviceTaskResult {
+                    request_id: out.request_id,
+                    ok: out.ok,
+                    status: out.status,
+                    code: out.code,
+                    result: out.result,
+                    error: out.error,
+                });
+            }
+            MeshWireMessage::DeviceTaskResult {
+                request_id,
+                ok,
+                status,
+                code,
+                result,
+                error,
+            } => {
+                if let Ok(mut pending) = self.pending_device_tasks.lock() {
+                    if let Some(tx) = pending.remove(&request_id) {
+                        let _ = tx.send(DeviceTaskRpcOutcome {
+                            request_id,
+                            ok,
+                            status,
+                            code,
+                            result,
+                            error,
+                        });
+                    }
                 }
             }
             _ => {}

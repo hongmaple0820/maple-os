@@ -184,6 +184,26 @@ pub enum MeshWireMessage {
         data_b64: String,
         eof: bool,
     },
+    DeviceTaskDispatch {
+        request_id: String,
+        action: String,
+        params_json: String,
+        summary: String,
+        timeout_ms: u64,
+        signer_env_id: String,
+        signature_b64: String,
+    },
+    DeviceTaskResult {
+        request_id: String,
+        ok: bool,
+        status: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
 }
 
 /// Encodes pairing payload exclusively inside the URL fragment (`#pair=...`) so proxies/logs never receive secrets.
@@ -274,6 +294,15 @@ pub fn sign_prompt_payload(request_id: &str, session_id: &str, text: &str) -> Ve
 
 pub fn sign_pty_spawn_payload(request_id: &str, cwd: &str, cols: u16, rows: u16) -> Vec<u8> {
     format!("{request_id}:{cwd}:{cols}:{rows}").into_bytes()
+}
+
+pub fn sign_device_task_payload(
+    request_id: &str,
+    action: &str,
+    params_json: &str,
+    summary: &str,
+) -> Vec<u8> {
+    format!("{request_id}:{action}:{params_json}:{summary}").into_bytes()
 }
 
 #[cfg(test)]
@@ -455,5 +484,36 @@ mod tests {
         assert_eq!(chunk_res_val["type"], "artifact-chunk-response");
         assert_eq!(chunk_res_val["totalBytes"], 2048);
         assert_eq!(chunk_res_val["eof"], true);
+
+        let dt = MeshWireMessage::DeviceTaskDispatch {
+            request_id: "dt_1".into(),
+            action: "capture_ui_tree".into(),
+            params_json: r#"{"maxNodes":40}"#.into(),
+            summary: "Inspect screen".into(),
+            timeout_ms: 30_000,
+            signer_env_id: "pc_1".into(),
+            signature_b64: "sig_dt".into(),
+        };
+        let dt_val = serde_json::to_value(&dt).unwrap();
+        assert_eq!(dt_val["type"], "device-task-dispatch");
+        assert_eq!(dt_val["requestId"], "dt_1");
+        assert_eq!(dt_val["paramsJson"], r#"{"maxNodes":40}"#);
+        assert_eq!(dt_val["timeoutMs"], 30_000);
+        assert_eq!(dt_val["signerEnvId"], "pc_1");
+        assert_eq!(dt_val["signatureB64"], "sig_dt");
+
+        let dtr = MeshWireMessage::DeviceTaskResult {
+            request_id: "dt_1".into(),
+            ok: true,
+            status: "completed".into(),
+            code: Some("OK".into()),
+            result: Some(serde_json::json!({"count": 5})),
+            error: None,
+        };
+        let dtr_val = serde_json::to_value(&dtr).unwrap();
+        assert_eq!(dtr_val["type"], "device-task-result");
+        assert_eq!(dtr_val["requestId"], "dt_1");
+        assert_eq!(dtr_val["status"], "completed");
+        assert_eq!(dtr_val["result"]["count"], 5);
     }
 }

@@ -7,9 +7,34 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/contracts.dart';
+import 'companion_bridge.dart';
 import 'local_store.dart';
 
 typedef MeshWsConnector = Future<WebSocket> Function(String wssUrl, String expectedPinSha256);
+
+class InboundDeviceTask {
+  final String requestId;
+  final String fromEnvId;
+  final String fromHostLabel;
+  final String action;
+  final Map<String, dynamic> params;
+  final String summary;
+  final int receivedAt;
+  final bool signatureVerified;
+  String status;
+
+  InboundDeviceTask({
+    required this.requestId,
+    required this.fromEnvId,
+    required this.fromHostLabel,
+    required this.action,
+    required this.params,
+    required this.summary,
+    required this.receivedAt,
+    required this.signatureVerified,
+    this.status = 'pending_consent',
+  });
+}
 
 class ConnectedPeerState {
   final PairingPayloadModel peer;
@@ -60,10 +85,18 @@ class MeshClient extends ChangeNotifier {
   final Map<String, Completer<Map<String, dynamic>>> _pendingDecides = {};
   final Map<String, Completer<Map<String, dynamic>>> _pendingPrompts = {};
   final Map<String, Completer<Map<String, dynamic>>> _pendingPtySpawns = {};
+  final List<InboundDeviceTask> _pendingDeviceTasks = [];
+  final Map<String, WebSocket> _deviceTaskReplySockets = {};
+  CompanionBridge _companionBridge = const CompanionBridge();
   final StreamController<Map<String, dynamic>> _ptyOutputs =
       StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get ptyOutputs => _ptyOutputs.stream;
+  List<InboundDeviceTask> get pendingDeviceTasks => List.unmodifiable(_pendingDeviceTasks);
+
+  void attachCompanionBridge(CompanionBridge bridge) {
+    _companionBridge = bridge;
+  }
 
   MeshClient({
     this.mobileEnvId = 'env_mobile_flutter',
@@ -366,6 +399,12 @@ class MeshClient extends ChangeNotifier {
               'text': text,
             });
           }
+        } else if (type == 'device-task-dispatch') {
+          await handleInboundDeviceTaskFrame(
+            peer: payload,
+            ws: ws,
+            msg: msg,
+          );
         }
       },
       onDone: () {
@@ -691,6 +730,252 @@ class MeshClient extends ChangeNotifier {
 
   String buildPtySpawnSignPayload(String requestId, String cwd, int cols, int rows) =>
       '$requestId:$cwd:$cols:$rows';
+
+  String buildDeviceTaskSignPayload(
+    String requestId,
+    String action,
+    String paramsJson,
+    String summary,
+  ) =>
+      '$requestId:$action:$paramsJson:$summary';
+
+  /// Verifies Ed25519 signature of an inbound PC `device-task-dispatch` frame and enqueues it
+  /// for explicit user SafetyGate consent before any Android action is executed.
+  Future<void> handleInboundDeviceTaskFrame({
+    required PairingPayloadModel peer,
+    required WebSocket ws,
+    required Map<String, dynamic> msg,
+  }) async {
+    final requestId = msg['requestId']?.toString() ?? '';
+    final action = msg['action']?.toString().trim().toLowerCase() ?? '';
+    final paramsJson = msg['paramsJson']?.toString() ?? '{}';
+    final summary = msg['summary']?.toString() ?? '';
+    final signerEnvId = msg['signerEnvId']?.toString() ?? '';
+    final signatureB64 = msg['signatureB64']?.toString() ?? '';
+
+    void sendError(String status, String code, String error) {
+      ws.add(jsonEncode({
+        'type': 'device-task-result',
+        'requestId': requestId,
+        'ok': false,
+        'status': status,
+        'code': code,
+        'error': error,
+      }));
+    }
+
+    if (requestId.isEmpty || action.isEmpty) {
+      sendError('failed', 'INVALID_DEVICE_TASK', 'Missing requestId or action');
+      return;
+    }
+    if (signerEnvId != peer.environmentId) {
+      sendError('denied', 'INVALID_PEER_SIGNATURE', 'Signer environmentId mismatch');
+      return;
+    }
+
+    final pubBytes = _fromHex(peer.publicKeyHex);
+    if (pubBytes == null) {
+      sendError('denied', 'INVALID_PEER_SIGNATURE', 'Invalid paired peer Ed25519 public key');
+      return;
+    }
+
+    var sigOk = false;
+    try {
+      final sigBytes = base64Decode(signatureB64);
+      final signPayload = utf8.encode(
+        buildDeviceTaskSignPayload(requestId, action, paramsJson, summary),
+      );
+      sigOk = await _ed25519.verify(
+        signPayload,
+        signature: Signature(
+          sigBytes,
+          publicKey: SimplePublicKey(pubBytes, type: KeyPairType.ed25519),
+        ),
+      );
+    } catch (_) {
+      sigOk = false;
+    }
+
+    if (!sigOk) {
+      sendError('denied', 'INVALID_PEER_SIGNATURE', 'Ed25519 signature verification failed');
+      return;
+    }
+
+    Map<String, dynamic> parsedParams = const {};
+    try {
+      final decoded = jsonDecode(paramsJson);
+      if (decoded is Map) {
+        parsedParams = Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {
+      parsedParams = const {};
+    }
+
+    _pendingDeviceTasks.removeWhere((t) => t.requestId == requestId);
+    _deviceTaskReplySockets[requestId] = ws;
+    _pendingDeviceTasks.insert(
+      0,
+      InboundDeviceTask(
+        requestId: requestId,
+        fromEnvId: peer.environmentId,
+        fromHostLabel: peer.hostLabel,
+        action: action,
+        params: parsedParams,
+        summary: summary.isNotEmpty ? summary : 'Remote task `$action` from ${peer.hostLabel}',
+        receivedAt: DateTime.now().millisecondsSinceEpoch,
+        signatureVerified: true,
+        status: 'pending_consent',
+      ),
+    );
+    notifyListeners();
+  }
+
+  /// Resolves an inbound PC device task after explicit user decision on the phone SafetyGate UI,
+  /// executing via [CompanionBridge] only on approval and returning `device-task-result` over WSS.
+  Future<Map<String, dynamic>> resolveInboundDeviceTask({
+    required String requestId,
+    required bool approve,
+    String? reason,
+  }) async {
+    final idx = _pendingDeviceTasks.indexWhere((t) => t.requestId == requestId);
+    if (idx < 0) {
+      return const {'ok': false, 'code': 'TASK_NOT_FOUND', 'error': 'Inbound task not found'};
+    }
+    final task = _pendingDeviceTasks[idx];
+    final ws = _deviceTaskReplySockets.remove(requestId) ?? _sockets[task.fromEnvId];
+
+    Map<String, dynamic> wireResult;
+    if (!approve) {
+      task.status = 'denied';
+      _pendingDeviceTasks.removeAt(idx);
+      wireResult = {
+        'type': 'device-task-result',
+        'requestId': task.requestId,
+        'ok': false,
+        'status': 'denied',
+        'code': 'USER_DENIED',
+        'error': reason ?? 'Denied by user on Android Companion SafetyGate',
+      };
+      ws?.add(jsonEncode(wireResult));
+      notifyListeners();
+      return wireResult;
+    }
+
+    task.status = 'running';
+    notifyListeners();
+
+    Map<String, dynamic> nativeRes;
+    try {
+      switch (task.action) {
+        case 'capture_ui_tree':
+          nativeRes = await _companionBridge.captureUiTree(
+            maxNodes: (task.params['maxNodes'] as num?)?.toInt() ?? 60,
+            maxDepth: (task.params['maxDepth'] as num?)?.toInt() ?? 8,
+          );
+          break;
+        case 'list_apps':
+          final apps = await _companionBridge.listInstalledApps(
+            query: task.params['query']?.toString(),
+            limit: (task.params['limit'] as num?)?.toInt() ?? 60,
+          );
+          nativeRes = {
+            'ok': true,
+            'code': 'OK',
+            'apps': apps
+                .map((a) => {
+                      'packageName': a.packageName,
+                      'label': a.label,
+                      'sensitiveBlocked': a.sensitiveBlocked,
+                    })
+                .toList(),
+          };
+          break;
+        case 'get_notifications':
+          final notes = await _companionBridge.getNotifications(
+            limit: (task.params['limit'] as num?)?.toInt() ?? 20,
+          );
+          nativeRes = {
+            'ok': true,
+            'code': 'OK',
+            'notifications': notes
+                .map((n) => {
+                      'id': n.id,
+                      'packageName': n.packageName,
+                      'title': n.title,
+                      'text': n.text,
+                      'postedAt': n.postedAt,
+                    })
+                .toList(),
+          };
+          break;
+        case 'launch_app':
+          nativeRes = await _companionBridge.launchApp(
+            task.params['packageName']?.toString() ?? '',
+            confirmed: true,
+          );
+          break;
+        case 'open_deeplink':
+          nativeRes = await _companionBridge.openDeepLink(
+            task.params['uri']?.toString() ?? '',
+            confirmed: true,
+          );
+          break;
+        case 'execute_action':
+          final subAction = task.params['action']?.toString() ?? '';
+          final subParams = task.params['params'] is Map
+              ? Map<String, dynamic>.from(task.params['params'] as Map)
+              : Map<String, dynamic>.from(task.params);
+          nativeRes = await _companionBridge.executeAction(
+            action: subAction,
+            params: subParams,
+            confirmed: true,
+          );
+          break;
+        case 'read_clipboard':
+          nativeRes = await _companionBridge.readClipboard();
+          break;
+        case 'write_clipboard':
+          nativeRes = await _companionBridge.writeClipboard(
+            task.params['text']?.toString() ?? '',
+            confirmed: true,
+          );
+          break;
+        default:
+          nativeRes = {
+            'ok': false,
+            'code': 'UNSUPPORTED_ACTION',
+            'message': 'Unsupported Companion action `${task.action}`',
+          };
+      }
+    } catch (e) {
+      nativeRes = {'ok': false, 'code': 'EXECUTION_ERROR', 'message': e.toString()};
+    }
+
+    final ok = nativeRes['ok'] == true;
+    final code = nativeRes['code']?.toString() ?? (ok ? 'OK' : 'EXECUTION_FAILED');
+    final deniedByGate = !ok &&
+        (code == 'SENSITIVE_PACKAGE_BLOCKED' ||
+            code == 'SENSITIVE_TEXT_BLOCKED' ||
+            code == 'EMERGENCY_STOP_ACTIVE' ||
+            code == 'AUTOMATION_DISABLED');
+    final finalStatus = ok ? 'completed' : (deniedByGate ? 'denied' : 'failed');
+
+    task.status = finalStatus;
+    _pendingDeviceTasks.removeWhere((t) => t.requestId == task.requestId);
+
+    wireResult = {
+      'type': 'device-task-result',
+      'requestId': task.requestId,
+      'ok': ok,
+      'status': finalStatus,
+      'code': code,
+      if (ok) 'result': nativeRes,
+      if (!ok) 'error': nativeRes['message']?.toString() ?? nativeRes['error']?.toString() ?? code,
+    };
+    ws?.add(jsonEncode(wireResult));
+    notifyListeners();
+    return wireResult;
+  }
 
   Future<Map<String, dynamic>> spawnRemotePty({
     required String environmentId,

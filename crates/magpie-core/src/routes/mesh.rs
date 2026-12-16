@@ -40,6 +40,35 @@ pub struct WearableDecideBody {
     pub reply_text: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceTaskDispatchBody {
+    pub action: String,
+    #[serde(default)]
+    pub params: serde_json::Value,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+}
+
+pub const ALLOWED_DEVICE_TASK_ACTIONS: &[&str] = &[
+    "capture_ui_tree",
+    "list_apps",
+    "get_notifications",
+    "launch_app",
+    "open_deeplink",
+    "execute_action",
+    "read_clipboard",
+    "write_clipboard",
+];
+
+pub fn is_allowed_device_task_action(action: &str) -> bool {
+    ALLOWED_DEVICE_TASK_ACTIONS
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(action.trim()))
+}
+
 pub async fn handle_mesh_status(State(state): State<AppState>) -> impl IntoResponse {
     let discovery = state.mesh.discovery_report(false);
     let peers = state.mesh.list_peer_statuses();
@@ -109,6 +138,77 @@ pub async fn handle_mesh_delete_peer(
         .event_bus
         .publish("mesh", json!({ "action": "unpaired", "environmentId": env_id }));
     Json(json!({ "ok": true }))
+}
+
+pub async fn handle_mesh_dispatch_device_task(
+    State(state): State<AppState>,
+    AxumPath(env_id): AxumPath<String>,
+    Json(body): Json<DeviceTaskDispatchBody>,
+) -> impl IntoResponse {
+    let action = body.action.trim().to_ascii_lowercase();
+    if !is_allowed_device_task_action(&action) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "code": "INVALID_DEVICE_ACTION",
+                "error": format!(
+                    "Unsupported device task action `{}`. Allowed: {}",
+                    body.action,
+                    ALLOWED_DEVICE_TASK_ACTIONS.join(", ")
+                ),
+            })),
+        )
+            .into_response();
+    }
+
+    let summary = body
+        .summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("Controlled device task `{action}` from {}", state.config.host_name));
+    let timeout_ms = body.timeout_ms.unwrap_or(30_000).clamp(1_000, 120_000);
+    let params = if body.params.is_object() {
+        body.params
+    } else {
+        json!({})
+    };
+
+    match state
+        .mesh
+        .dispatch_device_task(&env_id, action.clone(), params, summary, timeout_ms)
+        .await
+    {
+        Ok(outcome) => {
+            state.event_bus.publish_with_meta(
+                "mesh",
+                Some(&env_id),
+                json!({
+                    "action": "device-task-completed",
+                    "environmentId": env_id,
+                    "taskAction": action,
+                    "outcome": outcome,
+                }),
+                None,
+            );
+            Json(json!({
+                "ok": outcome.ok,
+                "outcome": outcome,
+            }))
+            .into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({
+                "ok": false,
+                "code": "DEVICE_TASK_TRANSPORT_ERROR",
+                "error": err,
+            })),
+        )
+            .into_response(),
+    }
 }
 
 pub async fn handle_mesh_list_outbox(State(state): State<AppState>) -> impl IntoResponse {

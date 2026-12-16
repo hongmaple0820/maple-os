@@ -298,6 +298,41 @@ class CompanionBridge {
     }
   }
 
+  Future<Map<String, dynamic>> readClipboard() async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>('readClipboard');
+      if (raw == null) {
+        return const {'ok': false, 'code': 'UNAVAILABLE', 'message': 'Clipboard unavailable'};
+      }
+      return raw.map((k, v) => MapEntry(k.toString(), v));
+    } on MissingPluginException {
+      return const {
+        'ok': false,
+        'code': 'PLATFORM_UNSUPPORTED',
+        'message': 'Clipboard bridge requires Android Companion runtime.',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> writeClipboard(String text, {bool confirmed = false}) async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>('writeClipboard', {
+        'text': text,
+        'confirmed': confirmed,
+      });
+      if (raw == null) {
+        return const {'ok': false, 'code': 'UNAVAILABLE', 'message': 'Clipboard write failed'};
+      }
+      return raw.map((k, v) => MapEntry(k.toString(), v));
+    } on MissingPluginException {
+      return const {
+        'ok': false,
+        'code': 'PLATFORM_UNSUPPORTED',
+        'message': 'Clipboard write requires Android Companion runtime.',
+      };
+    }
+  }
+
   Future<bool> clearNotifications() async {
     try {
       final res = await _channel.invokeMethod<bool>('clearNotifications');

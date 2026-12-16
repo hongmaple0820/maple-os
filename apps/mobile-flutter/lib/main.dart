@@ -42,6 +42,7 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
   @override
   void initState() {
     super.initState();
+    _mesh.attachCompanionBridge(_companion);
     _mesh.addListener(_onMeshChanged);
     unawaited(_bootRestore());
     _bridge.wearableReplies.listen((ev) async {
@@ -180,7 +181,14 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
               label: l10n.tabAsks,
             ),
             NavigationDestination(icon: const Icon(Icons.terminal_outlined), label: l10n.tabTerm),
-            NavigationDestination(icon: const Icon(Icons.smartphone_outlined), label: l10n.tabCompanion),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: _mesh.pendingDeviceTasks.isNotEmpty,
+                label: Text('${_mesh.pendingDeviceTasks.length}'),
+                child: const Icon(Icons.smartphone_outlined),
+              ),
+              label: l10n.tabCompanion,
+            ),
             NavigationDestination(icon: const Icon(Icons.watch_outlined), label: l10n.tabMesh),
           ],
         ),

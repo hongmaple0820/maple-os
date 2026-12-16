@@ -508,6 +508,26 @@ pub fn builtin_tool_specs() -> Vec<GatewayToolSpec> {
                 }
             }),
         },
+        GatewayToolSpec {
+            name: "maple_dispatch_device_task".to_string(),
+            description: "Dispatch a signed controlled task to a paired remote device (e.g., Android Companion phone) over Pinned-TLS WSS. Requires PC approval fence AND target phone SafetyGate explicit consent.".to_string(),
+            required_level: PermissionLevel::Execute,
+            default_risk: RiskLevel::Medium,
+            input_schema: json!({
+                "type": "object",
+                "required": ["targetEnvId", "action"],
+                "properties": {
+                    "targetEnvId": { "type": "string", "description": "Paired peer environmentId from maple_list_devices" },
+                    "action": {
+                        "type": "string",
+                        "enum": ["capture_ui_tree", "list_apps", "get_notifications", "launch_app", "open_deeplink", "execute_action", "read_clipboard", "write_clipboard"]
+                    },
+                    "params": { "type": "object" },
+                    "summary": { "type": "string" },
+                    "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 120000 }
+                }
+            }),
+        },
     ]
 }
 
@@ -546,6 +566,20 @@ pub fn classify_gateway_tool_risk(
     }
     if let Some(cmd) = args.get("command").and_then(|v| v.as_str()) {
         risk = risk.max(classify_command_risk("run_command", cmd));
+    }
+    if spec.name == "maple_dispatch_device_task" {
+        let dev_action = args
+            .get("action")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if matches!(
+            dev_action.as_str(),
+            "launch_app" | "open_deeplink" | "execute_action" | "write_clipboard"
+        ) {
+            risk = risk.max(RiskLevel::High);
+        }
     }
     if spec.name == "maple_permission" {
         let action = args
@@ -1258,6 +1292,100 @@ async fn execute_native_tool(
             let outcome = crate::scale_workflow::launch_builtin_workflow(state, launch_req)
                 .await
                 .map_err(|e| GatewayCallError::new(StatusCode::BAD_REQUEST, "WORKFLOW_LAUNCH_FAILED", e))?;
+            Ok(serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".to_string()))
+        }
+        "maple_dispatch_device_task" => {
+            let target_env_id = args
+                .get("targetEnvId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_ARGUMENTS",
+                        "targetEnvId is required",
+                    )
+                })?;
+            let action = args
+                .get("action")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_ARGUMENTS",
+                        "action is required",
+                    )
+                })?
+                .to_ascii_lowercase();
+            if !crate::routes::mesh::is_allowed_device_task_action(&action) {
+                return Err(GatewayCallError::new(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_DEVICE_ACTION",
+                    format!("Unsupported device task action `{action}`"),
+                ));
+            }
+            let params = args
+                .get("params")
+                .cloned()
+                .filter(|v| v.is_object())
+                .unwrap_or_else(|| json!({}));
+            let summary = args
+                .get("summary")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("MCP device task `{action}` on `{target_env_id}`"));
+            let timeout_ms = args
+                .get("timeoutMs")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(30_000)
+                .clamp(1_000, 120_000);
+
+            let outcome = state
+                .mesh
+                .dispatch_device_task(target_env_id, action.clone(), params, summary, timeout_ms)
+                .await
+                .map_err(|e| {
+                    GatewayCallError::new(StatusCode::BAD_GATEWAY, "DEVICE_TASK_TRANSPORT_ERROR", e)
+                })?;
+
+            state.event_bus.publish_with_meta(
+                "mesh",
+                Some(target_env_id),
+                json!({
+                    "action": "device-task-completed",
+                    "environmentId": target_env_id,
+                    "taskAction": action,
+                    "outcome": outcome,
+                }),
+                None,
+            );
+
+            if !outcome.ok {
+                let code = outcome
+                    .code
+                    .as_deref()
+                    .unwrap_or("DEVICE_TASK_DENIED");
+                let err_msg = outcome
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| format!("Device task ended with status `{}`", outcome.status));
+                return Err(GatewayCallError::new(
+                    StatusCode::FORBIDDEN,
+                    if code == "SENSITIVE_PACKAGE_BLOCKED" {
+                        "SENSITIVE_PACKAGE_BLOCKED"
+                    } else if code == "USER_DENIED" {
+                        "USER_DENIED"
+                    } else {
+                        "DEVICE_TASK_REJECTED"
+                    },
+                    err_msg,
+                ));
+            }
             Ok(serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".to_string()))
         }
         other => Err(GatewayCallError::new(

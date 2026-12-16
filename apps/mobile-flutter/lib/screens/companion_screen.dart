@@ -34,11 +34,17 @@ class _CompanionScreenState extends State<CompanionScreen> {
   @override
   void initState() {
     super.initState();
+    widget.mesh.addListener(_onMeshChanged);
     _refreshAll();
+  }
+
+  void _onMeshChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    widget.mesh.removeListener(_onMeshChanged);
     _appQueryCtrl.dispose();
     _deepLinkCtrl.dispose();
     super.dispose();
@@ -218,6 +224,108 @@ class _CompanionScreenState extends State<CompanionScreen> {
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Text(_bannerMsg!),
+            ),
+          ),
+        ],
+
+        if (widget.mesh.pendingDeviceTasks.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Card(
+            color: Colors.amber.withValues(alpha: 0.12),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    zh
+                        ? '来自 PC 的受控手机任务 (${widget.mesh.pendingDeviceTasks.length}) · 等待 SafetyGate 显式确认'
+                        : 'Inbound PC Device Tasks (${widget.mesh.pendingDeviceTasks.length}) · Explicit SafetyGate Consent',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  for (final task in widget.mesh.pendingDeviceTasks)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${task.action} · ${task.fromHostLabel}',
+                                    style: Theme.of(context).textTheme.titleSmall,
+                                  ),
+                                ),
+                                Chip(
+                                  label: Text(
+                                    task.signatureVerified
+                                        ? (zh ? 'Ed25519 已验签' : 'Ed25519 Verified')
+                                        : 'Unverified',
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(task.summary),
+                            if (task.params.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                task.params.toString(),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () async {
+                                    await widget.mesh.resolveInboundDeviceTask(
+                                      requestId: task.requestId,
+                                      approve: false,
+                                    );
+                                    if (mounted) {
+                                      setState(() {
+                                        _bannerMsg = zh
+                                            ? '已拒绝 PC 任务：${task.action}'
+                                            : 'Denied PC task: ${task.action}';
+                                      });
+                                    }
+                                  },
+                                  child: Text(widget.l10n.deny),
+                                ),
+                                const SizedBox(width: 8),
+                                FilledButton(
+                                  onPressed: () async {
+                                    final res = await widget.mesh.resolveInboundDeviceTask(
+                                      requestId: task.requestId,
+                                      approve: true,
+                                    );
+                                    await _refreshAll();
+                                    if (mounted) {
+                                      setState(() {
+                                        _bannerMsg = res['ok'] == true
+                                            ? (zh
+                                                ? '已确认执行并回传结果：${task.action}'
+                                                : 'Approved, executed & reported: ${task.action}')
+                                            : '${res['code']}: ${res['error']}';
+                                      });
+                                    }
+                                  },
+                                  child: Text(zh ? '确认执行并回传' : 'Confirm & Run'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ],
