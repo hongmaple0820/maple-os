@@ -3,116 +3,133 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Magpie Deck · 鹊枢 — Native Rust + Tauri 2 AI Agent Control Plane</title>
-  <meta name="description" content="Magpie Deck v2.0.0-rc.0: Pure Rust Cargo Workspace, Tauri 2 Desktop, Obsidian/Ceramic Cockpit UI, Multi-Pet Companion Stage, Sandboxed Plugins, IM Bot Bus & Mobile/Wearables." />
+  <title>Magpie Deck · 鹊枢 — v2.0.0 GA Native Agent Control Plane</title>
+  <meta name="description" content="Magpie Deck v2.0.0 GA: Pure Rust Cargo Workspace, Tauri 2 native installers, 27 scanners, 4-mode HUD, Multi-Pet Stage, Pinned-TLS Mesh, Flutter Mobile, Wearables, T3 Workbench, IM Bot Bus & Plugin SDK." />
   <link rel="stylesheet" href="./site.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="container topbar-inner">
+  <a class="skip" href="#mainContent">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
       <a class="brand" href="#top">
-        <span class="brand-mark" aria-hidden="true">M</span>
-        <span class="brand-text">
-          <strong>Magpie Deck</strong>
-          <small data-i18n="brandSub">鹊枢 · Rust + Tauri 2 Control Plane</small>
-        </span>
-        <span class="ver">v2.0.0-rc.0 · 13 Crates</span>
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 3C7 4 4 8 4 13c0 4 3 7 8 8 5-1 8-4 8-8 0-5-3-9-8-10Z" stroke="currentColor" stroke-width="2" />
+          <circle cx="12" cy="11" r="2.5" fill="currentColor" />
+        </svg>
+        <span>Magpie Deck · 鹊枢</span>
+        <span class="ver">v2.0.0 GA</span>
       </a>
       <nav class="nav" aria-label="Primary">
-        <a href="#features" data-i18n="navFeatures">Architecture</a>
-        <a href="#packages" data-i18n="navPackages">Workspace</a>
-        <a href="#install" data-i18n="navInstall">Build &amp; Install</a>
+        <a href="#features" data-i18n="navFeatures">Features</a>
+        <a href="#showcase" data-i18n="navShowcase">Showcase</a>
+        <a href="#workspace" data-i18n="navPackages">Architecture</a>
+        <a href="#install" data-i18n="navInstall">Install</a>
         <a href="#community" data-i18n="navCommunity">Community</a>
         <a href="https://github.com/hongmaple0820/magpie-deck" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <div class="topbar-actions">
-        <button id="themeToggle" class="icon-btn" type="button" aria-label="Toggle theme" title="Toggle theme">◐</button>
-        <button id="langToggle" class="lang-btn" type="button" aria-label="Switch language">中文</button>
+      <div class="controls">
+        <button id="themeToggle" class="btn-icon" type="button" aria-label="Toggle theme">
+          <span class="theme-dark">☾</span>
+          <span class="theme-light">☀</span>
+        </button>
+        <button id="langToggle" class="btn-icon" type="button" aria-label="Switch language">中文</button>
       </div>
     </div>
   </header>
 
-  <main id="top">
-    <section class="hero">
-      <div class="container hero-grid">
-        <div class="hero-copy">
-          <p class="eyebrow" data-i18n="heroEyebrow">v2.0.0-rc.0 · Rust + Tauri 2 · React 18 · Flutter &amp; Wearables</p>
-          <h1 data-i18n="heroTitle">One Native Control Plane for Multi-Agent Monitoring, Approvals, IM Bots &amp; Desktop Pets</h1>
-          <p class="hero-lead" data-i18n="heroLead">
-            Observe real agent sessions with a 7-state Truth Model, enforce RiskGuard approvals from Desktop, Mobile/Tailscale, Watch, or WeCom/QQ IM bots, and host sandboxed plugins + multi-pet companions—without ever touching your model keys or agent configs.
-          </p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="#install" data-i18n="heroCta">Build &amp; Run v2.0</a>
-            <a class="btn btn-ghost" href="./PLUGIN-SDK.md" data-i18n="heroSdk">Plugin &amp; PetPack SDK</a>
-            <a class="btn btn-ghost" href="https://github.com/hongmaple0820/magpie-deck" target="_blank" rel="noopener" data-i18n="heroRepo">View on GitHub</a>
-          </div>
-          <ul class="hero-stats">
-            <li><strong>Rust + Tauri 2</strong><span data-i18n="stat1">Native Shell + Axum Daemon</span></li>
-            <li><strong>13 Crates</strong><span data-i18n="stat2">Modular Cargo Workspace</span></li>
-            <li><strong>3 Tiers</strong><span data-i18n="stat3">Builtin / External RPC / PetPack</span></li>
-            <li><strong>Port 3477</strong><span data-i18n="stat4">Bearer-Auth + HUD Proxy Ready</span></li>
-          </ul>
+  <main id="mainContent">
+    <section id="top" class="hero">
+      <div class="wrap hero-inner">
+        <p class="eyebrow" data-i18n="heroEyebrow">v2.0.0 GA · Pure Rust Microkernel · Tauri 2 · Flutter &amp; Wearables</p>
+        <h1 data-i18n="heroTitle">One Native Control Plane for Multi-Agent Monitoring, Approvals, IM Bots &amp; Desktop Pets</h1>
+        <p class="lede" data-i18n="heroLead">
+          Monitor real Claude Code, Codex, OpenCode, Gemini CLI, Qwen, and DSH sessions with strict truth honesty, enforce monotonic approval fences across Desktop, Tailscale Mobile, Wrist Wearables, and WeCom/QQ IM bots—without ever touching your API keys or provider configs.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#install" data-i18n="heroCta">Install v2.0.0 GA</a>
+          <a class="btn btn-ghost" href="./PLUGIN-SDK.md" data-i18n="heroSdk">Plugin &amp; PetPack SDK</a>
+          <a class="btn btn-ghost" href="https://github.com/hongmaple0820/magpie-deck/releases" target="_blank" rel="noopener" data-i18n="heroRepo">Releases on GitHub</a>
         </div>
-        <div class="hero-visual">
-          <div class="codebox preview-card">
-            <div class="codebox-head">
-              <span>crates/magpie-core · magpie-deckd</span>
-              <span class="badge-live">ONLINE · :3477</span>
-            </div>
-            <pre><code>magpie-deckd (Axum HTTP + SSE + RiskGuard)
- ├─ Truth Arbiter   ──▶ 7-State Session Honesty Model
- ├─ IM Bot Bus      ──▶ WeCom AES · QQ OneBot · Bili Live
- ├─ Plugin Host     ──▶ stdio-jsonrpc · CSP sandbox="allow-scripts"
- ├─ Pet Stage       ──▶ 6 Companions · Repulsion · PetPack v1
- └─ Mesh &amp; Wear     ──▶ Tailscale / WireGuard / Vela / WatchOS</code></pre>
-          </div>
-        </div>
+        <ul class="hero-stats">
+          <li><strong>14 Crates</strong><span data-i18n="stat1">Pure Rust Workspace (:3478)</span></li>
+          <li><strong>27 / 108+</strong><span data-i18n="stat2">Scanners &amp; Agent Registry</span></li>
+          <li><strong>&lt; 512 B</strong><span data-i18n="stat3">Wearable &amp; IM Breaker</span></li>
+          <li><strong>Tauri 2</strong><span data-i18n="stat4">NSIS · MSI · DMG · AppImage</span></li>
+        </ul>
       </div>
     </section>
 
     <section id="features" class="section">
-      <div class="container">
+      <div class="wrap">
         <div class="section-head">
-          <h2 data-i18n="featTitle">Core Subsystems in v2.0.0-rc.0</h2>
-          <p data-i18n="featSub">Strict privilege isolation, Obsidian/Ceramic ergonomics, and zero config mutation on your underlying coding agents.</p>
+          <h2 data-i18n="featTitle">Complete v2.0.0 GA Capabilities</h2>
+          <p data-i18n="featSub">Zero fake data, zero model provider interference, strict honesty gates, and sandboxed extensibility.</p>
         </div>
-        <div class="grid-3">
+        <div class="grid cards">
           <article class="card">
-            <h3 data-i18n="f1Title">7-State Truth &amp; RiskGuard</h3>
-            <p data-i18n="f1Body">Reconciles Claude, Codex, Antigravity, OpenCode, and DSH signals into real execution states with 15-minute high-risk confirmation breakers.</p>
+            <h3 data-i18n="f1Title">Strict Truth Honesty &amp; 108+ Agents</h3>
+            <p data-i18n="f1Body">Heuristics from mtime always stay unknown; unpriced models show null (—) rather than fake $0.00; 27 client scanners sync WSL automatically.</p>
           </article>
           <article class="card">
-            <h3 data-i18n="f2Title">Tauri 2 + Obsidian/Ceramic UI</h3>
-            <p data-i18n="f2Body">Compact React 18 / TypeScript cockpit bundling directly into magpie-deck.exe with live SSE feeds, PTY workbench, and Git diff preview.</p>
+            <h3 data-i18n="f2Title">Tauri 2 Cockpit, 4-Mode HUD &amp; Pet Stage</h3>
+            <p data-i18n="f2Body">Dual compact click-through windows, 0-fps idle 6-pet stage with paper-plane handoffs &amp; PetPack v1, Focus Shield, and 3D Thermal Handover Receipt 2.0.</p>
           </article>
           <article class="card">
-            <h3 data-i18n="f3Title">IM Bot Bus (WeCom · QQ · Bilibili)</h3>
-            <p data-i18n="f3Body">Signed /webhook/wecom AES callbacks, QQ OneBot v11 WebSocket worker, /bind chat allowlists, and pet-only Bilibili Live Danmaku theater.</p>
+            <h3 data-i18n="f3Title">Pinned-TLS Ed25519 Multi-PC Mesh</h3>
+            <p data-i18n="f3Body">Auto-discovers Tailscale &amp; LAN peers with TOFU SHA-256 certificate pinning, #pair= QR fragments, and sub-300ms cross-node ask resolution.</p>
           </article>
           <article class="card">
-            <h3 data-i18n="f4Title">Multi-Pet Stage &amp; PetPack v1</h3>
-            <p data-i18n="f4Body">Up to 6 concurrent companions with 1D repulsion physics, paper-plane handoffs, Focus Shield, and VP9/HEVC transparent video rigs.</p>
+            <h3 data-i18n="f4Title">Flutter Mobile &amp; Tier-1/2 Wearables</h3>
+            <p data-i18n="f4Body">Live multi-PC approvals, remote PTY terminal, Android KeepAlive + MessagingStyle quick replies, and Xiaomi Vela / HarmonyOS / watchOS companion UIs.</p>
           </article>
           <article class="card">
-            <h3 data-i18n="f5Title">Sandboxed External Plugins</h3>
-            <p data-i18n="f5Body">Out-of-process stdio-jsonrpc workers (stripped daemon tokens, 3s RPC timeout) paired with connect-src 'none' iframe panels.</p>
+            <h3 data-i18n="f5Title">Lazy T3 Workbench (0.0 MB Idle)</h3>
+            <p data-i18n="f5Body">Activates on demand for Git Worktrees, hidden Git Ref turn checkpoints, line Diff, native auth CLI launch, and portable-pty xterm.js streaming.</p>
           </article>
           <article class="card">
-            <h3 data-i18n="f6Title">Mesh, Mobile &amp; Wearables</h3>
-            <p data-i18n="f6Body">Tailscale, ZeroTier, WireGuard, and LAN pairing bridging Flutter mobile plus Xiaomi Vela, HarmonyOS, and watchOS quick approvals.</p>
+            <h3 data-i18n="f6Title">IM Bot Bus &amp; Plugin SDK v2</h3>
+            <p data-i18n="f6Body">WeCom/WeChat KF AES-256-CBC webhooks, QQ OneBot v11/Official WS, DM /bind allowlists, pet-only Bilibili danmaku, and @magpie-deck/plugin-sdk.</p>
           </article>
         </div>
       </div>
     </section>
 
-    <section id="packages" class="section section-alt">
-      <div class="container">
+    <section id="showcase" class="section alt">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 data-i18n="showTitle">Live v2.0.0 GA Visual Showcase</h2>
+          <p data-i18n="showSub">Obsidian &amp; Ceramic cockpit themes, compact HUD, multi-pet stage, Pinned-TLS Mesh, and Lazy T3 Workbench (click to zoom).</p>
+        </div>
+        <div class="showcase-grid">
+          <figure class="showcase-card">
+            <img src="./assets/cockpit-dark.png" data-zoom-src="./assets/cockpit-dark.png" data-zoom-title="Obsidian Dark Cockpit Overview & Approvals" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/cockpit-dark.png'" alt="Magpie Deck Obsidian Dark Cockpit" />
+            <figcaption data-i18n="capCockpitDark">Obsidian Dark Cockpit · Multi-PC &amp; Approvals</figcaption>
+          </figure>
+          <figure class="showcase-card">
+            <img src="./assets/cockpit-light.png" data-zoom-src="./assets/cockpit-light.png" data-zoom-title="Ceramic Light Theme · 3D Thermal Receipt 2.0" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/cockpit-light.png'" alt="Magpie Deck Ceramic Light Cockpit" />
+            <figcaption data-i18n="capCockpitLight">Ceramic Light · Quotas &amp; 3D Receipt 2.0</figcaption>
+          </figure>
+          <figure class="showcase-card">
+            <img src="./assets/hud-pet-stage.png" data-zoom-src="./assets/hud-pet-stage.png" data-zoom-title="4-Mode HUD Bar & 6-Companion Multi-Pet Stage" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/hud-pet-stage.png'" alt="HUD Bar and Multi-Pet Stage" />
+            <figcaption data-i18n="capHudStage">Compact HUD &amp; Multi-Pet Collaboration Stage</figcaption>
+          </figure>
+          <figure class="showcase-card">
+            <img src="./assets/mesh-workbench.png" data-zoom-src="./assets/mesh-workbench.png" data-zoom-title="Lazy T3 Workbench, IM Bot Bus & Pinned-TLS Mesh" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/mesh-workbench.png'" alt="T3 Workbench and IM Bus" />
+            <figcaption data-i18n="capMeshWorkbench">Lazy T3 Workbench · PTY · Checkpoints · IM Bus</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="workspace" class="section">
+      <div class="wrap">
         <div class="section-head">
           <h2 data-i18n="pkgTitle">Cargo Workspace &amp; Multi-Platform Apps</h2>
-          <p data-i18n="pkgSub">13 Rust crates plus desktop, mobile, wearable, and SDK reference modules.</p>
+          <p data-i18n="pkgSub">14 modular Rust crates + native Tauri desktop, Flutter mobile, wearables, and community SDK.</p>
         </div>
         <div class="table-wrap">
-          <table class="pkg-table">
+          <table class="agents-table">
             <thead>
               <tr>
                 <th data-i18n="colLayer">Module / Path</th>
@@ -121,132 +138,238 @@
               </tr>
             </thead>
             <tbody>
-              <tr><td><code>crates/magpie-contracts</code></td><td>Rust Crate</td><td data-i18n="pContracts">TruthState, ApprovalAsk, PluginManifest v2, PetPack v1 &amp; IM schemas</td></tr>
-              <tr><td><code>crates/magpie-core</code></td><td>Rust Binary</td><td data-i18n="pCore">magpie-deckd Axum HTTP/SSE server, SQLite storage &amp; route bus (:3477)</td></tr>
-              <tr><td><code>crates/magpie-scanners</code> · <code>magpie-truth</code> · <code>magpie-usage</code></td><td>Rust Crates</td><td data-i18n="pTruth">Session scanners, 7-state honesty arbiter &amp; quota telemetry</td></tr>
-              <tr><td><code>crates/magpie-intel</code> · <code>magpie-workbench</code></td><td>Rust Crates</td><td data-i18n="pBench">RiskGuard assessment, diff inspection &amp; PTY workbench</td></tr>
-              <tr><td><code>crates/magpie-pets</code> · <code>magpie-plugin-host</code></td><td>Rust Crates</td><td data-i18n="pPets">Multi-pet physics, PetPack v1 loader &amp; stdio-jsonrpc plugin isolation</td></tr>
-              <tr><td><code>crates/magpie-im</code> · <code>magpie-mesh</code> · <code>magpie-wearable</code> · <code>magpie-delivery</code></td><td>Rust Crates</td><td data-i18n="pMesh">WeCom/OneBot/Bilibili IM bus, Tailscale mesh, wearables &amp; bundles</td></tr>
-              <tr><td><code>apps/desktop-tauri</code> · <code>apps/cockpit-ui</code></td><td>Tauri 2 + React</td><td data-i18n="pDesktop">Native Windows/macOS/Linux shell + Vite/React 18 Obsidian/Ceramic UI</td></tr>
-              <tr><td><code>apps/mobile-flutter</code> · <code>apps/wear-*</code> · <code>examples/external-echo-plugin</code></td><td>Mobile / Wear / SDK</td><td data-i18n="pMobile">Flutter app, wear-vela/harmony/watchos &amp; sample external JSON-RPC plugin</td></tr>
+              <tr><td><code>crates/magpie-contracts</code> · <code>magpie-truth</code></td><td>Rust Crates</td><td data-i18n="pTruth">Honesty invariants, 7-state arbiter, monotonic fence &amp; contract schemas</td></tr>
+              <tr><td><code>crates/magpie-scanners</code> · <code>magpie-usage</code> · <code>magpie-intel</code></td><td>Rust Crates</td><td data-i18n="pScanners">27-client scanners, 108+ registry, null-safe usage ledger &amp; reset radar</td></tr>
+              <tr><td><code>crates/magpie-delivery</code> · <code>magpie-core</code></td><td>Rust Microkernel</td><td data-i18n="pCore">magpie-deckd Axum HTTP/SSE daemon (:3478), SQLite WAL &amp; magpie-hud bridge</td></tr>
+              <tr><td><code>crates/magpie-pets</code> · <code>magpie-plugin-host</code></td><td>Rust Crates</td><td data-i18n="pPets">6-pet physics, PetPack v1 loader, stdio-jsonrpc &amp; connect-src 'none' UI slots</td></tr>
+              <tr><td><code>crates/magpie-mesh</code> · <code>magpie-wearable</code></td><td>Rust Crates</td><td data-i18n="pMesh">Tailscale/LAN Pinned-TLS WSS (:3479), &lt;512B wrist frames &amp; rk&gt;=2 breaker</td></tr>
+              <tr><td><code>crates/magpie-workbench</code> · <code>magpie-im</code></td><td>Rust Crates</td><td data-i18n="pImWb">Lazy T3 PTY/Worktrees/Git Checkpoints &amp; WeCom/QQ/Bilibili IM Bus</td></tr>
+              <tr><td><code>apps/desktop-tauri</code> · <code>apps/cockpit-ui</code> · <code>packages/plugin-sdk</code></td><td>Tauri 2 + TS + SDK</td><td data-i18n="pDesktop">Native Windows/macOS/Linux installers, React 19 UI &amp; @magpie-deck/plugin-sdk</td></tr>
+              <tr><td><code>apps/mobile-flutter</code> · <code>apps/wear-*</code> · <code>deploy/im-relay</code></td><td>Mobile / Wear / Relay</td><td data-i18n="pMobile">Flutter client, Vela/Harmony/watchOS companion UIs &amp; CF Worker webhook relay</td></tr>
             </tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <section id="install" class="section">
-      <div class="container">
+    <section id="install" class="section alt">
+      <div class="wrap">
         <div class="section-head">
-          <h2 data-i18n="instTitle">Interactive Build &amp; Verification</h2>
-          <p data-i18n="instSub">Choose Desktop Tauri, Daemon CLI, Release/Wearables, or Full Compliance Gates.</p>
+          <h2 data-i18n="instTitle">4 Installation Methods &amp; Quick Build</h2>
+          <p data-i18n="instSub">Switch between Native Installers, Package Managers, Portable ZIP, or Building &amp; Testing from Source.</p>
+        </div>
+
+        <div id="methodTabs" class="method-tabs" role="tablist">
+          <button class="method-tab active" type="button" data-method="installer">
+            <span class="method-badge">GA INSTALLER</span>
+            <strong data-i18n="tabInstaller">Native Installer</strong>
+            <small data-i18n="tabInstallerSub">Zero Node.js runtime needed</small>
+          </button>
+          <button class="method-tab" type="button" data-method="pm">
+            <span class="method-badge">CLI PM</span>
+            <strong data-i18n="tabPm">winget / Homebrew</strong>
+            <small data-i18n="tabPmSub">Automated updates</small>
+          </button>
+          <button class="method-tab" type="button" data-method="portable">
+            <span class="method-badge">PORTABLE</span>
+            <strong data-i18n="tabPortable">Offline Portable ZIP</strong>
+            <small data-i18n="tabPortableSub">Extract &amp; run cleanly</small>
+          </button>
+          <button class="method-tab" type="button" data-method="source">
+            <span class="method-badge">CARGO + TAURI</span>
+            <strong data-i18n="tabSource">Build from Source</strong>
+            <small data-i18n="tabSourceSub">Full Rust &amp; compliance gates</small>
+          </button>
         </div>
 
         <div class="installer">
-          <div id="methodTabs" class="method-tabs" role="tablist">
-            <button class="method-tab active" type="button" data-method="npx" data-i18n="tabDesktop">Desktop (Tauri 2)</button>
-            <button class="method-tab" type="button" data-method="npm" data-i18n="tabDaemon">Daemon CLI</button>
-            <button class="method-tab" type="button" data-method="github-offline" data-i18n="tabRelease">Releases &amp; Wear</button>
-            <button class="method-tab" type="button" data-method="source" data-i18n="tabSource">Full Gates</button>
-          </div>
-
-          <div class="installer-controls">
-            <div id="panelNpx" class="method-panel">
-              <label class="opt"><input id="optNpxGithub" type="checkbox" checked /> <span data-i18n="optUiBuild">Build cockpit-ui bundle first (npm run build)</span></label>
-            </div>
-            <div id="panelNpm" class="method-panel hidden">
-              <label class="opt"><input id="optNpmGithub" type="checkbox" /> <span data-i18n="optReleaseBin">Compile optimized --release binary</span></label>
-              <label class="opt"><input id="optNpmStart" type="checkbox" checked /> <span data-i18n="optStartPort">Print --help / verify port 3477 CLI</span></label>
-            </div>
-            <div id="panelGithubOffline" class="method-panel hidden">
-              <div id="osChips" class="os-chips">
-                <button class="chip active" type="button" data-os="win">Windows</button>
-                <button class="chip" type="button" data-os="unix">macOS / Linux</button>
-              </div>
-              <div id="deliveryChips" class="os-chips">
-                <button class="chip active" type="button" data-delivery="online" data-i18n="delRelease">GitHub Release</button>
-                <button class="chip" type="button" data-delivery="offline" data-i18n="delWear">Wear Vela Tests</button>
-              </div>
+          <div class="installer-side">
+            <p class="field-label" data-i18n="lblPlatform">Platform / Scope</p>
+            <div id="osChips" class="chips">
+              <button class="chip active" type="button" data-os="win">Windows x64</button>
+              <button class="chip" type="button" data-os="mac">macOS</button>
+              <button class="chip" type="button" data-os="linux">Linux</button>
             </div>
             <div id="panelSource" class="method-panel hidden">
-              <label class="opt"><input id="optTest" type="checkbox" checked /> <span>cargo test --workspace</span></label>
-              <label class="opt"><input id="optGates" type="checkbox" checked /> <span>check:honesty &amp; check:compliance</span></label>
-              <label class="opt"><input id="optSoak" type="checkbox" /> <span>cockpit-ui typecheck</span></label>
+              <p class="field-label" data-i18n="lblSourceOpts">Source Verification Options</p>
+              <label class="check"><input id="optCargo" type="checkbox" checked /> <span>cargo test --workspace</span></label>
+              <label class="check"><input id="optGates" type="checkbox" checked /> <span>check:honesty &amp; check:compliance</span></label>
+              <label class="check"><input id="optTauri" type="checkbox" /> <span>tauri build + plugin-sdk / wear-vela tests</span></label>
             </div>
           </div>
 
-          <div class="codebox">
-            <div class="codebox-head">
-              <span data-i18n="cmdLabel">Command Snippet</span>
-              <button id="copyInstall" class="copy-btn" type="button" data-i18n="copyBtn">Copy</button>
+          <div class="installer-main">
+            <div class="code-head">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span data-i18n="cmdLabel">Command / Release Artifact</span>
+              <button id="copyInstall" class="btn-copy" type="button" data-i18n="copyBtn">Copy</button>
             </div>
             <pre><code id="installCode"></code></pre>
+            <p id="installExtra" class="hint"></p>
           </div>
-          <p id="installExtra" class="install-extra"></p>
         </div>
       </div>
     </section>
 
-    <section id="community" class="section section-alt">
-      <div class="container">
+    <section id="community" class="section">
+      <div class="wrap">
         <div class="section-head">
-          <h2 data-i18n="comTitle">Author, Community &amp; Sponsorship</h2>
-          <p data-i18n="comSub">Built by 鸿枫 (hongmaple). Open source core under dual-license terms; commercial licensing &amp; ecosystem channels below.</p>
+          <h2 data-i18n="comTitle">Knowledge Planet, Voluntary Support &amp; Author</h2>
+          <p data-i18n="comSub">Maintained by 鸿枫 (hongmaple). Noncommercial Community License v1.0; commercial licensing &amp; learning community kept cleanly separated.</p>
         </div>
 
-        <div class="community-grid">
-          <div class="card">
-            <h3 data-i18n="contactCardTitle">Author &amp; Social Channels</h3>
-            <ul class="contact-list">
-              <li><span data-i18n="lblAuthor">Author</span>: <strong>鸿枫 (hongmaple)</strong></li>
-              <li><span data-i18n="lblSite">Website</span>: <a href="https://scale-os.hongmaple.top/" target="_blank" rel="noopener">https://scale-os.hongmaple.top/</a></li>
-              <li><span data-i18n="lblEmail">Commercial Email</span>: <button class="contact-copy" type="button" data-copy="2496155694@qq.com"><em>2496155694@qq.com</em></button></li>
-              <li><span data-i18n="lblWx">WeChat</span>: <button class="contact-copy" type="button" data-copy="mapleCx330"><em>mapleCx330</em></button></li>
-              <li><span data-i18n="lblQq">QQ</span>: <button class="contact-copy" type="button" data-copy="2496155694"><em>2496155694</em></button></li>
-              <li><span data-i18n="lblQqGroup">Tech QQ Group (Tech Discussion Only)</span>: <button class="contact-copy" type="button" data-copy="628043364"><em>628043364</em></button></li>
-              <li>X (Twitter): <a href="https://x.com/hongmaple0820" target="_blank" rel="noopener">https://x.com/hongmaple0820</a></li>
-              <li>Bilibili: <a href="https://space.bilibili.com/435181713" target="_blank" rel="noopener">https://space.bilibili.com/435181713</a></li>
-              <li><span data-i18n="lblZsxq">Knowledge Planet · 枫琳agent社群</span>: <a href="https://t.zsxq.com/6T5Eq" target="_blank" rel="noopener">https://t.zsxq.com/6T5Eq</a></li>
-            </ul>
-            <p class="note-muted" data-i18n="commNote">QQ group 628043364 is strictly for technical discussion; please reach out via Email, Website, WeChat, or QQ for commercial licensing.</p>
+        <div class="support-grid">
+          <div class="support-card planet-panel">
+            <div class="support-card-head">
+              <div>
+                <span class="support-pill pill-planet" data-i18n="planetTag">Knowledge Planet · ¥99/year</span>
+                <h3>知识星球「枫琳agent社群」</h3>
+              </div>
+            </div>
+            <p class="support-desc" data-i18n="planetHost">Owner: 夏韵鸿枫 / 鸿枫 · Deep Agent Engineering Community</p>
+            <div class="planet-body">
+              <ul class="planet-perks">
+                <li><span class="perk-check">✓</span><span data-i18n="perk1">Exclusive skill packs &amp; config templates / 专属技能包和配置模板</span></li>
+                <li><span class="perk-check">✓</span><span data-i18n="perk2">Deep real-world case study breakdowns / 深度实战案例拆解</span></li>
+                <li><span class="perk-check">✓</span><span data-i18n="perk3">1v1 Q&amp;A with community experts / 社区专家 1v1 答疑</span></li>
+                <li><span class="perk-check">✓</span><span data-i18n="perk4">Early access to new features / 新功能优先体验权</span></li>
+              </ul>
+              <figure class="qr-card">
+                <span class="qr-brand qr-brand-zsxq">枫琳agent社群</span>
+                <div class="qr-frame planet-qr-frame">
+                  <img src="./assets/zsxq.jpg" data-zoom-src="./assets/zsxq.jpg" data-zoom-title="知识星球 · 枫琳agent社群 (¥99/年)" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/zsxq.jpg'" alt="知识星球 枫琳agent社群" />
+                </div>
+                <span class="qr-sub">¥99/年 · Click to zoom</span>
+              </figure>
+            </div>
+            <p class="planet-boundary" data-i18n="planetBoundary">Learning community membership is personal technical sharing and is NOT equivalent to a commercial software license.</p>
+            <div class="planet-cta">
+              <a class="btn btn-primary" href="https://t.zsxq.com/6T5Eq" target="_blank" rel="noopener" data-i18n="planetBtn">Join 枫琳agent社群</a>
+              <span class="planet-url">https://t.zsxq.com/6T5Eq</span>
+            </div>
           </div>
 
-          <div class="qr-grid">
-            <figure class="card qr-card" data-zoom-src="./assets/zsxq.jpg" data-zoom-title="知识星球 · 枫琳agent社群">
-              <img src="./assets/zsxq.jpg" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/zsxq.jpg'" alt="知识星球 枫琳agent社群" />
-              <figcaption>知识星球 · 枫琳agent社群</figcaption>
-            </figure>
-            <figure class="card qr-card" data-zoom-src="./assets/wechat-public.jpg" data-zoom-title="微信公众号 · 鸿枫技术栈">
-              <img src="./assets/wechat-public.jpg" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/wechat-public.jpg'" alt="微信公众号 鸿枫技术栈" />
-              <figcaption>微信公众号「鸿枫技术栈」</figcaption>
-            </figure>
-            <figure class="card qr-card" data-zoom-src="./assets/wxPay.jpg" data-zoom-title="WeChat Sponsor · 微信赞赏">
-              <img src="./assets/wxPay.jpg" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/wxPay.jpg'" alt="微信赞赏" />
-              <figcaption data-i18n="capWxPay">WeChat Sponsor · 微信赞赏</figcaption>
-            </figure>
-            <figure class="card qr-card" data-zoom-src="./assets/zfb.jpg" data-zoom-title="Alipay Sponsor · 支付宝赞赏">
-              <img src="./assets/zfb.jpg" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/zfb.jpg'" alt="支付宝赞赏" />
-              <figcaption data-i18n="capZfb">Alipay Sponsor · 支付宝赞赏</figcaption>
-            </figure>
+          <div class="support-card">
+            <div class="support-card-head">
+              <div>
+                <span class="support-pill pill-voluntary" data-i18n="voluntaryTag">Voluntary Support &amp; WeChat OA</span>
+                <h3 data-i18n="sponsorTitle">自愿打赏 &amp; 微信公众号「鸿枫技术栈」</h3>
+              </div>
+            </div>
+            <p class="support-desc" data-i18n="sponsorDesc">Tips are completely voluntary and do not change Community License v1.0 noncommercial rights.</p>
+            <div class="qr-row">
+              <figure class="qr-card">
+                <span class="qr-brand qr-brand-zsxq">微信公众号「鸿枫技术栈」</span>
+                <div class="qr-frame">
+                  <img src="./assets/wechat-public.jpg" data-zoom-src="./assets/wechat-public.jpg" data-zoom-title="微信公众号 · 鸿枫技术栈" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/wechat-public.jpg'" alt="微信公众号 鸿枫技术栈" />
+                </div>
+                <span class="qr-sub">Tech Articles &amp; Releases</span>
+              </figure>
+              <figure class="qr-card">
+                <span class="qr-brand qr-brand-wx">WeChat Pay · 微信赞赏</span>
+                <div class="qr-frame">
+                  <img src="./assets/wxPay.jpg" data-zoom-src="./assets/wxPay.jpg" data-zoom-title="WeChat Sponsor · 微信赞赏" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/wxPay.jpg'" alt="微信赞赏" />
+                </div>
+                <span class="qr-sub">Optional Tip · 自愿赞赏</span>
+              </figure>
+              <figure class="qr-card">
+                <span class="qr-brand qr-brand-zfb">Alipay · 支付宝赞赏</span>
+                <div class="qr-frame">
+                  <img src="./assets/zfb.jpg" data-zoom-src="./assets/zfb.jpg" data-zoom-title="Alipay Sponsor · 支付宝赞赏" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/zfb.jpg'" alt="支付宝赞赏" />
+                </div>
+                <span class="qr-sub">Optional Tip · 自愿赞赏</span>
+              </figure>
+            </div>
           </div>
+        </div>
+
+        <div class="contact-grid">
+          <a class="contact" href="https://scale-os.hongmaple.top/" target="_blank" rel="noopener">
+            <span>🌐</span>
+            <strong data-i18n="lblAuthorSite">Author &amp; Website</strong>
+            <em>鸿枫 / hongmaple · https://scale-os.hongmaple.top/</em>
+          </a>
+          <button class="contact contact-copy" type="button" data-copy="2496155694@qq.com">
+            <span>✉</span>
+            <strong data-i18n="lblEmail">Commercial Licensing Email</strong>
+            <em>2496155694@qq.com</em>
+          </button>
+          <button class="contact contact-copy" type="button" data-copy="mapleCx330">
+            <span>💬</span>
+            <strong data-i18n="lblWx">WeChat / QQ</strong>
+            <em>WeChat: mapleCx330 · QQ: 2496155694</em>
+          </button>
+          <button class="contact contact-copy" type="button" data-copy="628043364">
+            <span>👥</span>
+            <strong data-i18n="lblQqGroup">Tech QQ Group (Tech Only)</strong>
+            <em>628043364</em>
+          </button>
+          <a class="contact" href="https://x.com/hongmaple0820" target="_blank" rel="noopener">
+            <span>𝕏</span>
+            <strong>X (Twitter)</strong>
+            <em>https://x.com/hongmaple0820</em>
+          </a>
+          <a class="contact" href="https://space.bilibili.com/435181713" target="_blank" rel="noopener">
+            <span>📺</span>
+            <strong>Bilibili · B站</strong>
+            <em>https://space.bilibili.com/435181713</em>
+          </a>
+        </div>
+        <p class="note" data-i18n="commNote">QQ group 628043364 is strictly for technical discussion; please contact Email (2496155694@qq.com), Website, WeChat (mapleCx330), or QQ (2496155694) for commercial licensing.</p>
+      </div>
+    </section>
+
+    <section class="section alt">
+      <div class="wrap narrow">
+        <div class="license-grid">
+          <div class="license-box ok">
+            <h3 data-i18n="licOkTitle">Allowed Free Use (Noncommercial)</h3>
+            <ul>
+              <li data-i18n="licOk1">Personal coding workstation, learning, academic research &amp; local multi-agent orchestration.</li>
+              <li data-i18n="licOk2">Open-source plugin &amp; PetPack v1 creation adhering to attribution notices.</li>
+            </ul>
+          </div>
+          <div class="license-box warn">
+            <h3 data-i18n="licCommTitle">Commercial Licensing &amp; Clean-Room</h3>
+            <ul>
+              <li data-i18n="licComm1">Enterprise / commercial redistribution requires paid authorization via 2496155694@qq.com.</li>
+              <li data-i18n="licComm2">Strict AGPL-3.0 clean-room isolation (zero code/assets from Coopanion, Cortico, or wechat-download-api).</li>
+            </ul>
+          </div>
+        </div>
+        <div class="attribution">
+          <p data-i18n="attrText">Built cleanly with architectural inspiration from Apache-2.0 / MIT ecosystems (agent-hud-open, t3code, usage-float) and companion integration with Magpie Plugin Pack (magpie-hud).</p>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="footer">
-    <div class="container footer-inner">
-      <p class="footer-brand">Magpie Deck · 鹊枢 <span>v2.0.0-rc.0</span></p>
-      <p class="footer-copy">© 鸿枫 (hongmaple) · <a href="https://scale-os.hongmaple.top/" target="_blank" rel="noopener">scale-os.hongmaple.top</a> · <a href="https://github.com/hongmaple0820/magpie-deck" target="_blank" rel="noopener">GitHub</a></p>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div>
+        <p class="footer-brand">Magpie Deck · 鹊枢 <span>v2.0.0 GA</span></p>
+        <p class="footer-note">Community License v1.0 · Pure Rust + Tauri 2 + Flutter Multi-Agent Control Plane</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://scale-os.hongmaple.top/" target="_blank" rel="noopener">Website</a>
+        <a href="https://github.com/hongmaple0820/magpie-deck" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://t.zsxq.com/6T5Eq" target="_blank" rel="noopener">枫琳agent社群</a>
+        <a href="./PLUGIN-SDK.md">Plugin SDK</a>
+      </div>
     </div>
+    <p class="copyright">Copyright (c) 2026 鸿枫 (hongmaple) · https://github.com/hongmaple0820/magpie-deck</p>
   </footer>
 
   <div id="lightbox" class="lightbox" aria-hidden="true">
     <div id="lightboxBackdrop" class="lightbox-backdrop"></div>
-    <div class="lightbox-content">
-      <button id="lightboxClose" class="lightbox-close" type="button" aria-label="Close">×</button>
-      <img id="lightboxImg" src="" alt="" />
-      <p id="lightboxCaption"></p>
+    <div class="lightbox-dialog">
+      <div class="lightbox-bar">
+        <span id="lightboxCaption">Preview</span>
+        <button id="lightboxClose" class="btn-icon" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="lightbox-body">
+        <img id="lightboxImg" src="" alt="" />
+      </div>
     </div>
   </div>
 

@@ -3,169 +3,207 @@
 
   var I18N = {
     en: {
-      brandSub: "鹊枢 · Rust + Tauri 2 Control Plane",
-      navFeatures: "Architecture",
-      navPackages: "Workspace",
-      navInstall: "Build & Install",
+      navFeatures: "Features",
+      navShowcase: "Showcase",
+      navPackages: "Architecture",
+      navInstall: "Install",
       navCommunity: "Community",
-      heroEyebrow: "v2.0.0-rc.0 · Rust + Tauri 2 · React 18 · Flutter & Wearables",
+      heroEyebrow: "v2.0.0 GA · Pure Rust Microkernel · Tauri 2 · Flutter & Wearables",
       heroTitle: "One Native Control Plane for Multi-Agent Monitoring, Approvals, IM Bots & Desktop Pets",
-      heroLead: "Observe real agent sessions with a 7-state Truth Model, enforce RiskGuard approvals from Desktop, Mobile/Tailscale, Watch, or WeCom/QQ IM bots, and host sandboxed plugins + multi-pet companions—without ever touching your model keys or agent configs.",
-      heroCta: "Build & Run v2.0",
+      heroLead: "Monitor real Claude Code, Codex, OpenCode, Gemini CLI, Qwen, and DSH sessions with strict truth honesty, enforce monotonic approval fences across Desktop, Tailscale Mobile, Wrist Wearables, and WeCom/QQ IM bots—without ever touching your API keys or provider configs.",
+      heroCta: "Install v2.0.0 GA",
       heroSdk: "Plugin & PetPack SDK",
-      heroRepo: "View on GitHub",
-      stat1: "Native Shell + Axum Daemon",
-      stat2: "Modular Cargo Workspace",
-      stat3: "Builtin / External RPC / PetPack",
-      stat4: "Bearer-Auth + HUD Proxy Ready",
-      featTitle: "Core Subsystems in v2.0.0-rc.0",
-      featSub: "Strict privilege isolation, Obsidian/Ceramic ergonomics, and zero config mutation on your underlying coding agents.",
-      f1Title: "7-State Truth & RiskGuard",
-      f1Body: "Reconciles Claude, Codex, Antigravity, OpenCode, and DSH signals into real execution states with 15-minute high-risk confirmation breakers.",
-      f2Title: "Tauri 2 + Obsidian/Ceramic UI",
-      f2Body: "Compact React 18 / TypeScript cockpit bundling directly into magpie-deck.exe with live SSE feeds, PTY workbench, and Git diff preview.",
-      f3Title: "IM Bot Bus (WeCom · QQ · Bilibili)",
-      f3Body: "Signed /webhook/wecom AES callbacks, QQ OneBot v11 WebSocket worker, /bind chat allowlists, and pet-only Bilibili Live Danmaku theater.",
-      f4Title: "Multi-Pet Stage & PetPack v1",
-      f4Body: "Up to 6 concurrent companions with 1D repulsion physics, paper-plane handoffs, Focus Shield, and VP9/HEVC transparent video rigs.",
-      f5Title: "Sandboxed External Plugins",
-      f5Body: "Out-of-process stdio-jsonrpc workers (stripped daemon tokens, 3s RPC timeout) paired with connect-src 'none' iframe panels.",
-      f6Title: "Mesh, Mobile & Wearables",
-      f6Body: "Tailscale, ZeroTier, WireGuard, and LAN pairing bridging Flutter mobile plus Xiaomi Vela, HarmonyOS, and watchOS quick approvals.",
+      heroRepo: "Releases on GitHub",
+      stat1: "Pure Rust Workspace (:3478)",
+      stat2: "Scanners & Agent Registry",
+      stat3: "Wearable & IM Breaker",
+      stat4: "NSIS · MSI · DMG · AppImage",
+      featTitle: "Complete v2.0.0 GA Capabilities",
+      featSub: "Zero fake data, zero model provider interference, strict honesty gates, and sandboxed extensibility.",
+      f1Title: "Strict Truth Honesty & 108+ Agents",
+      f1Body: "Heuristics from mtime always stay unknown; unpriced models show null (—) rather than fake $0.00; 27 client scanners sync WSL automatically.",
+      f2Title: "Tauri 2 Cockpit, 4-Mode HUD & Pet Stage",
+      f2Body: "Dual compact click-through windows, 0-fps idle 6-pet stage with paper-plane handoffs & PetPack v1, Focus Shield, and 3D Thermal Handover Receipt 2.0.",
+      f3Title: "Pinned-TLS Ed25519 Multi-PC Mesh",
+      f3Body: "Auto-discovers Tailscale & LAN peers with TOFU SHA-256 certificate pinning, #pair= QR fragments, and sub-300ms cross-node ask resolution.",
+      f4Title: "Flutter Mobile & Tier-1/2 Wearables",
+      f4Body: "Live multi-PC approvals, remote PTY terminal, Android KeepAlive + MessagingStyle quick replies, and Xiaomi Vela / HarmonyOS / watchOS companion UIs.",
+      f5Title: "Lazy T3 Workbench (0.0 MB Idle)",
+      f5Body: "Activates on demand for Git Worktrees, hidden Git Ref turn checkpoints, line Diff, native auth CLI launch, and portable-pty xterm.js streaming.",
+      f6Title: "IM Bot Bus & Plugin SDK v2",
+      f6Body: "WeCom/WeChat KF AES-256-CBC webhooks, QQ OneBot v11/Official WS, DM /bind allowlists, pet-only Bilibili danmaku, and @magpie-deck/plugin-sdk.",
+      showTitle: "Live v2.0.0 GA Visual Showcase",
+      showSub: "Obsidian & Ceramic cockpit themes, compact HUD, multi-pet stage, Pinned-TLS Mesh, and Lazy T3 Workbench (click to zoom).",
+      capCockpitDark: "Obsidian Dark Cockpit · Multi-PC & Approvals",
+      capCockpitLight: "Ceramic Light · Quotas & 3D Receipt 2.0",
+      capHudStage: "Compact HUD & Multi-Pet Collaboration Stage",
+      capMeshWorkbench: "Lazy T3 Workbench · PTY · Checkpoints · IM Bus",
       pkgTitle: "Cargo Workspace & Multi-Platform Apps",
-      pkgSub: "13 Rust crates plus desktop, mobile, wearable, and SDK reference modules.",
+      pkgSub: "14 modular Rust crates + native Tauri desktop, Flutter mobile, wearables, and community SDK.",
       colLayer: "Module / Path",
       colKind: "Kind",
       colRole: "Responsibility",
-      pContracts: "TruthState, ApprovalAsk, PluginManifest v2, PetPack v1 & IM schemas",
-      pCore: "magpie-deckd Axum HTTP/SSE server, SQLite storage & route bus (:3477)",
-      pTruth: "Session scanners, 7-state honesty arbiter & quota telemetry",
-      pBench: "RiskGuard assessment, diff inspection & PTY workbench",
-      pPets: "Multi-pet physics, PetPack v1 loader & stdio-jsonrpc plugin isolation",
-      pMesh: "WeCom/OneBot/Bilibili IM bus, Tailscale mesh, wearables & bundles",
-      pDesktop: "Native Windows/macOS/Linux shell + Vite/React 18 Obsidian/Ceramic UI",
-      pMobile: "Flutter app, wear-vela/harmony/watchos & sample external JSON-RPC plugin",
-      instTitle: "Interactive Build & Verification",
-      instSub: "Choose Desktop Tauri, Daemon CLI, Release/Wearables, or Full Compliance Gates.",
-      tabDesktop: "Desktop (Tauri 2)",
-      tabDaemon: "Daemon CLI",
-      tabRelease: "Releases & Wear",
-      tabSource: "Full Gates",
-      optUiBuild: "Build cockpit-ui bundle first (npm run build)",
-      optReleaseBin: "Compile optimized --release binary",
-      optStartPort: "Print --help / verify port 3477 CLI",
-      delRelease: "GitHub Release",
-      delWear: "Wear Vela Tests",
-      cmdLabel: "Command Snippet",
+      pTruth: "Honesty invariants, 7-state arbiter, monotonic fence & contract schemas",
+      pScanners: "27-client scanners, 108+ registry, null-safe usage ledger & reset radar",
+      pCore: "magpie-deckd Axum HTTP/SSE daemon (:3478), SQLite WAL & magpie-hud bridge",
+      pPets: "6-pet physics, PetPack v1 loader, stdio-jsonrpc & connect-src 'none' UI slots",
+      pMesh: "Tailscale/LAN Pinned-TLS WSS (:3479), <512B wrist frames & rk>=2 breaker",
+      pImWb: "Lazy T3 PTY/Worktrees/Git Checkpoints & WeCom/QQ/Bilibili IM Bus",
+      pDesktop: "Native Windows/macOS/Linux installers, React 19 UI & @magpie-deck/plugin-sdk",
+      pMobile: "Flutter client, Vela/Harmony/watchOS companion UIs & CF Worker webhook relay",
+      instTitle: "4 Installation Methods & Quick Build",
+      instSub: "Switch between Native Installers, Package Managers, Portable ZIP, or Building & Testing from Source.",
+      tabInstaller: "Native Installer",
+      tabInstallerSub: "Zero Node.js runtime needed",
+      tabPm: "winget / Homebrew",
+      tabPmSub: "Automated updates",
+      tabPortable: "Offline Portable ZIP",
+      tabPortableSub: "Extract & run cleanly",
+      tabSource: "Build from Source",
+      tabSourceSub: "Full Rust & compliance gates",
+      lblPlatform: "Platform / Scope",
+      lblSourceOpts: "Source Verification Options",
+      cmdLabel: "Command / Release Artifact",
       copyBtn: "Copy",
-      extraNpx: "Bundles apps/cockpit-ui/dist cleanly into the native Tauri 2 desktop binary.",
-      extraNpm: "Runs the standalone Rust Axum daemon (magpie-deckd) on localhost:3477 with Bearer auth.",
-      extraGhOnline: "Prebuilt .msi / NSIS (.exe), .dmg, .AppImage, and Flutter/Wear CI artifacts on GitHub Releases.",
-      extraGhOffline: "Runs the zero-dependency Wear Vela action template unit test suite locally.",
-      extraSource: "Validates all Rust crates, desktop checks, 7-state honesty, and compliance invariants.",
-      comTitle: "Author, Community & Sponsorship",
-      comSub: "Built by 鸿枫 (hongmaple). Open source core under dual-license terms; commercial licensing & ecosystem channels below.",
-      contactCardTitle: "Author & Social Channels",
-      lblAuthor: "Author",
-      lblSite: "Website",
-      lblEmail: "Commercial Email",
-      lblWx: "WeChat",
-      lblQq: "QQ",
-      lblQqGroup: "Tech QQ Group (Tech Discussion Only)",
-      lblZsxq: "Knowledge Planet · 枫琳agent社群",
-      commNote: "QQ group 628043364 is strictly for technical discussion; please reach out via Email, Website, WeChat, or QQ for commercial licensing.",
-      capWxPay: "WeChat Sponsor · 微信赞赏",
-      capZfb: "Alipay Sponsor · 支付宝赞赏"
+      extraInstallerWin: "Download Magpie Deck_2.0.0_x64-setup.exe (NSIS with Add/Remove uninstall & optional data cleanup) or .msi.",
+      extraInstallerMac: "Download Magpie Deck_2.0.0_universal.dmg from GitHub Releases and drag to /Applications.",
+      extraInstallerLinux: "Download .AppImage or .deb from GitHub Releases (requires WebKitGTK 4.1 on Ubuntu/Debian).",
+      extraPmWin: "Installs signed Windows NSIS release directly via winget with zero Node.js dependency.",
+      extraPmUnix: "Installs the native Tauri 2 package cleanly via Homebrew.",
+      extraPortable: "Self-contained archive bundling magpie-deck.exe + magpie-deckd.exe; non-destructively migrates ~/.magpie-agents.",
+      extraSource: "Compiles cockpit-ui, runs all 14 Rust crates, honesty & compliance gates, plus plugin-sdk & wear-vela tests.",
+      comTitle: "Knowledge Planet, Voluntary Support & Author",
+      comSub: "Maintained by 鸿枫 (hongmaple). Noncommercial Community License v1.0; commercial licensing & learning community kept cleanly separated.",
+      planetTag: "Knowledge Planet · ¥99/year",
+      planetHost: "Owner: 夏韵鸿枫 / 鸿枫 · Deep Agent Engineering Community",
+      perk1: "Exclusive skill packs & config templates",
+      perk2: "Deep real-world case study breakdowns",
+      perk3: "1v1 Q&A with community experts",
+      perk4: "Early access to new features",
+      planetBoundary: "Learning community membership is personal technical sharing and is NOT equivalent to a commercial software license.",
+      planetBtn: "Join 枫琳agent社群",
+      voluntaryTag: "Voluntary Support & WeChat OA",
+      sponsorTitle: "Voluntary Sponsor & WeChat Official Account 「鸿枫技术栈」",
+      sponsorDesc: "Tips are completely voluntary and do not change Community License v1.0 noncommercial rights.",
+      lblAuthorSite: "Author & Website",
+      lblEmail: "Commercial Licensing Email",
+      lblWx: "WeChat / QQ",
+      lblQqGroup: "Tech QQ Group (Tech Only)",
+      commNote: "QQ group 628043364 is strictly for technical discussion; please contact Email (2496155694@qq.com), Website, WeChat (mapleCx330), or QQ (2496155694) for commercial licensing.",
+      licOkTitle: "Allowed Free Use (Noncommercial)",
+      licOk1: "Personal coding workstation, learning, academic research & local multi-agent orchestration.",
+      licOk2: "Open-source plugin & PetPack v1 creation adhering to attribution notices.",
+      licCommTitle: "Commercial Licensing & Clean-Room",
+      licComm1: "Enterprise / commercial redistribution requires paid authorization via 2496155694@qq.com.",
+      licComm2: "Strict AGPL-3.0 clean-room isolation (zero code/assets from Coopanion, Cortico, or wechat-download-api).",
+      attrText: "Built cleanly with architectural inspiration from Apache-2.0 / MIT ecosystems (agent-hud-open, t3code, usage-float) and companion integration with Magpie Plugin Pack (magpie-hud)."
     },
     zh: {
-      brandSub: "鹊枢 · 纯 Rust + Tauri 2 控制平面",
-      navFeatures: "核心架构",
-      navPackages: "工作区模块",
-      navInstall: "构建与安装",
-      navCommunity: "作者与社群",
-      heroEyebrow: "v2.0.0-rc.0 · 纯 Rust + Tauri 2 · React 18 · 手机与穿戴",
-      heroTitle: "跨设备 AI Agent 实时监控、高危审批、IM 机器人与多桌宠原生控制台",
-      heroLead: "以 7 态诚实真相模型汇聚多 Agent 会话状态，支持桌面端、Tailscale 手机端、智能手表及企微/QQ 机器人安全审批，内置沙箱插件与多桌宠同台协同——绝不改动底层 Agent 的模型配置与密钥。",
-      heroCta: "快速构建 v2.0",
+      navFeatures: "核心能力",
+      navShowcase: "界面实拍",
+      navPackages: "架构矩阵",
+      navInstall: "安装方式",
+      navCommunity: "社群与赞赏",
+      heroEyebrow: "v2.0.0 GA · 纯 Rust 微内核 · Tauri 2 原生壳 · Flutter 手机与穿戴",
+      heroTitle: "面向极客的多 Agent 实时指挥甲板、灵动 HUD、多桌宠舞台与跨端审批中枢",
+      heroLead: "以严格真值诚实性实时观测本机 Claude Code、Codex、OpenCode、Gemini CLI、Qwen 与 DSH 会话，打通桌面端、Tailscale 手机端、手环/手表及企微/QQ 机器人单调栅栏审批——全程绝不触碰你的模型配置与 API Key。",
+      heroCta: "安装 v2.0.0 GA",
       heroSdk: "插件与桌宠 SDK",
-      heroRepo: "访问 GitHub 仓库",
-      stat1: "原生桌面壳 + Axum 守护进程",
-      stat2: "模块化 Rust 工作区",
-      stat3: "内置 / 外部 RPC / PetPack",
-      stat4: "3477 鉴权 + HUD 反向代理",
-      featTitle: "v2.0.0-rc.0 核心子系统",
-      featSub: "最小权限沙箱隔离、Obsidian/Ceramic 双态质感，以及对底层 Agent 零侵入的架构承诺。",
-      f1Title: "7 态真相模型与 RiskGuard",
-      f1Body: "统一汇聚 Claude、Codex、Antigravity、OpenCode 与 DSH 会话，配合 15 分钟高危操作二次确认熔断。",
-      f2Title: "Tauri 2 原生壳 + React 驾驶舱",
-      f2Body: "React 18 / TypeScript 前端直接打包内嵌至 magpie-deck.exe，提供 SSE 实时流、PTY 终端工作台与 Git Diff。",
-      f3Title: "IM 机器人总线（企微 · QQ · B 站）",
-      f3Body: "支持 /webhook/wecom AES 回调、QQ OneBot v11 WebSocket、/bind 聊天白名单，以及严格隔离的 B 站直播桌宠弹幕剧场。",
-      f4Title: "多桌宠舞台与 PetPack v1",
-      f4Body: "支持最多 6 只桌宠防重叠斥力游走、纸飞机跨宠交接、Focus Shield 专注护盾与 VP9/HEVC 透明视频皮肤包。",
-      f5Title: "外部沙箱插件宿主",
-      f5Body: "子进程 stdio-jsonrpc 自动剥离守护进程敏感令牌（3 秒超时），前端面板强制运行于 connect-src 'none' iframe 沙箱。",
-      f6Title: "跨设备 Mesh 与穿戴端",
-      f6Body: "结合 Tailscale / ZeroTier / WireGuard / 局域网直连，打通 Flutter 手机端与小米 Vela、鸿蒙、watchOS 腕上快捷审批。",
+      heroRepo: "前往 GitHub Releases",
+      stat1: "纯 Rust 微内核 (:3478)",
+      stat2: "扫描器与 Agent 注册表",
+      stat3: "腕端帧上限与高危熔断",
+      stat4: "原生安装包全平台覆盖",
+      featTitle: "v2.0.0 GA 全栈能力闭环",
+      featSub: "零写死假数据、零模型供应商干涉、严格诚实性门禁与最小权限沙箱扩展。",
+      f1Title: "7 态真值诚实性与 108+ Agent",
+      f1Body: "仅凭 mtime 启发式强制保持 unknown；未收录价格保持 null（—）绝不伪造 $0.00；27 类扫描器自动同步 WSL。",
+      f2Title: "Tauri 2 驾驶舱、四态 HUD 与桌宠带",
+      f2Body: "双紧凑可穿透透明窗、空闲 0 fps 6 只桌宠纸飞机协作与 PetPack v1、心流护盾与 3D 热敏交接小票 2.0。",
+      f3Title: "Pinned-TLS Ed25519 多 PC 穿透网",
+      f3Body: "自动识别 Tailscale 与局域网节点，固定叶证书指纹 TOFU 防降级、#pair= 二维码配对与 <300ms 跨机同步消卡。",
+      f4Title: "Flutter 原生手机端与手环 Tier-1/2",
+      f4Body: "支持多机聚合审批、远程 PTY 交互终端、Android 前台保活 + 通知快捷回复，以及小米 Vela / 鸿蒙 / watchOS 伴侣。",
+      f5Title: "按需懒加载 T3 工作台（空闲 0 MB）",
+      f5Body: "打开即用 Git Worktree 并发舱、隐藏 Git Ref 无污染回合快照、行级 Diff、零干涉启动本机 CLI 与 portable-pty 终端。",
+      f6Title: "IM 机器人总线与社区插件 SDK",
+      f6Body: "企微/微信客服 AES-256-CBC 加密回调、QQ OneBot v11 / 官方 WS、私聊 /bind 白名单、B 站弹幕桌宠隔离与插件 SDK。",
+      showTitle: "v2.0.0 GA 实机界面一览",
+      showSub: "Obsidian 深岩与 Ceramic 釉白双态界面、四态灵动 HUD、多桌宠协作舞台与 T3 工作台（点击大图灯箱查看）。",
+      capCockpitDark: "Obsidian 深岩驾驶舱 · 多机节点与审批",
+      capCockpitLight: "Ceramic 釉白主题 · 额度与 3D 热敏小票 2.0",
+      capHudStage: "灵动顶部 HUD 与底部多桌宠协作带",
+      capMeshWorkbench: "T3 懒加载工作台 · PTY 终端 · 检查点 · IM 总线",
       pkgTitle: "Cargo 工作区与多端应用矩阵",
-      pkgSub: "13 个核心 Rust Crate，以及桌面、移动端、穿戴端和外部插件示例工程。",
+      pkgSub: "14 个模块化 Rust Crate + 原生 Tauri 桌面端、Flutter 手机端、穿戴端与插件 SDK。",
       colLayer: "模块 / 路径",
       colKind: "类型",
       colRole: "职责说明",
-      pContracts: "TruthState、ApprovalAsk、PluginManifest v2、PetPack v1 与 IM 协议契约",
-      pCore: "magpie-deckd Axum HTTP/SSE 服务端、SQLite 持久化与 :3477 路由总线",
-      pTruth: "多源会话扫描器、7 态诚实性仲裁与配额遥测统计",
-      pBench: "RiskGuard 风险评估、工作区 Git Diff 检视与 PTY 终端",
-      pPets: "多桌宠物理防碰撞、PetPack v1 资产加载与 stdio-jsonrpc 插件隔离宿主",
-      pMesh: "企微/OneBot/B 站 IM 总线、Tailscale Mesh 配对、穿戴协议与交付打包",
-      pDesktop: "Windows / macOS / Linux 原生 Tauri 2 壳与 Vite/React 18 驾驶舱界面",
-      pMobile: "Flutter 手机客户端、wear-vela/harmony/watchos 穿戴端与外部插件示例",
-      instTitle: "交互式构建与验收命令",
-      instSub: "按场景切换 Tauri 桌面构建、Daemon CLI、发行包/穿戴测试或全量门禁校验。",
-      tabDesktop: "Tauri 2 桌面端",
-      tabDaemon: "Daemon 守护进程",
-      tabRelease: "发行包与穿戴",
-      tabSource: "全量测试与门禁",
-      optUiBuild: "先构建 cockpit-ui 前端资源（npm run build）",
-      optReleaseBin: "编译 --release 优化版本二进制",
-      optStartPort: "查看 --help 参数与 3477 端口选项",
-      delRelease: "GitHub 发行包",
-      delWear: "Wear Vela 单测",
-      cmdLabel: "命令行代码",
+      pTruth: "诚实性铁律、7 态事件折叠仲裁、单调 fenceToken 与共享协议契约",
+      pScanners: "27 类本地扫描器、108+ Agent 发现、零伪造额度账簿与重置雷达",
+      pCore: "magpie-deckd Axum HTTP/SSE 守护进程 (:3478)、SQLite WAL 与 magpie-hud 桥接",
+      pPets: "6 宠物理碰撞斥力场、PetPack v1 透明视频加载与 stdio-jsonrpc 沙箱插件宿主",
+      pMesh: "Tailscale/LAN Pinned-TLS WSS (:3479)、<512B 手环帧与 rk>=2 高危熔断",
+      pImWb: "按需 T3 PTY/Worktree/隐藏 Ref 检查点与企微/QQ/B 站 IM 机器人总线",
+      pDesktop: "Windows/macOS/Linux 原生安装包、React 19 驾驶舱与 @magpie-deck/plugin-sdk",
+      pMobile: "Flutter 手机客户端、Vela/鸿蒙/watchOS 腕端应用与 Cloudflare Worker 透传脚本",
+      instTitle: "4 种安装方式与快速构建",
+      instSub: "自由切换原生图形安装器、winget/brew 包管理器、离线便携包或从源码编译验收。",
+      tabInstaller: "原生安装包",
+      tabInstallerSub: "用户零 Node.js 环境依赖",
+      tabPm: "包管理器安装",
+      tabPmSub: "支持命令行自动升级",
+      tabPortable: "离线便携包 (.zip)",
+      tabPortableSub: "免安装解压即用",
+      tabSource: "源码构建与测试",
+      tabSourceSub: "运行全量单测与合规门禁",
+      lblPlatform: "目标系统 / 构建范围",
+      lblSourceOpts: "源码验证选项",
+      cmdLabel: "安装命令 / 发行包说明",
       copyBtn: "复制",
-      extraNpx: "自动将 apps/cockpit-ui/dist 打包内嵌进原生 Tauri 2 桌面可执行文件。",
-      extraNpm: "在本地 3477 端口启动纯 Rust Axum 守护进程（magpie-deckd），默认开启 Bearer 鉴权。",
-      extraGhOnline: "可在 GitHub Releases 获取 .msi / NSIS (.exe)、.dmg、.AppImage 以及 Flutter/Wear CI 构建产物。",
-      extraGhOffline: "在本地运行零依赖的小米 Vela 穿戴端动作模板单元测试。",
-      extraSource: "覆盖全工作区 Rust 单测、诚实性门禁与作者/协议合规校验。",
-      comTitle: "作者、社群、自媒体与赞赏支持",
-      comSub: "由 鸿枫 (hongmaple) 开发维护。核心采用双轨开源/商业授权协议，欢迎技术交流或联系商业授权。",
-      contactCardTitle: "作者与官方渠道",
-      lblAuthor: "作者",
-      lblSite: "个人官网",
+      extraInstallerWin: "推荐：从 Releases 下载 Magpie Deck_2.0.0_x64-setup.exe（NSIS 图形安装器，支持应用与功能卸载）或 .msi。",
+      extraInstallerMac: "下载 Magpie Deck_2.0.0_universal.dmg 拖入「应用程序」即可运行。",
+      extraInstallerLinux: "下载 .AppImage 或 .deb 包运行（Ubuntu/Debian 需系统带有 WebKitGTK 4.1）。",
+      extraPmWin: "通过 Windows winget 一键安装签名发行版，无需预装 Node.js。",
+      extraPmUnix: "通过 Homebrew 一键安装原生 Tauri 2 桌面应用。",
+      extraPortable: "单压缩包内嵌 magpie-deck.exe 与 magpie-deckd.exe，首次启动自动无损迁移旧版 ~/.magpie-agents。",
+      extraSource: "构建 cockpit-ui、运行 14 个 Rust Crate 全量测试、诚实性与合规门禁及插件/穿戴单测。",
+      comTitle: "知识星球、自愿赞赏与作者联系",
+      comSub: "由 鸿枫 (hongmaple) 开发维护。开源核心采用非商用 Community License v1.0，知识星球与商业授权严格区分边界。",
+      planetTag: "知识星球 · ¥99/年",
+      planetHost: "星主：夏韵鸿枫 / 鸿枫 · 个人高阶实战交流社群",
+      perk1: "专属技能包和配置模板",
+      perk2: "深度实战案例拆解",
+      perk3: "社区专家 1v1 答疑",
+      perk4: "新功能优先体验权",
+      planetBoundary: "声明：知识星球「枫琳agent社群」为个人进阶技术学习社群，不等同于企业或团队商业授权。",
+      planetBtn: "加入「枫琳agent社群」",
+      voluntaryTag: "自愿赞赏 & 微信公众号",
+      sponsorTitle: "自愿赞赏与微信公众号「鸿枫技术栈」",
+      sponsorDesc: "赞赏完全自愿，不影响社区版在非商用许可条款下的任何使用权利。",
+      lblAuthorSite: "作者与个人官网",
       lblEmail: "商业授权邮箱",
-      lblWx: "微信号",
-      lblQq: "QQ 号",
+      lblWx: "微信与 QQ",
       lblQqGroup: "技术交流 QQ 群（仅限技术交流）",
-      lblZsxq: "知识星球 · 枫琳agent社群",
-      commNote: "QQ 群 628043364 仅限技术交流；商业授权与定制合作请走邮箱、官网或联系作者微信/QQ。",
-      capWxPay: "微信赞赏",
-      capZfb: "支付宝赞赏"
+      commNote: "QQ 群 628043364 仅限技术交流；商业授权请走邮箱 (2496155694@qq.com)、官网 (https://scale-os.hongmaple.top/) 或联系作者微信 (mapleCx330) / QQ (2496155694)。",
+      licOkTitle: "免费非商用范围",
+      licOk1: "个人工作站研发、学习研究与本地多 Agent 协同监督。",
+      licOk2: "基于 @magpie-deck/plugin-sdk 与 PetPack v1 开发开源扩展并保留署名声明。",
+      licCommTitle: "商业授权与洁净室隔离",
+      licComm1: "企业、团队内部商业部署或商用分发请致信 2496155694@qq.com 获取授权。",
+      licComm2: "严格保持 AGPL-3.0 洁净室隔离（零拷贝 Coopanion、Cortico 与 wechat-download-api 代码或资产）。",
+      attrText: "向 Apache-2.0 / MIT 开源社区生态（agent-hud-open、t3code、usage-float）与 Magpie Plugin Pack（magpie-hud）致谢。"
     }
   };
 
   var state = {
     lang: "en",
-    method: "npx",
+    method: "installer",
     os: "win",
-    delivery: "online",
     opts: {
-      npxGithub: true,
-      npmGithub: false,
-      npmStart: true,
-      test: true,
+      cargo: true,
       gates: true,
-      soak: false
+      tauri: false
     }
   };
 
@@ -187,7 +225,6 @@
       var key = nodes[i].getAttribute("data-i18n");
       if (key && dict[key]) nodes[i].textContent = dict[key];
     }
-
     var langBtn = document.getElementById("langToggle");
     if (langBtn) {
       langBtn.textContent = state.lang === "zh" ? "EN" : "中文";
@@ -196,83 +233,91 @@
   }
 
   function buildCommand() {
-    var lines = [];
-    if (state.method === "npx") {
-      if (state.opts.npxGithub) {
-        lines.push("cd apps/cockpit-ui && npm install && npm run build && cd ../..");
+    if (state.method === "installer") {
+      if (state.os === "win") {
+        return [
+          "# Download from " + REPO + "/releases/tag/v2.0.0",
+          ".\\Magpie Deck_2.0.0_x64-setup.exe   # NSIS installer (or .msi)",
+          "# Zero Node.js dependency · Native tray, autostart & clean uninstall"
+        ].join("\n");
       }
-      lines.push("cargo build --release -p magpie-deck");
-      return lines.join("\n");
+      if (state.os === "mac") {
+        return [
+          "# Download from " + REPO + "/releases/tag/v2.0.0",
+          "open 'Magpie Deck_2.0.0_universal.dmg'"
+        ].join("\n");
+      }
+      return [
+        "# Download from " + REPO + "/releases/tag/v2.0.0",
+        "chmod +x magpie-deck_2.0.0_amd64.AppImage && ./magpie-deck_2.0.0_amd64.AppImage"
+      ].join("\n");
     }
 
-    if (state.method === "npm") {
-      if (state.opts.npmGithub) {
-        lines.push("cargo build --release -p magpie-core --bin magpie-deckd");
-      } else {
-        lines.push("cargo run -p magpie-core --bin magpie-deckd");
+    if (state.method === "pm") {
+      if (state.os === "win") {
+        return "winget install hongmaple.MagpieDeck";
       }
-      if (state.opts.npmStart) {
-        lines.push("cargo run -p magpie-core --bin magpie-deckd -- --help");
+      if (state.os === "mac") {
+        return "brew install --cask hongmaple0820/tap/magpie-deck";
       }
-      return lines.join("\n");
+      return "# Install .deb or .AppImage via GitHub Releases\nsudo dpkg -i magpie-deck_2.0.0_amd64.deb";
     }
 
-    if (state.method === "github-offline") {
-      if (state.delivery === "offline") {
-        lines.push("cd apps/wear-vela");
-        lines.push("node --test test/*.test.mjs");
-      } else {
-        lines.push("# Download prebuilt Tauri 2 installers from " + REPO + "/releases");
-        if (state.os === "win") {
-          lines.push("# Windows: magpie-deck_*_x64-setup.exe or .msi (requires WebView2)");
-        } else {
-          lines.push("# macOS: .dmg · Linux: .AppImage / .deb");
-        }
+    if (state.method === "portable") {
+      if (state.os === "win") {
+        return [
+          "# Download & extract MagpieDeck-2.0.0-win-x64-portable.zip",
+          "Expand-Archive .\\MagpieDeck-2.0.0-win-x64-portable.zip -DestinationPath .\\MagpieDeck",
+          ".\\MagpieDeck\\magpie-deck.exe"
+        ].join("\n");
       }
-      return lines.join("\n");
+      return [
+        "tar -xzf MagpieDeck-2.0.0-portable.tar.gz",
+        "./magpie-deck"
+      ].join("\n");
     }
 
-    lines.push("git clone " + REPO + ".git");
-    lines.push("cd magpie-deck");
-    if (state.opts.test) lines.push("cargo test --workspace");
+    var lines = [
+      "git clone " + REPO + ".git",
+      "cd magpie-deck",
+      "npm --prefix apps/cockpit-ui ci && npm --prefix apps/cockpit-ui run build"
+    ];
+    if (state.opts.cargo) lines.push("cargo test --workspace");
     if (state.opts.gates) {
       lines.push("npm run check:honesty");
       lines.push("npm run check:compliance");
     }
-    if (state.opts.soak) {
-      lines.push("cd apps/cockpit-ui && npm run typecheck");
+    if (state.opts.tauri) {
+      lines.push("npx --prefix apps/cockpit-ui tauri build");
+      lines.push("node --test packages/plugin-sdk/test/sdk.test.mjs");
+      lines.push("node --test apps/wear-vela/test/protocol.test.mjs");
     }
     return lines.join("\n");
   }
 
-  function updateMethodPanels() {
-    var map = {
-      npx: "panelNpx",
-      npm: "panelNpm",
-      "github-offline": "panelGithubOffline",
-      source: "panelSource"
-    };
-    for (var k in map) {
-      if (!Object.prototype.hasOwnProperty.call(map, k)) continue;
-      var el = document.getElementById(map[k]);
-      if (!el) continue;
-      if (k === state.method) el.classList.remove("hidden");
-      else el.classList.add("hidden");
-    }
-  }
-
   function renderInstall() {
-    updateMethodPanels();
+    var srcPanel = document.getElementById("panelSource");
+    if (srcPanel) {
+      if (state.method === "source") srcPanel.classList.remove("hidden");
+      else srcPanel.classList.add("hidden");
+    }
     var codeEl = document.getElementById("installCode");
     if (codeEl) codeEl.textContent = buildCommand();
 
     var dict = I18N[state.lang];
     var extra = document.getElementById("installExtra");
     if (extra) {
-      if (state.method === "npx") extra.textContent = dict.extraNpx;
-      else if (state.method === "npm") extra.textContent = dict.extraNpm;
-      else if (state.method === "github-offline") {
-        extra.textContent = state.delivery === "offline" ? dict.extraGhOffline : dict.extraGhOnline;
+      if (state.method === "installer") {
+        extra.textContent =
+          state.os === "win"
+            ? dict.extraInstallerWin
+            : state.os === "mac"
+              ? dict.extraInstallerMac
+              : dict.extraInstallerLinux;
+      } else if (state.method === "pm") {
+        extra.textContent = state.os === "win" ? dict.extraPmWin : dict.extraPmUnix;
+      } else if (state.method === "portable") {
+        extra.textContent = dict.extraPortable;
       } else {
         extra.textContent = dict.extraSource;
       }
@@ -304,14 +349,9 @@
   function bindInstaller() {
     bindGroup("#methodTabs .method-tab", "data-method", function (v) { state.method = v; });
     bindGroup("#osChips .chip", "data-os", function (v) { state.os = v; });
-    bindGroup("#deliveryChips .chip", "data-delivery", function (v) { state.delivery = v; });
-
-    bindOpt("optNpxGithub", "npxGithub");
-    bindOpt("optNpmGithub", "npmGithub");
-    bindOpt("optNpmStart", "npmStart");
-    bindOpt("optTest", "test");
+    bindOpt("optCargo", "cargo");
     bindOpt("optGates", "gates");
-    bindOpt("optSoak", "soak");
+    bindOpt("optTauri", "tauri");
   }
 
   function fallbackCopy(text, done) {
@@ -419,8 +459,6 @@
     var saved = load("magpie_deck.theme");
     if (saved === "light" || saved === "dark") {
       applyTheme(saved);
-    } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
-      applyTheme("light");
     } else {
       applyTheme("dark");
     }

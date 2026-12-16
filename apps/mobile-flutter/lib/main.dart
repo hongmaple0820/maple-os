@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'l10n/strings.dart';
 import 'models/contracts.dart';
 import 'screens/approvals_screen.dart';
 import 'screens/cockpit_screen.dart';
+import 'screens/companion_screen.dart';
 import 'screens/pairing_wearable_screen.dart';
 import 'screens/session_terminal_screen.dart';
+import 'services/companion_bridge.dart';
 import 'services/mesh_client.dart';
 import 'services/native_bridge.dart';
 import 'theme/tokens.dart';
@@ -14,15 +18,22 @@ void main() {
 }
 
 class MagpieDeckMobileApp extends StatefulWidget {
-  const MagpieDeckMobileApp({super.key});
+  final MeshClient? mesh;
+  final NativeBridge? bridge;
+  final CompanionBridge? companion;
+
+  const MagpieDeckMobileApp({super.key, this.mesh, this.bridge, this.companion});
 
   @override
   State<MagpieDeckMobileApp> createState() => _MagpieDeckMobileAppState();
 }
 
 class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
-  final MeshClient _mesh = MeshClient();
-  final NativeBridge _bridge = NativeBridge();
+  late final MeshClient _mesh = widget.mesh ?? MeshClient();
+  late final NativeBridge _bridge = widget.bridge ?? NativeBridge();
+  late final CompanionBridge _companion = widget.companion ?? const CompanionBridge();
+  late final bool _ownsMesh = widget.mesh == null;
+  late final bool _ownsBridge = widget.bridge == null;
   final Set<String> _notifiedAskKeys = <String>{};
   int _tabIndex = 0;
   bool _dark = true;
@@ -31,30 +42,9 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
   @override
   void initState() {
     super.initState();
-    _mesh.addListener(() {
-      final asks = _mesh.allAsks;
-      for (final ask in asks) {
-        final key = '${ask.askId}:${ask.fenceToken}';
-        if (_notifiedAskKeys.add(key)) {
-          _bridge.pushTier1Notification(ask);
-          _bridge.triggerMobileHaptic(
-            ask.riskLevel.isHighRisk ? 'high-risk-or-low-quota' : 'pending-normal-ask',
-          );
-        }
-      }
-      if (asks.isNotEmpty || _mesh.allSessions.isNotEmpty) {
-        final busy = _mesh.allSessions
-            .where((s) => s.phase == SessionPhase.running || s.phase == SessionPhase.waiting)
-            .length;
-        _bridge.syncTier2Frame(WearableFrameModel(
-          ts: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-          busy: busy,
-          qMin: 255,
-          ask: asks.isNotEmpty ? asks.first : null,
-        ));
-      }
-      if (mounted) setState(() {});
-    });
+    _mesh.attachCompanionBridge(_companion);
+    _mesh.addListener(_onMeshChanged);
+    unawaited(_bootRestore());
     _bridge.wearableReplies.listen((ev) async {
       final askId = ev['askId']?.toString();
       final reply = ev['replyText']?.toString();
@@ -91,10 +81,59 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
     });
   }
 
+  Future<void> _bootRestore() async {
+    await _mesh.restorePersistedState();
+    if (mounted) setState(() {});
+  }
+
+  int _computeHonestMinQuotaPct() {
+    int? minPct;
+    for (final peer in _mesh.peers) {
+      for (final val in peer.quotas.values) {
+        num? pct;
+        if (val is Map) {
+          final raw = val['remainingPct'] ?? val['percent'] ?? val['pct'];
+          if (raw is num) pct = raw;
+        }
+        if (pct != null) {
+          final clamped = pct.round().clamp(0, 100);
+          minPct = minPct == null ? clamped : (clamped < minPct ? clamped : minPct);
+        }
+      }
+    }
+    return minPct ?? 255;
+  }
+
+  void _onMeshChanged() {
+    final asks = _mesh.allAsks;
+    for (final ask in asks) {
+      final key = '${ask.askId}:${ask.fenceToken}';
+      if (_notifiedAskKeys.add(key)) {
+        _bridge.pushTier1Notification(ask);
+        _bridge.triggerMobileHaptic(
+          ask.riskLevel.isHighRisk ? 'high-risk-or-low-quota' : 'pending-normal-ask',
+        );
+      }
+    }
+    if (asks.isNotEmpty || _mesh.allSessions.isNotEmpty) {
+      final busy = _mesh.allSessions
+          .where((s) => s.phase == SessionPhase.running || s.phase == SessionPhase.waiting)
+          .length;
+      _bridge.syncTier2Frame(WearableFrameModel(
+        ts: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        busy: busy,
+        qMin: _computeHonestMinQuotaPct(),
+        ask: asks.isNotEmpty ? asks.first : null,
+      ));
+    }
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
-    _bridge.dispose();
-    _mesh.dispose();
+    _mesh.removeListener(_onMeshChanged);
+    if (_ownsBridge) _bridge.dispose();
+    if (_ownsMesh) _mesh.dispose();
     super.dispose();
   }
 
@@ -124,6 +163,7 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
             CockpitScreen(mesh: _mesh, l10n: l10n),
             ApprovalsScreen(mesh: _mesh, l10n: l10n),
             SessionTerminalScreen(mesh: _mesh, l10n: l10n),
+            CompanionScreen(mesh: _mesh, companion: _companion, l10n: l10n),
             PairingWearableScreen(mesh: _mesh, bridge: _bridge, l10n: l10n),
           ],
         ),
@@ -141,6 +181,14 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
               label: l10n.tabAsks,
             ),
             NavigationDestination(icon: const Icon(Icons.terminal_outlined), label: l10n.tabTerm),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: _mesh.pendingDeviceTasks.isNotEmpty,
+                label: Text('${_mesh.pendingDeviceTasks.length}'),
+                child: const Icon(Icons.smartphone_outlined),
+              ),
+              label: l10n.tabCompanion,
+            ),
             NavigationDestination(icon: const Icon(Icons.watch_outlined), label: l10n.tabMesh),
           ],
         ),

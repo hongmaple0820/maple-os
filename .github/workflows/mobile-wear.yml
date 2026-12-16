@@ -7,11 +7,16 @@ on:
       - "apps/mobile-flutter/**"
       - "apps/wear-*/**"
       - ".github/workflows/mobile-wear.yml"
+    tags:
+      - "v*"
   pull_request:
     paths:
       - "apps/mobile-flutter/**"
       - "apps/wear-*/**"
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   flutter-and-android:
@@ -32,14 +37,60 @@ jobs:
           flutter pub get
           flutter analyze --no-fatal-infos
           flutter test
-      - name: Build Android debug APK (compiles MainActivity + KeepAlive + Tier-1 WearableNotificationBridge)
-        working-directory: apps/mobile-flutter
+      - name: Decode optional Android release keystore
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        shell: bash
         run: |
-          flutter build apk --debug --no-pub
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            KEYSTORE_PATH="${{ runner.temp }}/magpie-release.jks"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build Android release APK
+        working-directory: apps/mobile-flutter
+        env:
+          MAGPIE_ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          MAGPIE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MAGPIE_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MAGPIE_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release --no-pub
       - name: Run Android wearable-core Kotlin JVM unit tests
         working-directory: apps/mobile-flutter/android
+        run: ./gradlew :wearable-core:test --no-daemon
+      - name: Stage release APK & SHA-256 checksum
+        shell: bash
         run: |
-          gradle :wearable-core:test --no-daemon
+          mkdir -p dist-mobile
+          VERSION="2.0.0"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          APK_NAME="MagpieDeck-${VERSION}-android-universal.apk"
+          cp apps/mobile-flutter/build/app/outputs/flutter-apk/app-release.apk "dist-mobile/${APK_NAME}"
+          (cd dist-mobile && sha256sum "${APK_NAME}" > MagpieDeck-android-SHA256SUMS.txt)
+          ls -lh dist-mobile
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: magpie-deck-android-apk
+          path: dist-mobile/*
+
+  publish-mobile-release:
+    needs: flutter-and-android
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download staged mobile artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: magpie-deck-android-apk
+          path: dist-mobile
+      - name: Attach Android APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-mobile/*
 
   ios-build-check:
     runs-on: macos-latest

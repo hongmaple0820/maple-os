@@ -10,6 +10,7 @@ pub enum HudMode {
     Notch,
     Orb,
     Dock,
+    Simple,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -193,6 +194,10 @@ pub struct PetSettings {
     pub auto_bubble: bool,
     pub show_ring: bool,
     pub interactive: bool,
+    #[serde(default)]
+    pub accessories: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    pub per_pet_skin: HashMap<String, String>,
 }
 
 impl Default for PetSettings {
@@ -206,6 +211,8 @@ impl Default for PetSettings {
             auto_bubble: true,
             show_ring: true,
             interactive: true,
+            accessories: HashMap::new(),
+            per_pet_skin: HashMap::new(),
         }
     }
 }
@@ -264,6 +271,8 @@ pub struct HudSettings {
     pub edge_auto_orient: bool,
     pub edge_snap_edges: EdgeSnapEdges,
     pub always_on_top: bool,
+    pub hide_from_capture: bool,
+    pub click_through_locked: bool,
     pub sections: HudSections,
     pub agents: Vec<String>,
     pub hud_agents: Vec<String>,
@@ -312,6 +321,8 @@ impl Default for HudSettings {
             edge_auto_orient: true,
             edge_snap_edges: EdgeSnapEdges::default(),
             always_on_top: true,
+            hide_from_capture: false,
+            click_through_locked: false,
             sections: HudSections::default(),
             agents: Vec::new(),
             hud_agents: Vec::new(),

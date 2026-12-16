@@ -89,7 +89,12 @@ fn codex_and_opencode_truth_folding_invariants() {
 
 #[test]
 fn real_magpie_hud_corpus_scenarios_parity() {
-    let corpus_dir = PathBuf::from(r"e:\project\maple\magpie-plugin-pack\plugins\magpie-hud\corpus\scenarios");
+    let corpus_dir = std::env::var_os("MAGPIE_HUD_CORPUS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../magpie-plugin-pack/plugins/magpie-hud/corpus/scenarios")
+        });
     let labels_path = corpus_dir.join("labels.jsonl");
     if !labels_path.exists() {
         return;

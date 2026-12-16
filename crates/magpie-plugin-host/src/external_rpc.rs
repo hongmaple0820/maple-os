@@ -252,11 +252,13 @@ impl DeckPlugin for ExternalRpcPlugin {
 
         // Strict least-privilege environment: strip host secrets & daemon tokens
         cmd.env_clear();
-        for key in ["PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE", "PATHEXT"] {
+        for key in ["PATH", "SYSTEMROOT", "TEMP", "TMP", "PATHEXT"] {
             if let Some(v) = std::env::var_os(key) {
                 cmd.env(key, v);
             }
         }
+        cmd.env("MAGPIE_PLUGIN_ID", &self.manifest.id);
+        cmd.env("MAGPIE_PLUGIN_DIR", &self.plugin_dir);
 
         #[cfg(windows)]
         {
@@ -320,5 +322,97 @@ impl DeckPlugin for ExternalRpcPlugin {
 impl Drop for ExternalRpcPlugin {
     fn drop(&mut self) {
         let _ = self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn external_rpc_sanitizes_env_and_injects_plugin_vars() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("magpie-ext-env-{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(
+            dir.join("magpie-plugin.json"),
+            r#"{
+  "schema": "magpie-deck.plugin.v2",
+  "id": "test.env-check",
+  "name": { "en": "Env Check", "zh": "环境检查" },
+  "version": "1.0.0",
+  "tier": "external-rpc",
+  "runtime": {
+    "command": "node",
+    "args": ["index.mjs"],
+    "transport": "stdio-jsonrpc"
+  },
+  "activationEvents": ["onStartup"],
+  "permissions": ["sessions:read"]
+}"#,
+        )
+        .unwrap();
+
+        fs::write(
+            dir.join("index.mjs"),
+            r#"import { createInterface } from "node:readline";
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  if (req.method === "initialize") {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { ok: true } }) + "\n");
+  } else if (req.method === "env") {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0",
+      id: req.id,
+      result: {
+        home: process.env.HOME ?? null,
+        userprofile: process.env.USERPROFILE ?? null,
+        magpieDeckHome: process.env.MAGPIE_DECK_HOME ?? null,
+        pluginId: process.env.MAGPIE_PLUGIN_ID ?? null,
+        pluginDir: process.env.MAGPIE_PLUGIN_DIR ?? null
+      }
+    }) + "\n");
+  }
+});
+"#,
+        )
+        .unwrap();
+
+        let prev_home = std::env::var_os("HOME");
+        let prev_userprofile = std::env::var_os("USERPROFILE");
+        let prev_deck_home = std::env::var_os("MAGPIE_DECK_HOME");
+        std::env::set_var("HOME", "/secret/home");
+        std::env::set_var("USERPROFILE", "C:\\secret\\profile");
+        std::env::set_var("MAGPIE_DECK_HOME", "C:\\secret\\deck");
+
+        let mut plugin = ExternalRpcPlugin::from_dir(dir.clone()).unwrap();
+        plugin.start().unwrap();
+        let env_res = plugin.call_jsonrpc("env", json!({})).unwrap();
+        assert_eq!(env_res["home"], Value::Null, "HOME must be stripped");
+        assert_eq!(env_res["userprofile"], Value::Null, "USERPROFILE must be stripped");
+        assert_eq!(env_res["magpieDeckHome"], Value::Null, "MAGPIE_DECK_HOME must be stripped");
+        assert_eq!(env_res["pluginId"], "test.env-check");
+        assert_eq!(env_res["pluginDir"], dir.to_string_lossy().as_ref());
+
+        let _ = plugin.stop();
+        match prev_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
+        match prev_userprofile {
+            Some(v) => std::env::set_var("USERPROFILE", v),
+            None => std::env::remove_var("USERPROFILE"),
+        }
+        match prev_deck_home {
+            Some(v) => std::env::set_var("MAGPIE_DECK_HOME", v),
+            None => std::env::remove_var("MAGPIE_DECK_HOME"),
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }

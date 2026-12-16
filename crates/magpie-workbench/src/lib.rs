@@ -1,6 +1,7 @@
 pub mod git_ops;
 pub mod launcher;
 pub mod pty;
+pub mod supervisor;
 
 use std::sync::{Arc, Mutex};
 

@@ -6,6 +6,7 @@ class L10n {
   String get tabDeck => zh ? '多机甲板' : 'Cockpit';
   String get tabAsks => zh ? '待批与高危' : 'Approvals';
   String get tabTerm => zh ? '会话与终端' : 'Terminal';
+  String get tabCompanion => zh ? '手机控机' : 'Companion';
   String get tabMesh => zh ? '配对与手环' : 'Mesh & Wear';
   String get allNodes => zh ? '全部节点' : 'All Nodes';
   String get pendingTitle => zh ? '跨端审批队列' : 'Cross-Host Approvals';
@@ -27,4 +28,23 @@ class L10n {
   String get connectBtn => zh ? '连接节点' : 'Connect Peer';
   String get sendBtn => zh ? '发送' : 'Send';
   String get terminalHint => zh ? '向当前 Agent 会话或远程 PTY 发送指令…' : 'Send instruction to Agent session or remote PTY…';
+
+  String get executionHostBadge => 'Execution Host';
+  String get pairedHostsTitle => zh ? '已配对执行宿主节点' : 'Paired Execution Hosts';
+  String get reconnectBtn => zh ? '重连' : 'Reconnect';
+  String get unpairBtn => zh ? '取消配对' : 'Unpair';
+  String get outboxBannerTitle => zh ? '离线待发队列' : 'Offline Outbox';
+  String outboxPendingCount(int count) =>
+      zh ? '$count 条离线操作待同步' : '$count pending offline action(s)';
+  String get retryBtn => zh ? '重试' : 'Retry';
+  String get discardBtn => zh ? '丢弃' : 'Discard';
+  String get queuedOfflineMsg =>
+      zh ? '节点离线，已加入离线待发队列' : 'Peer offline — queued in Offline Outbox';
+  String get tier1SectionTitle =>
+      zh ? 'Tier-1 通知快捷回复 (RemoteInput)' : 'Tier-1 Quick Reply (RemoteInput)';
+  String get tier1ReadySummary => zh
+      ? 'RemoteInput 已就绪 · 支持 小米 / 华为 / OPPO / vivo / 三星 / Garmin 手环通知栏处置'
+      : 'RemoteInput Ready across Xiaomi / Huawei / OPPO / vivo / Samsung / Garmin';
+  String get tier2SectionTitle =>
+      zh ? 'Tier-2 旗舰手表原生通道 (SDK / 硬件桥接)' : 'Tier-2 Watch Native Bridge (SDK / Hardware)';
 }

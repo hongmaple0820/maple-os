@@ -4,12 +4,12 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license-file.workspace = true
-description = "Magpie Deck (鹊枢) — Native Tauri 2 Desktop Cockpit, Compact 4-Mode HUD, and Multi-Pet Stage"
+description = "Magpie Deck (鹊枢) — Native Tauri 2 Desktop Cockpit, 5-Mode Flagship HUD, and Multi-Pet Stage"
 default-run = "magpie-deck"
 
 [lib]
 name = "magpie_deck_desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [[bin]]
 name = "magpie-deck"
@@ -28,4 +28,4 @@ dirs.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
-tauri-plugin-updater = "2"
+reqwest.workspace = true

@@ -7,7 +7,6 @@
     "core:default",
     "core:window:default",
     "core:event:default",
-    "autostart:default",
-    "updater:default"
+    "autostart:default"
   ]
 }

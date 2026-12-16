@@ -85,6 +85,7 @@ impl MeshDelegate for MockNodeDelegate {
             sessions: self.sessions.lock().unwrap().clone(),
             asks: self.asks.lock().unwrap().clone(),
             quotas: json!({}),
+            ..Default::default()
         }
     }
 
@@ -302,6 +303,14 @@ async fn two_node_pinned_tls_ed25519_mesh_roundtrip_and_security_guards() {
         .expect("pty rpc result");
     assert!(!pty_res.ok);
     assert_eq!(pty_res.error.as_deref(), Some("PTY_UNSUPPORTED"));
+
+    // 6. Node epoch+seq advances monotonically and outbox is wired to deck_home
+    let (e1, s1) = node_a.advance_seq();
+    let (e2, s2) = node_a.advance_seq();
+    assert_eq!(e1, e2);
+    assert!(e1 > 0);
+    assert_eq!(s2, s1 + 1);
+    assert!(node_a.outbox().list().is_empty());
 
     node_a.shutdown();
     node_b.shutdown();

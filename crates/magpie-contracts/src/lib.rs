@@ -6,6 +6,7 @@
 
 pub mod approvals;
 pub mod bridge;
+pub mod domain;
 pub mod honesty;
 pub mod ipc;
 pub mod mesh;

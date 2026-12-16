@@ -130,6 +130,24 @@ export type StageToTauriMsg =
   | { cmd: "stage_ready"; monitorId: string; windowRole: WindowRole }
   | { cmd: "update_hit_rects"; monitorId: string; windowRole: WindowRole; rects: HitRect[] }
   | { cmd: "resize_pet_strip"; monitorId: string; heightPx: number; expandedForDrag: boolean }
+  | {
+      cmd: "resize_hud";
+      monitorId: string;
+      widthPx: number;
+      heightPx: number;
+      anchor?: string;
+      x?: number;
+      y?: number;
+    }
+  | {
+      cmd: "move_hud";
+      monitorId: string;
+      deltaX: number;
+      deltaY: number;
+      snapEdge?: boolean;
+      autoOrient?: boolean;
+    }
+  | { cmd: "set_always_on_top"; enabled: boolean }
   | { cmd: "request_focus_for_input"; reason: "reply-box" | "search" }
   | { cmd: "restore_previous_foreground" }
   | { cmd: "jump_to_session"; sessionId: string; client: string; projectPath: string; pid?: number }
@@ -140,7 +158,8 @@ export type TauriToStageMsg =
   | { evt: "hotkey_decision"; slot: number; action: DecisionAction }
   | { evt: "focus_shield_state"; active: boolean; reason: "fullscreen" | "typing-burst" | "none" }
   | { evt: "cursor_hover_state"; hoveredRectId: string | null; modifierUnlockHeld: boolean }
-  | { evt: "foreground_screen_luma"; avgLuma: number };
+  | { evt: "foreground_screen_luma"; avgLuma: number }
+  | { evt: "hud_snapped"; position: string; suggestedMode?: string | null; x: number; y: number };
 
 export type PluginTier = "builtin-crate" | "asset-pack" | "external-rpc";
 export type PluginPermission =
@@ -232,7 +251,7 @@ export interface WearableCompactFrame {
   };
 }
 
-export type HudMode = "bar" | "notch" | "orb" | "dock";
+export type HudMode = "bar" | "notch" | "orb" | "dock" | "simple";
 export type HudPosition =
   | "top-center"
   | "top-left"
@@ -273,6 +292,8 @@ export interface HudSettings {
   edgeAutoOrient: boolean;
   edgeSnapEdges: { left: boolean; right: boolean; top: boolean; bottom: boolean };
   alwaysOnTop: boolean;
+  hideFromCapture?: boolean;
+  clickThroughLocked?: boolean;
   sections: { quotas: boolean; tokens: boolean; sessions: boolean; journal: boolean };
   agents: string[];
   hudAgents: string[];
@@ -314,6 +335,8 @@ export interface HudSettings {
     autoBubble: boolean;
     showRing: boolean;
     interactive: boolean;
+    accessories?: Record<string, string[]>;
+    perPetSkin?: Record<string, string>;
   };
   updates: {
     autoCheck: boolean;
@@ -322,4 +345,393 @@ export interface HudSettings {
     useMirror: "auto" | "cn" | "official" | string;
     ignoredVersion: string;
   };
+}
+
+export interface ProjectRecord {
+  id: string;
+  name: string;
+  rootPath: string;
+  repoKind: string;
+  defaultBranch?: string | null;
+  rulesPath?: string | null;
+  budgetUsd: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AgentDefinitionRecord {
+  id: string;
+  projectId?: string | null;
+  name: string;
+  role: string;
+  runtimeId: string;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  systemNotes: string;
+  petSkin: string;
+  toolPolicyJson: string;
+  isTemplate: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AgentInstanceRecord {
+  id: string;
+  definitionId?: string | null;
+  projectId?: string | null;
+  deviceId: string;
+  client: string;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  sessionId?: string | null;
+  worktreePath: string;
+  pid?: number | null;
+  ptyId?: string | null;
+  status: string;
+  exitCode?: number | null;
+  startedAt: number;
+  updatedAt: number;
+  lastHeartbeatAt: number;
+}
+
+export type LlmProviderKind = "openai" | "anthropic";
+
+export interface LlmProviderRecord {
+  id: string;
+  name: string;
+  kind: LlmProviderKind | string;
+  baseUrl: string;
+  defaultModel: string;
+  models: string[];
+  hasApiKey: boolean;
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ChatToolCall {
+  id: string;
+  name: string;
+  input: string;
+  output?: string | null;
+  status: string;
+}
+
+export interface ChatTurnRecord {
+  id: string;
+  sessionId: string;
+  role: "user" | "assistant" | "system" | "tool" | string;
+  content: string;
+  reasoning?: string | null;
+  toolCalls: ChatToolCall[];
+  model?: string | null;
+  providerId?: string | null;
+  tokensIn?: number | null;
+  tokensOut?: number | null;
+  createdAt: number;
+}
+
+export interface SessionTranscriptPayload {
+  sessionId: string;
+  client: string;
+  title: string;
+  originMode: string;
+  projectPath: string;
+  worktreePath?: string | null;
+  phase: string;
+  sourceKind: string;
+  verified: boolean;
+  reachable: boolean;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  providerId?: string | null;
+  instanceId?: string | null;
+  ptyId?: string | null;
+  turns: ChatTurnRecord[];
+}
+
+// --- Phase 2: Multi-Agent Collaboration & DAG Engine ---
+
+export type CollabMode =
+  | "manager_worker"
+  | "planner_exec"
+  | "research_review"
+  | "parallel_agents"
+  | "pipeline"
+  | "human_in_the_loop";
+
+export type CollabTaskStatus =
+  | "pending"
+  | "ready"
+  | "dispatched"
+  | "blocked"
+  | "completed"
+  | "failed";
+
+export type CollabMessageKind =
+  | "dispatch"
+  | "worker_done"
+  | "question"
+  | "handoff"
+  | "broadcast";
+
+export interface WorkflowRun {
+  id: string;
+  projectId: string;
+  objective: string;
+  mode: CollabMode;
+  coordinatorInstanceId?: string | null;
+  maxConcurrency: number;
+  maxDepth: number;
+  useWorktree?: boolean;
+  defaultRuntime?: string;
+  defaultProviderId?: string | null;
+  defaultModel?: string | null;
+  maxRounds?: number;
+  roundsUsed?: number;
+  status: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CollabTask {
+  id: string;
+  runId: string;
+  parentTaskId?: string | null;
+  title: string;
+  specMd: string;
+  role: string;
+  deps: string[];
+  status: CollabTaskStatus | string;
+  depth: number;
+  attemptNo: number;
+  assignedInstanceId?: string | null;
+  worktreeSlug?: string | null;
+  artifactSummary?: string | null;
+  retryOf?: string | null;
+  runtimeId?: string | null;
+  providerId?: string | null;
+  model?: string | null;
+  requiresGate?: boolean;
+  outputLog?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CollabAssignment {
+  id: string;
+  taskId: string;
+  runId: string;
+  instanceId: string;
+  worktreePath?: string | null;
+  state: string;
+  attemptNo: number;
+  startedAt: number;
+  endedAt?: number | null;
+}
+
+export interface CollabMessage {
+  id: string;
+  runId: string;
+  fromActor: string;
+  toTarget: string;
+  kind: CollabMessageKind | string;
+  body: string;
+  createdAt: number;
+  ackedAt?: number | null;
+}
+
+export interface DecisionGate {
+  id: string;
+  runId: string;
+  taskId: string;
+  title: string;
+  summary: string;
+  riskLevel: RiskLevel | string;
+  fenceToken: number;
+  status: string;
+  decisionNote?: string | null;
+  createdAt: number;
+  resolvedAt?: number | null;
+}
+
+export interface ConvergenceStats {
+  total: number;
+  pending: number;
+  ready: number;
+  dispatched: number;
+  blocked: number;
+  completed: number;
+  failed: number;
+  converged: boolean;
+}
+
+export interface RunSnapshot {
+  run: WorkflowRun;
+  tasks: CollabTask[];
+  assignments: CollabAssignment[];
+  messages: CollabMessage[];
+  gates: DecisionGate[];
+  convergence: ConvergenceStats;
+}
+
+export interface StarterTaskTemplate {
+  key: string;
+  title: string;
+  role: string;
+  specMd: string;
+  deps: string[];
+}
+
+export interface ModeTemplate {
+  mode: CollabMode;
+  name: string;
+  description: string;
+  starterTasks: StarterTaskTemplate[];
+}
+
+export interface NewTaskInput {
+  key?: string;
+  parentTaskId?: string | null;
+  title: string;
+  specMd: string;
+  role: string;
+  deps?: string[];
+}
+
+// --- Phase 3: Smart Bot Studio & Automations ---
+
+export interface BotProfile {
+  id: string;
+  name: string;
+  role: string;
+  defaultProjectId?: string | null;
+  defaultAgentDefId?: string | null;
+  providerId?: string | null;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  avatarSkin?: string | null;
+  autoMemory?: boolean;
+  channels: string[];
+  enabled: boolean;
+  soulMd: string;
+  memoryMd: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BotGroupRecord {
+  id: string;
+  name: string;
+  topic: string;
+  memberBotIds: string[];
+  defaultProjectId?: string | null;
+  maxRounds: number;
+  routingMode: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BotChatMessageRecord {
+  id: string;
+  roomKind: "dm" | "group" | string;
+  roomId: string;
+  senderKind: "user" | "bot" | "system" | string;
+  senderId: string;
+  senderName: string;
+  content: string;
+  reasoning?: string | null;
+  mentions: string[];
+  roundNo: number;
+  model?: string | null;
+  providerId?: string | null;
+  tokensIn?: number | null;
+  tokensOut?: number | null;
+  dispatchedRef?: string | null;
+  createdAt: number;
+}
+
+export interface MemoryRevision {
+  id: string;
+  botId: string;
+  timestampMs: number;
+  file: string;
+  summary: string;
+  contentSnippet: string;
+  gitCommitOid?: string | null;
+}
+
+export interface AutomationRule {
+  id: string;
+  botId: string;
+  name: string;
+  schedule: string;
+  precheckCmd?: string | null;
+  actionKind: string;
+  targetProjectId?: string | null;
+  enabled: boolean;
+  lastRunAt?: number | null;
+  lastStatus?: string | null;
+  lastOutput?: string | null;
+}
+
+export interface AutomationRunLog {
+  id: string;
+  ruleId: string;
+  botId: string;
+  status: string;
+  output: string;
+  ranAt: number;
+}
+
+// --- Phase 4: Mesh Outbox & Authority Sync ---
+
+export type OutboxKind = "decide" | "prompt" | "dispatch";
+
+export interface OutboxEntry {
+  id: string;
+  targetEnvId: string;
+  kind: OutboxKind;
+  fenceToken?: number | null;
+  idempotencyKey: string;
+  payloadJson: unknown;
+  createdAt: number;
+  attempts: number;
+  lastError?: string | null;
+}
+
+// --- Phase 5: Skills, Zero-Secret MCP, & Plugin AuditLog ---
+
+export interface SkillEntry {
+  id: string;
+  name: string;
+  description: string;
+  sourcePath: string;
+  version: string;
+  syncedTargets: string[];
+  driftedTargets?: string[];
+}
+
+export type McpTransport = "stdio" | "http_bridge";
+export type McpScope = "global" | "project";
+
+export interface McpServerEntry {
+  id: string;
+  name: string;
+  transport: McpTransport;
+  commandOrUrl: string;
+  hasSecret: boolean;
+  scope: McpScope;
+  syncedClients: string[];
+  enabled: boolean;
+  createdAt: number;
+}
+
+export interface PluginAuditEntry {
+  tsMs: number;
+  pluginId: string;
+  method: string;
+  permission: string;
+  outcome: string;
+  detail: string;
 }

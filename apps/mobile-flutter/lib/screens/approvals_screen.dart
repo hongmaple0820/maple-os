@@ -3,6 +3,7 @@ import 'package:local_auth/local_auth.dart';
 import '../l10n/strings.dart';
 import '../models/contracts.dart';
 import '../services/mesh_client.dart';
+import '../widgets/outbox_banner.dart';
 
 class ApprovalsScreen extends StatefulWidget {
   final MeshClient mesh;
@@ -46,7 +47,11 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
         answerText: answerText,
         biometricVerified: bio,
       );
-      setState(() => _statusMsg = res['ok'] == true ? 'Resolved #${ask.fenceToken}' : '${res['code']}: ${res['error']}');
+      setState(() => _statusMsg = res['ok'] == true
+          ? 'Resolved #${ask.fenceToken}'
+          : (res['queued'] == true
+              ? widget.l10n.queuedOfflineMsg
+              : '${res['code']}: ${res['error']}'));
     } catch (e) {
       setState(() => _statusMsg = e.toString());
     }
@@ -58,6 +63,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        OfflineOutboxBanner(mesh: widget.mesh, l10n: widget.l10n),
         if (_statusMsg != null)
           Card(
             child: Padding(

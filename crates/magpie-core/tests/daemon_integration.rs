@@ -1128,15 +1128,20 @@ async fn im_bus_routes_bind_code_wecom_webhook_and_high_risk_breaker() {
         .as_u64()
         .unwrap();
 
-    // 1. Verify GET /webhook/wecom signature check + decryption
+    // 1. Verify GET /webhook/wecom signature check + decryption (bad 403 + valid 200 echostr)
     let echo_cipher = magpie_im::encrypt_wecom_message(aes_key, "hello_wecom", "ww_test_corp").unwrap();
     let echo_sig = magpie_im::compute_wecom_signature(wc_token, "1700000", "n1", &echo_cipher);
+    let encoded_echo = echo_cipher.replace('+', "%2B").replace('/', "%2F").replace('=', "%3D");
     let bad_verify_path = format!(
-        "/webhook/wecom?msg_signature=bad&timestamp=1700000&nonce=n1&echostr={}",
-        echo_cipher.replace('+', "%2B").replace('/', "%2F").replace('=', "%3D")
+        "/webhook/wecom?msg_signature=bad&timestamp=1700000&nonce=n1&echostr={encoded_echo}"
     );
     let (bad_st, _) = http_call(port, "GET", &bad_verify_path, None, None).await;
     assert_eq!(bad_st, 403);
+    let valid_verify_path = format!(
+        "/api/im/webhook/wecom?msg_signature={echo_sig}&timestamp=1700000&nonce=n1&echostr={encoded_echo}"
+    );
+    let (good_st, _) = http_call(port, "GET", &valid_verify_path, None, None).await;
+    assert_eq!(good_st, 200);
 
     // 2. Issue bind code & execute WeCom private /bind + low-risk approve + high-risk breaker
     let (bc_st, bc_json) = http_call(
@@ -1186,6 +1191,81 @@ async fn im_bus_routes_bind_code_wecom_webhook_and_high_risk_breaker() {
         http_call(port, "DELETE", &format!("/api/im/bindings/{bid}"), Some(&tok), None).await;
     assert_eq!(del_st, 200);
     assert_eq!(del_json["deleted"], true);
+
+    // 4. Reverse OneBot WS auth guard (401/403 when unconfigured/wrong token) & valid connect + group block
+    let unauth_ws = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/api/im/onebot/ws")).await;
+    assert!(unauth_ws.is_err(), "unconfigured /api/im/onebot/ws must reject");
+
+    let (ob_cfg_st, _) = http_call(
+        port,
+        "POST",
+        "/api/im/config",
+        Some(&tok),
+        Some(json!({ "onebotAccessToken": "secret_ob_tok" })),
+    )
+    .await;
+    assert_eq!(ob_cfg_st, 200);
+
+    let bad_tok_ws = tokio_tungstenite::connect_async(format!(
+        "ws://127.0.0.1:{port}/api/im/onebot/ws?access_token=wrong"
+    ))
+    .await;
+    assert!(bad_tok_ws.is_err(), "wrong OneBot token must be rejected");
+
+    let (ob_bc_st, ob_bc_json) = http_call(
+        port,
+        "POST",
+        "/api/im/bind-code",
+        Some(&tok),
+        Some(json!({ "channel": "qq-onebot" })),
+    )
+    .await;
+    assert_eq!(ob_bc_st, 200);
+    let ob_code = ob_bc_json["challenge"]["code"].as_str().unwrap().to_string();
+
+    let (mut ob_ws, ob_resp) = tokio_tungstenite::connect_async(format!(
+        "ws://127.0.0.1:{port}/api/im/onebot/ws?access_token=secret_ob_tok"
+    ))
+    .await
+    .expect("authenticated reverse OneBot WS");
+    assert_eq!(ob_resp.status(), 101);
+
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message as WsMsg;
+    ob_ws
+        .send(WsMsg::Text(
+            json!({
+                "post_type": "message",
+                "message_type": "group",
+                "group_id": 628043364,
+                "user_id": 2496155694_i64,
+                "raw_message": format!("#{high_ft} allow")
+            })
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    ob_ws
+        .send(WsMsg::Text(
+            json!({
+                "post_type": "message",
+                "message_type": "private",
+                "user_id": 2496155694_i64,
+                "sender": { "nickname": "鸿枫" },
+                "raw_message": format!("/bind {ob_code}")
+            })
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    let ob_reply = ob_ws.next().await.unwrap().unwrap().into_text().unwrap();
+    assert!(ob_reply.contains("绑定成功"));
+    let _ = ob_ws.close(None).await;
+
+    let (_, im_st_json) = http_call(port, "GET", "/api/im/status", Some(&tok), None).await;
+    assert_eq!(im_st_json["status"]["blockedGroupCommands"], 1);
 
     daemon.shutdown().await;
     let _ = fs::remove_dir_all(&root);

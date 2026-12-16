@@ -123,6 +123,10 @@ pub enum ImCommand {
     Prompt {
         text: String,
     },
+    BotChat {
+        bot_hint: Option<String>,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,6 +183,26 @@ pub fn parse_im_command(raw: &str) -> Option<ImCommand> {
     if lower == "/status" || trimmed == "状态" {
         return Some(ImCommand::Status);
     }
+    if lower == "/bot" || lower.starts_with("/bot ") {
+        let rest = trimmed.get(4..).unwrap_or("").trim();
+        if !rest.is_empty() {
+            if let Some(after_at) = rest.strip_prefix('@') {
+                let mut parts = after_at.splitn(2, char::is_whitespace);
+                let hint = parts.next().unwrap_or("").trim();
+                let msg = parts.next().unwrap_or("").trim();
+                if !msg.is_empty() {
+                    return Some(ImCommand::BotChat {
+                        bot_hint: (!hint.is_empty()).then(|| hint.to_string()),
+                        text: msg.to_string(),
+                    });
+                }
+            }
+            return Some(ImCommand::BotChat {
+                bot_hint: None,
+                text: rest.to_string(),
+            });
+        }
+    }
 
     // `#<ft> 批准` / `#<ft> allow` / `@<ft> 拒绝` / `#<ft> deny`
     if let Some(body) = trimmed.strip_prefix('#').or_else(|| trimmed.strip_prefix('@')) {
@@ -198,6 +222,14 @@ pub fn parse_im_command(raw: &str) -> Option<ImCommand> {
                         fence_token: Some(ft),
                         action: DecisionAction::Answer,
                         answer_text: Some(verb.to_string()),
+                    });
+                }
+            } else if trimmed.starts_with('@') {
+                let rest = parts.next().unwrap_or("").trim();
+                if !rest.is_empty() {
+                    return Some(ImCommand::BotChat {
+                        bot_hint: Some(ft_str.trim().to_string()),
+                        text: rest.to_string(),
                     });
                 }
             }

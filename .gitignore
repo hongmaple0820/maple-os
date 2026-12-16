@@ -36,3 +36,15 @@ daemon.token
 *.log
 *.WebView2/
 .magpie-deck-tmp/
+apps/mobile-flutter/build/
+apps/mobile-flutter/.dart_tool/
+apps/mobile-flutter/.flutter-plugins*
+apps/mobile-flutter/android/local.properties
+apps/mobile-flutter/android/.gradle/
+apps/mobile-flutter/android/.kotlin/
+apps/mobile-flutter/android/wearable-core/.gradle/
+apps/mobile-flutter/android/wearable-core/.kotlin/
+apps/mobile-flutter/android/wearable-core/build/
+apps/mobile-flutter/android/app/build/
+apps/mobile-flutter/android/app/debug/
+

@@ -1,0 +1,16 @@
+[package]
+name = "magpie-orchestrator"
+description = "SQLite WAL-backed Multi-Agent Collaboration Orchestrator (Run, Task DAG, Dispatch, Mailbox, DecisionGate) for MapleOS."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+magpie-contracts = { path = "../magpie-contracts" }
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+uuid.workspace = true
+thiserror.workspace = true

@@ -1,5 +1,6 @@
 pub mod agents_catalog;
 pub mod extra_scanners;
+pub mod transcript;
 
 pub use agents_catalog::{detect_all_agents, match_process_name, AGENT_CATALOG};
 
@@ -13,6 +14,7 @@ use magpie_contracts::honesty::{
     enforce_honesty, validate_unified_session, OriginMode, SessionPhase, SessionSource, SourceKind,
     UnifiedSession, UnknownDetail,
 };
+use magpie_truth::claude::read_claude_truth;
 use magpie_truth::codex::read_codex_truth;
 use magpie_truth::dsh::read_dsh_truth;
 use magpie_truth::opencode::fold_opencode_db_truth;
@@ -436,6 +438,45 @@ impl FlagshipScanner {
                             break;
                         }
                     }
+                    let truth = read_claude_truth(&file_path, Some(now_ms as i64));
+                    let (project_path, phase, source, unknown, rule, waiting) = if let Some(tr) = truth {
+                        let resolved_path = if tr.cwd.is_empty() {
+                            proj_name.clone()
+                        } else {
+                            tr.cwd
+                        };
+                        let obs = tr
+                            .last_event_at
+                            .map(|t| t.max(0) as u64)
+                            .unwrap_or(mtime_ms);
+                        (
+                            resolved_path,
+                            tr.phase,
+                            SessionSource {
+                                kind: tr.source_kind,
+                                verified: tr.verified,
+                                observed_at: obs,
+                            },
+                            tr.unknown_reason.map(|r| UnknownDetail { reason: r }),
+                            Some(tr.rule),
+                            tr.waiting,
+                        )
+                    } else {
+                        (
+                            proj_name.clone(),
+                            SessionPhase::Unknown,
+                            SessionSource {
+                                kind: SourceKind::Mtime,
+                                verified: false,
+                                observed_at: mtime_ms,
+                            },
+                            Some(UnknownDetail {
+                                reason: "no-truth-source".to_string(),
+                            }),
+                            None,
+                            None,
+                        )
+                    };
                     let scanned = ScannedSession {
                         session: UnifiedSession {
                             id: id.clone(),
@@ -444,25 +485,19 @@ impl FlagshipScanner {
                             client: "claude".to_string(),
                             origin_mode: OriginMode::AttachedExternal,
                             title: truncate_chars(&title, TITLE_CHARS),
-                            project_path: proj_name.clone(),
+                            project_path,
                             worktree_path: None,
-                            phase: SessionPhase::Unknown,
-                            source: SessionSource {
-                                kind: SourceKind::Mtime,
-                                verified: false,
-                                observed_at: mtime_ms,
-                            },
-                            unknown: Some(UnknownDetail {
-                                reason: "no-truth-source".to_string(),
-                            }),
+                            phase,
+                            source,
+                            unknown,
                             last_seq: 0,
                             updated_at: mtime_ms,
                         },
                         file: Some(file_path.to_string_lossy().into_owned()),
                         reachable: false,
-                        reason: "Claude Code 插件未签到（只读监控）。".to_string(),
-                        rule: None,
-                        waiting: None,
+                        reason: "Claude Code JSONL 转录监控中；可通过受管 --resume 或插件投递回复。".to_string(),
+                        rule,
+                        waiting,
                         mtime_ms,
                     };
                     self.cache.insert(
@@ -481,15 +516,17 @@ impl FlagshipScanner {
                 // Presence / registry check-in is live state (not cached by transcript mtime)
                 if let Some(checked_at) = claude_last_check_in(&cfg.channel_dir, &id) {
                     let online = now_ms.saturating_sub(checked_at) < CHECK_IN_LIFETIME_MS;
-                    base.session.source = SessionSource {
-                        kind: SourceKind::Registry,
-                        verified: false,
-                        observed_at: checked_at,
-                    };
-                    base.session.phase = SessionPhase::Unknown;
-                    base.session.unknown = Some(UnknownDetail {
-                        reason: "no-truth-source".to_string(),
-                    });
+                    if base.session.source.kind != SourceKind::Transcript {
+                        base.session.source = SessionSource {
+                            kind: SourceKind::Registry,
+                            verified: false,
+                            observed_at: checked_at,
+                        };
+                        base.session.phase = SessionPhase::Unknown;
+                        base.session.unknown = Some(UnknownDetail {
+                            reason: "no-truth-source".to_string(),
+                        });
+                    }
                     base.reachable = online;
                     base.reason = if online {
                         "Claude 插件已签到，可投递消息。".to_string()

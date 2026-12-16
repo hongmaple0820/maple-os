@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "crates/magpie-contracts",
+  "crates/magpie-orchestrator",
   "crates/magpie-plugin-host",
   "crates/magpie-truth",
   "crates/magpie-scanners",
@@ -18,7 +19,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.0.0-rc.0"
+version = "2.0.0"
 edition = "2021"
 authors = ["鸿枫 (hongmaple) <2496155694@qq.com>"]
 license-file = "LICENSE"

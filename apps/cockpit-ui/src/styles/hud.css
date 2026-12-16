@@ -1,98 +1,430 @@
-/* 4-Mode Compact Floating HUD Styles (bar / notch / orb / dock) */
+/* 5-Mode Flagship Floating HUD Styles (bar / notch / orb / dock / simple) */
 .hud-root {
   width: 100vw;
   height: 100vh;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 6px;
-  gap: 6px;
+  padding: 4px 6px 6px;
   background: transparent;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.hud-root.mode-notch-root {
+  padding-top: 0;
+}
+
+.hud-root.mode-dock-root {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 4px;
+}
+
+.hud-root.mode-dock-right {
+  flex-direction: row-reverse;
+}
+
+.hud-root.focus-shield-hidden {
+  opacity: 0.14;
+  transform: scale(0.96);
+}
+
+/* Continuous hover-bridge shell prevents click-through gap collapse between pill and drawer */
+.hud-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: calc(100vw - 8px);
+}
+
+.hud-root.mode-dock-root .hud-shell {
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.hud-root.mode-dock-right .hud-shell {
+  flex-direction: row-reverse;
 }
 
 .hud-pill {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 14px;
-  background: rgba(var(--hud-rgb), 0.88);
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(var(--hud-rgb), 0.92);
   border: 1px solid var(--hud-border);
   box-shadow: var(--hud-highlight), var(--hud-shadow);
-  backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(150%);
   color: var(--fg);
   font-size: 12px;
   overflow: hidden;
-  transition: width 180ms ease, border-radius 180ms ease, transform 140ms ease;
+  user-select: none;
+  transition: width 180ms ease, border-radius 180ms ease, transform 140ms ease, border-color 180ms ease;
 }
 
+.hud-pill.dragging {
+  cursor: grabbing;
+  border-color: var(--primary);
+}
+
+.hud-drag-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 20px;
+  cursor: grab;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: -1px;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+
+.hud-drag-grip:hover {
+  opacity: 1;
+  color: var(--fg);
+}
+
+/* 1. Bar Mode */
 .hud-pill.mode-bar {
   border-radius: 999px;
-  min-width: 340px;
+  min-width: 240px;
+  max-width: 472px;
   height: 44px;
 }
 
+/* 2. True Dual-Wing Notch Mode (flush at screen top) */
 .hud-pill.mode-notch {
-  border-radius: 0 0 18px 18px;
-  min-width: 380px;
-  height: 42px;
+  border-radius: 0 0 20px 20px;
+  min-width: 340px;
+  max-width: 512px;
+  height: 44px;
   border-top: none;
+  padding: 0 12px;
+  gap: 0;
+  justify-content: space-between;
 }
 
+.hud-notch-wing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hud-notch-wing-right {
+  justify-content: flex-end;
+}
+
+.hud-notch-cutout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  flex-shrink: 0;
+  padding: 0 10px;
+  background: rgba(6, 9, 14, 0.78);
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 0 0 12px 12px;
+  cursor: grab;
+}
+
+/* 3. Concentric Dual-Ring Orb Mode */
 .hud-pill.mode-orb {
-  width: 64px;
-  height: 64px;
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
   padding: 0;
   justify-content: center;
+  overflow: visible;
+  cursor: grab;
 }
 
+.hud-orb-svg {
+  display: block;
+  overflow: visible;
+}
+
+/* 4. Vertical Side-Edge Dock Mode */
 .hud-pill.mode-dock {
   flex-direction: column;
-  width: 56px;
-  min-height: 220px;
-  padding: 12px 6px;
-  border-radius: 16px;
+  width: 60px;
+  min-height: 204px;
+  padding: 10px 6px;
+  border-radius: 18px;
+  justify-content: space-between;
+  gap: 8px;
 }
 
+.hud-dock-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.hud-dock-avatar {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--card-2);
+  border: 1.5px solid var(--line);
+  color: var(--fg);
+}
+
+.hud-dock-avatar.phase-running {
+  border-color: var(--primary);
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.35);
+}
+
+.hud-dock-avatar.phase-waiting {
+  border-color: var(--warn);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.45);
+}
+
+.hud-dock-avatar.phase-idle {
+  border-color: var(--ok);
+}
+
+/* 5. Simple Minimal Pill Mode */
+.hud-pill.mode-simple {
+  border-radius: 999px;
+  height: 36px;
+  padding: 4px 12px;
+  min-width: 168px;
+  max-width: 300px;
+  gap: 8px;
+}
+
+/* Animated Gradient Edge Aura */
 .md-hud-aura {
   position: absolute;
   top: 0;
-  left: 12px;
-  right: 12px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--ok);
-  animation: md-aura-breathe 2.6s ease-in-out infinite;
+  left: 16px;
+  right: 16px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--ok), #38bdf8, var(--ok), transparent);
+  background-size: 200% 100%;
+  animation: md-aura-flow 3.2s linear infinite;
+  pointer-events: none;
+}
+
+.hud-pill.mode-dock .md-hud-aura {
+  top: 14px;
+  bottom: 14px;
+  left: 0;
+  right: auto;
+  width: 2.5px;
+  height: auto;
+  background: linear-gradient(180deg, transparent, var(--ok), #38bdf8, var(--ok), transparent);
+  background-size: 100% 200%;
+  animation: md-aura-flow-v 3.2s linear infinite;
 }
 
 .md-hud-aura.warn {
-  background: var(--warn);
+  background: linear-gradient(90deg, transparent, var(--warn), #fde68a, var(--warn), transparent);
+  background-size: 200% 100%;
 }
 
 .md-hud-aura.bad {
-  background: var(--bad);
+  background: linear-gradient(90deg, transparent, var(--bad), #fb7185, var(--bad), transparent);
+  background-size: 200% 100%;
+}
+
+.md-hud-aura.offline {
+  background: var(--muted);
+  animation: none;
+  opacity: 0.45;
 }
 
 .md-hud-aura.fast {
-  animation-duration: 1.15s;
+  animation-duration: 1.25s;
 }
 
-@keyframes md-aura-breathe {
-  0%, 100% { opacity: 0.45; }
-  50% { opacity: 1; }
+@keyframes md-aura-flow {
+  0% { background-position: 0% 50%; opacity: 0.72; }
+  50% { background-position: 100% 50%; opacity: 1; }
+  100% { background-position: 200% 50%; opacity: 0.72; }
+}
+
+@keyframes md-aura-flow-v {
+  0% { background-position: 50% 0%; opacity: 0.72; }
+  50% { background-position: 50% 100%; opacity: 1; }
+  100% { background-position: 50% 200%; opacity: 0.72; }
+}
+
+.hud-ready-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-ready-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55);
+  animation: md-ready-breathe 2.4s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.hud-ready-dot.offline {
+  background: var(--warn);
+  animation: none;
+}
+
+.hud-ready-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+@keyframes md-ready-breathe {
+  0%, 100% { opacity: 0.7; box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.45); }
+  50% { opacity: 1; box-shadow: 0 0 0 5px rgba(52, 211, 153, 0); }
+}
+
+.hud-dock-ends {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.hud-end-left,
+.hud-end-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.hud-engine-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.hud-engine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+
+.hud-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.hud-chip-dot.running { background: var(--primary); }
+.hud-chip-dot.waiting { background: var(--warn); }
+.hud-chip-dot.idle { background: var(--ok); }
+
+/* Paper-plane mini ribbon inside HUD */
+.hud-flight-ribbon {
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(var(--hud-rgb), 0.92);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  color: var(--ok);
+  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 440px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: var(--hud-shadow);
+}
+
+/* Zero-gap hover bridge into scrollable expanded drawer */
+.hud-drawer-bridge {
+  padding-top: 5px;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.hud-root.mode-dock-root .hud-drawer-bridge {
+  padding-top: 0;
+  padding-left: 6px;
+  width: auto;
+}
+
+.hud-root.mode-dock-right .hud-drawer-bridge {
+  padding-left: 0;
+  padding-right: 6px;
 }
 
 .hud-drawer {
-  width: min(440px, calc(100vw - 16px));
-  background: rgba(var(--hud-rgb), 0.94);
+  width: min(468px, calc(100vw - 16px));
+  max-height: 340px;
+  overflow-y: auto;
+  background: rgba(var(--hud-rgb), 0.96);
   border: 1px solid var(--hud-border);
   border-radius: 14px;
   box-shadow: var(--hud-highlight), var(--hud-shadow);
-  backdrop-filter: blur(20px);
+  backdrop-filter: blur(22px);
   padding: 10px 12px;
   display: grid;
   gap: 8px;
+  color: var(--fg);
+}
+
+.hud-root.mode-dock-root .hud-drawer {
+  width: min(310px, calc(100vw - 78px));
+  max-height: 348px;
+}
+
+.hud-mode-strip {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.hud-mode-pill {
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hud-mode-pill.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
   color: var(--fg);
 }
 
@@ -102,4 +434,73 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 11.5px;
+  min-width: 0;
+}
+
+.hud-security-box {
+  padding: 8px 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.hud-ask-item {
+  display: grid;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.hud-ask-item:first-of-type {
+  padding-top: 0;
+  border-top: none;
+}
+
+.hud-ask-item.highlighted {
+  border: 1px solid var(--bad);
+  border-radius: 8px;
+  padding: 6px;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.hud-ask-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.hud-session-row {
+  display: grid;
+  gap: 4px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.hud-session-row:first-of-type {
+  border-top: none;
+}
+
+.hud-session-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.hud-session-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-toast {
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  border: 1px solid var(--warn);
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--fg);
 }

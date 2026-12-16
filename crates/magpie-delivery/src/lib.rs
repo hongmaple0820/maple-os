@@ -17,6 +17,8 @@ pub struct DeliveryOutcome {
     pub session_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_text: Option<String>,
 }
 
 /// Unified writeback router dispatching to real DSH/Claude/Codex/OpenCode channels.
@@ -51,6 +53,7 @@ impl DeliveryRouter {
                         state: "refused".to_string(),
                         session_id: Some(session_id.to_string()),
                         reason: Some("Claude session plugin check-in expired or not installed".to_string()),
+                        response_text: None,
                     };
                 }
                 match claude::leave_claude_prompt(session_id, &msg_id, text, true, &self.channel_dir)
@@ -60,12 +63,14 @@ impl DeliveryRouter {
                         state: "queued".to_string(),
                         session_id: Some(session_id.to_string()),
                         reason: None,
+                        response_text: None,
                     },
                     Err(err) => DeliveryOutcome {
                         id: msg_id,
                         state: "refused".to_string(),
                         session_id: Some(session_id.to_string()),
                         reason: Some(err),
+                        response_text: None,
                     },
                 }
             }
@@ -75,12 +80,14 @@ impl DeliveryRouter {
                     state: "queued".to_string(),
                     session_id: Some(session_id.to_string()),
                     reason: None,
+                    response_text: None,
                 },
                 Err(err) => DeliveryOutcome {
                     id: msg_id,
                     state: "refused".to_string(),
                     session_id: Some(session_id.to_string()),
                     reason: Some(err),
+                    response_text: None,
                 },
             },
             "dsh" => match channel::prompt_session(session_id, text, &self.channel_dir) {
@@ -89,12 +96,14 @@ impl DeliveryRouter {
                     state: "queued".to_string(),
                     session_id: Some(session_id.to_string()),
                     reason: None,
+                    response_text: None,
                 },
                 Err(err) => DeliveryOutcome {
                     id: msg_id,
                     state: "refused".to_string(),
                     session_id: Some(session_id.to_string()),
                     reason: Some(err),
+                    response_text: None,
                 },
             },
             "opencode" => {
@@ -103,17 +112,19 @@ impl DeliveryRouter {
                     project_path.map(PathBuf::as_path),
                     text,
                 ) {
-                    Ok(_) => DeliveryOutcome {
+                    Ok(stdout) => DeliveryOutcome {
                         id: msg_id,
                         state: "started".to_string(),
                         session_id: Some(session_id.to_string()),
                         reason: None,
+                        response_text: (!stdout.trim().is_empty()).then_some(stdout),
                     },
                     Err(err) => DeliveryOutcome {
                         id: msg_id,
                         state: "refused".to_string(),
                         session_id: Some(session_id.to_string()),
                         reason: Some(err),
+                        response_text: None,
                     },
                 }
             }
@@ -124,6 +135,7 @@ impl DeliveryRouter {
                 reason: Some(format!(
                     "client `{other}` is read-only monitored in Phase 1A (no writeback channel)"
                 )),
+                response_text: None,
             },
         }
     }
@@ -147,12 +159,14 @@ impl DeliveryRouter {
                     state: "started".to_string(),
                     session_id: Some(tid),
                     reason: None,
+                    response_text: None,
                 },
                 Err(err) => DeliveryOutcome {
                     id: msg_id,
                     state: "refused".to_string(),
                     session_id: None,
                     reason: Some(err),
+                    response_text: None,
                 },
             },
             "opencode" => match opencode::run_opencode_headless(
@@ -160,17 +174,19 @@ impl DeliveryRouter {
                 folder.map(PathBuf::as_path),
                 text,
             ) {
-                Ok(_) => DeliveryOutcome {
+                Ok(stdout) => DeliveryOutcome {
                     id: msg_id,
                     state: "started".to_string(),
                     session_id: None,
                     reason: None,
+                    response_text: (!stdout.trim().is_empty()).then_some(stdout),
                 },
                 Err(err) => DeliveryOutcome {
                     id: msg_id,
                     state: "refused".to_string(),
                     session_id: None,
                     reason: Some(err),
+                    response_text: None,
                 },
             },
             other => DeliveryOutcome {
@@ -178,6 +194,7 @@ impl DeliveryRouter {
                 state: "refused".to_string(),
                 session_id: None,
                 reason: Some(format!("start_session not supported for `{other}`")),
+                response_text: None,
             },
         }
     }

@@ -8,7 +8,11 @@ use qrcode::QrCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+fn default_authority_role() -> String {
+    "execution-host".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeSnapshotPayload {
     pub environment_id: String,
@@ -20,6 +24,28 @@ pub struct NodeSnapshotPayload {
     pub asks: Vec<ApprovalAsk>,
     #[serde(default)]
     pub quotas: Value,
+    #[serde(default)]
+    pub epoch: u64,
+    #[serde(default)]
+    pub seq: u64,
+    #[serde(default = "default_authority_role")]
+    pub authority_role: String,
+}
+
+impl Default for NodeSnapshotPayload {
+    fn default() -> Self {
+        Self {
+            environment_id: String::new(),
+            host_label: String::new(),
+            at: 0,
+            sessions: Vec::new(),
+            asks: Vec::new(),
+            quotas: Value::Null,
+            epoch: 0,
+            seq: 0,
+            authority_role: default_authority_role(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -137,6 +163,47 @@ pub enum MeshWireMessage {
     Pong {
         ts: u64,
     },
+    RequestSync {
+        last_epoch: u64,
+        last_seq: u64,
+    },
+    SyncDelta {
+        epoch: u64,
+        latest_seq: u64,
+        events: Vec<Value>,
+    },
+    ArtifactChunkRequest {
+        artifact_id: String,
+        offset: u64,
+        limit: u32,
+    },
+    ArtifactChunkResponse {
+        artifact_id: String,
+        offset: u64,
+        total_bytes: u64,
+        data_b64: String,
+        eof: bool,
+    },
+    DeviceTaskDispatch {
+        request_id: String,
+        action: String,
+        params_json: String,
+        summary: String,
+        timeout_ms: u64,
+        signer_env_id: String,
+        signature_b64: String,
+    },
+    DeviceTaskResult {
+        request_id: String,
+        ok: bool,
+        status: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
 }
 
 /// Encodes pairing payload exclusively inside the URL fragment (`#pair=...`) so proxies/logs never receive secrets.
@@ -227,6 +294,15 @@ pub fn sign_prompt_payload(request_id: &str, session_id: &str, text: &str) -> Ve
 
 pub fn sign_pty_spawn_payload(request_id: &str, cwd: &str, cols: u16, rows: u16) -> Vec<u8> {
     format!("{request_id}:{cwd}:{cols}:{rows}").into_bytes()
+}
+
+pub fn sign_device_task_payload(
+    request_id: &str,
+    action: &str,
+    params_json: &str,
+    summary: &str,
+) -> Vec<u8> {
+    format!("{request_id}:{action}:{params_json}:{summary}").into_bytes()
 }
 
 #[cfg(test)]
@@ -326,5 +402,118 @@ mod tests {
         .unwrap();
         assert_eq!(pk["type"], "pty-kill");
         assert_eq!(pk["ptyId"], "pty_123");
+    }
+
+    #[test]
+    fn snapshot_epoch_seq_and_sync_delta_wire_roundtrip() {
+        let legacy_json = r#"{"environmentId":"env_1","hostLabel":"PC","at":42}"#;
+        let parsed: NodeSnapshotPayload = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(parsed.epoch, 0);
+        assert_eq!(parsed.seq, 0);
+        assert_eq!(parsed.authority_role, "execution-host");
+
+        let mut snap = NodeSnapshotPayload {
+            environment_id: "env_1".into(),
+            host_label: "PC".into(),
+            at: 100,
+            epoch: 3,
+            seq: 19,
+            ..Default::default()
+        };
+        assert_eq!(snap.authority_role, "execution-host");
+        snap.authority_role = "execution-host".into();
+        let snap_val = serde_json::to_value(&snap).unwrap();
+        assert_eq!(snap_val["epoch"], 3);
+        assert_eq!(snap_val["seq"], 19);
+        assert_eq!(snap_val["authorityRole"], "execution-host");
+
+        let req = MeshWireMessage::RequestSync {
+            last_epoch: 2,
+            last_seq: 14,
+        };
+        let req_val = serde_json::to_value(&req).unwrap();
+        assert_eq!(req_val["type"], "request-sync");
+        assert_eq!(req_val["lastEpoch"], 2);
+        assert_eq!(req_val["lastSeq"], 14);
+        let req_rt: MeshWireMessage = serde_json::from_value(req_val).unwrap();
+        assert!(matches!(
+            req_rt,
+            MeshWireMessage::RequestSync {
+                last_epoch: 2,
+                last_seq: 14
+            }
+        ));
+
+        let delta = MeshWireMessage::SyncDelta {
+            epoch: 3,
+            latest_seq: 19,
+            events: vec![serde_json::json!({"kind":"session-updated","id":"s1"})],
+        };
+        let delta_val = serde_json::to_value(&delta).unwrap();
+        assert_eq!(delta_val["type"], "sync-delta");
+        assert_eq!(delta_val["epoch"], 3);
+        assert_eq!(delta_val["latestSeq"], 19);
+        assert_eq!(delta_val["events"].as_array().unwrap().len(), 1);
+        let delta_rt: MeshWireMessage = serde_json::from_value(delta_val).unwrap();
+        assert!(matches!(
+            delta_rt,
+            MeshWireMessage::SyncDelta {
+                epoch: 3,
+                latest_seq: 19,
+                ..
+            }
+        ));
+
+        let chunk_req = MeshWireMessage::ArtifactChunkRequest {
+            artifact_id: "art_1".into(),
+            offset: 1024,
+            limit: 4096,
+        };
+        let chunk_req_val = serde_json::to_value(&chunk_req).unwrap();
+        assert_eq!(chunk_req_val["type"], "artifact-chunk-request");
+        assert_eq!(chunk_req_val["artifactId"], "art_1");
+
+        let chunk_res = MeshWireMessage::ArtifactChunkResponse {
+            artifact_id: "art_1".into(),
+            offset: 1024,
+            total_bytes: 2048,
+            data_b64: "AQID".into(),
+            eof: true,
+        };
+        let chunk_res_val = serde_json::to_value(&chunk_res).unwrap();
+        assert_eq!(chunk_res_val["type"], "artifact-chunk-response");
+        assert_eq!(chunk_res_val["totalBytes"], 2048);
+        assert_eq!(chunk_res_val["eof"], true);
+
+        let dt = MeshWireMessage::DeviceTaskDispatch {
+            request_id: "dt_1".into(),
+            action: "capture_ui_tree".into(),
+            params_json: r#"{"maxNodes":40}"#.into(),
+            summary: "Inspect screen".into(),
+            timeout_ms: 30_000,
+            signer_env_id: "pc_1".into(),
+            signature_b64: "sig_dt".into(),
+        };
+        let dt_val = serde_json::to_value(&dt).unwrap();
+        assert_eq!(dt_val["type"], "device-task-dispatch");
+        assert_eq!(dt_val["requestId"], "dt_1");
+        assert_eq!(dt_val["paramsJson"], r#"{"maxNodes":40}"#);
+        assert_eq!(dt_val["timeoutMs"], 30_000);
+        assert_eq!(dt_val["signerEnvId"], "pc_1");
+        assert_eq!(dt_val["signatureB64"], "sig_dt");
+
+        let dtr = MeshWireMessage::DeviceTaskResult {
+            request_id: "dt_1".into(),
+            ok: true,
+            status: "completed".into(),
+            code: Some("OK".into()),
+            result: Some(serde_json::json!({"count": 5})),
+            error: None,
+        };
+        let dtr_val = serde_json::to_value(&dtr).unwrap();
+        assert_eq!(dtr_val["type"], "device-task-result");
+        assert_eq!(dtr_val["requestId"], "dt_1");
+        assert_eq!(dtr_val["status"], "completed");
+        assert_eq!(dtr_val["result"]["count"], 5);
     }
 }

@@ -1,251 +1,148 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import type { DecisionAction, HudMode, HudSettings } from "../contracts/types";
-import type {
-  HudSnapshotPayload,
-  InstalledPetPack,
-  IntelBriefingPayload,
-  IntelDealsPayload,
-  IntelResetsPayload,
-  MeshPairQrPayload,
-  MeshStatusPayload,
-  PluginHealth,
-  WearableFramePayload,
-} from "../lib/apiTypes";
-import { DeckClient } from "../lib/client";
+import React, { useEffect, useMemo, useState } from "react";
+import { CommandPalette } from "../components/CommandPalette";
+import { GatewayPolicyCard } from "../components/GatewayPolicyCard";
+import type { HudSettings } from "../contracts/types";
 import { normalizeLang, t } from "../lib/i18n";
-import {
-  checkForUpdates,
-  getAutostart,
-  jumpToSessionWindow,
-  resolveDaemonConnection,
-  sendStageMsg,
-  setAutostart,
-  toggleWindow,
-  type UpdateCheckResult,
-} from "../lib/tauriBridge";
-import { Receipt3D } from "../components/Receipt3D";
-import { ImBotPanel } from "../components/ImBotPanel";
-import { PetSvg } from "../stage/PetSvg";
+import { toggleWindow } from "../lib/tauriBridge";
+import { useCockpitData } from "../lib/useCockpitData";
+import { AgentsPage } from "../pages/AgentsPage";
+import { BotsPage } from "../pages/BotsPage";
+import { CapabilitiesPage } from "../pages/CapabilitiesPage";
+import { ControlRoomPage, type NavTabId } from "../pages/ControlRoomPage";
+import { DevicesPage } from "../pages/DevicesPage";
+import { ProjectsPage } from "../pages/ProjectsPage";
+import { SessionsPage } from "../pages/SessionsPage";
+import { SettingsPage } from "../pages/SettingsPage";
+import { UsagePage } from "../pages/UsagePage";
 
-const WorkbenchPanel = React.lazy(() =>
-  import("../components/WorkbenchPanel").then((m) => ({ default: m.WorkbenchPanel }))
-);
+type PrimaryWorkspaceId = "workspace" | "agents" | "devices" | "ecosystem";
+type ShellSectionId = PrimaryWorkspaceId | "usage" | "settings";
+type WorkspaceSubTab = "pulse" | "sessions" | "projects";
+type DevicesSubTab = "mesh" | "gateway";
+type EcosystemSubTab = "bots" | "extensions";
 
-type TabId = "overview" | "sessions" | "usage" | "pets" | "mesh" | "im" | "plugins" | "settings";
-
-const SLOT_CSP_META =
-  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'" />`;
-
-function injectStrictSlotCsp(html: string): string {
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head[^>]*>/i, (m) => `${m}\n${SLOT_CSP_META}`);
+const WorkspaceIcon: React.FC<{ id: ShellSectionId }> = ({ id }) => {
+  switch (id) {
+    case "workspace":
+      return (
+        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <rect x="3" y="3" width="18" height="18" rx="2.5" />
+          <path d="M9 3v18M9 12h12" />
+        </svg>
+      );
+    case "agents":
+      return (
+        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <circle cx="6" cy="6" r="2.5" />
+          <circle cx="18" cy="6" r="2.5" />
+          <circle cx="12" cy="18" r="2.5" />
+          <path d="M8.2 7.2 15.8 7.2M7.5 8.2 10.8 15.8M16.5 8.2 13.2 15.8" />
+        </svg>
+      );
+    case "devices":
+      return (
+        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <rect x="3" y="4" width="13" height="10" rx="2" />
+          <rect x="15" y="10" width="6" height="10" rx="1.5" />
+          <path d="M7 18h4" strokeLinecap="round" />
+        </svg>
+      );
+    case "ecosystem":
+      return (
+        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <rect x="4" y="7" width="16" height="12" rx="3" />
+          <path d="M12 3v4M9 12h.01M15 12h.01M9 16h6" strokeLinecap="round" />
+        </svg>
+      );
+    case "usage":
+      return (
+        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <path d="M4 19V9M10 19V5M16 19v-7M22 19v-4" strokeLinecap="round" />
+        </svg>
+      );
+    default:
+      return (
+        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8" strokeLinecap="round" />
+        </svg>
+      );
   }
-  return `${SLOT_CSP_META}\n${html}`;
-}
-
-function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return String(n);
-}
-
-function fmtUsd(usd: number | null): string {
-  if (usd === null || !Number.isFinite(usd)) return "—";
-  return `$${usd.toFixed(4)}`;
-}
-
-function phaseBadgeClass(phase: string): string {
-  if (phase === "running") return "md-pill live";
-  if (phase === "waiting") return "md-pill warn";
-  if (phase === "idle") return "md-pill ok";
-  return "md-pill";
-}
-
-function riskBadgeClass(risk: string): string {
-  if (risk === "high" || risk === "critical") return "md-pill bad";
-  if (risk === "medium") return "md-pill warn";
-  return "md-pill ok";
-}
+};
 
 export const CockpitApp: React.FC = () => {
-  const [tab, setTab] = useState<TabId>("overview");
-  const [client, setClient] = useState<DeckClient | null>(null);
-  const [connected, setConnected] = useState(false);
-  const [snapshot, setSnapshot] = useState<HudSnapshotPayload | null>(null);
-  const [plugins, setPlugins] = useState<PluginHealth[]>([]);
-  const [period, setPeriod] = useState<"24h" | "7d" | "30d">("24h");
-  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
-  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [autostartOn, setAutostartOn] = useState(false);
-  const [clickThroughLocked, setClickThroughLocked] = useState(false);
-  const [hideFromCapture, setHideFromCapture] = useState(false);
-  const [mirrorUrl, setMirrorUrl] = useState("");
-  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
-  const [intelResets, setIntelResets] = useState<IntelResetsPayload | null>(null);
-  const [intelBriefing, setIntelBriefing] = useState<IntelBriefingPayload | null>(null);
-  const [intelDeals, setIntelDeals] = useState<IntelDealsPayload | null>(null);
-  const [petPacks, setPetPacks] = useState<InstalledPetPack[]>([]);
-  const [packDirInput, setPackDirInput] = useState("");
-  const [pluginDirInput, setPluginDirInput] = useState("");
-  const [uiSlotHtml, setUiSlotHtml] = useState<{ id: string; title: string; html: string } | null>(null);
-  const [selectedEnv, setSelectedEnv] = useState<string>("all");
-  const [meshStatus, setMeshStatus] = useState<MeshStatusPayload | null>(null);
-  const [meshQr, setMeshQr] = useState<MeshPairQrPayload | null>(null);
-  const [pairUriInput, setPairUriInput] = useState("");
-  const [wearableFrame, setWearableFrame] = useState<WearableFramePayload | null>(null);
+  const [section, setSection] = useState<ShellSectionId>("workspace");
+  const [workspaceSub, setWorkspaceSub] = useState<WorkspaceSubTab>("pulse");
+  const [devicesSub, setDevicesSub] = useState<DevicesSubTab>("mesh");
+  const [ecosystemSub, setEcosystemSub] = useState<EcosystemSubTab>("bots");
 
-  const settings: HudSettings | undefined = snapshot?.settings;
+  const [focusProjectId, setFocusProjectId] = useState<string | null>(null);
+  const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
+  const [focusRunId, setFocusRunId] = useState<string | null>(null);
+  const [focusBotId, setFocusBotId] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [period, setPeriod] = useState<"24h" | "7d" | "30d">("24h");
+  const [selectedEnv, setSelectedEnv] = useState<string>("all");
+  const [systemLight, setSystemLight] = useState<boolean>(() =>
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: light)").matches
+  );
+
+  const data = useCockpitData(period);
+  const settings: HudSettings | undefined = data.snapshot?.settings;
   const lang = normalizeLang(settings?.language);
-  const theme = settings?.theme === "light" ? "light" : "dark";
+  const zh = lang === "zh";
+  const theme: "dark" | "light" =
+    settings?.theme === "light"
+      ? "light"
+      : settings?.theme === "auto"
+      ? systemLight
+        ? "light"
+        : "dark"
+      : "dark";
+
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: light)");
+    if (!mq) return;
+    const onChange = (e: MediaQueryListEvent) => setSystemLight(e.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!data.statusBanner) return;
+    const timer = setTimeout(() => data.setStatusBanner(null), 6500);
+    return () => clearTimeout(timer);
+  }, [data.statusBanner, data.setStatusBanner]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.classList.toggle("privacy", Boolean(settings?.privacyMode));
   }, [theme, settings?.privacyMode]);
 
-  const refreshAll = useCallback(
-    async (activeClient: DeckClient, curPeriod = period) => {
-      try {
-        const [snap, plugRes, packRes, resetsRes, briefRes, dealsRes, meshRes, wearRes] =
-          await Promise.all([
-            activeClient.getSnapshot(curPeriod),
-            activeClient.listPlugins(),
-            activeClient.listPetPacks(),
-            activeClient.getIntelResets(false),
-            activeClient.getIntelBriefing(false),
-            activeClient.getIntelDeals(false),
-            activeClient.getMeshStatus(),
-            activeClient.getWearableFrame(),
-          ]);
-        setSnapshot(snap);
-        setPlugins(plugRes.plugins);
-        setPetPacks(packRes.packs);
-        setIntelResets(resetsRes);
-        setIntelBriefing(briefRes);
-        setIntelDeals(dealsRes);
-        setMeshStatus(meshRes);
-        setWearableFrame(wearRes);
-        setConnected(true);
-      } catch (err) {
-        setConnected(false);
-        setStatusBanner(err instanceof Error ? err.message : String(err));
-      }
-    },
-    [period]
-  );
-
   useEffect(() => {
-    const onMsg = (ev: MessageEvent) => {
-      if (typeof ev.data === "object" && ev.data && ev.data.source) {
-        const serialized = JSON.stringify(ev.data);
-        if (serialized.length <= 65536) {
-          setStatusBanner(`Plugin Slot [${ev.data.source}]: ${ev.data.action ?? "event"}`);
-        }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
       }
     };
-    window.addEventListener("message", onMsg);
-    return () => window.removeEventListener("message", onMsg);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  useEffect(() => {
-    let stopSse: (() => void) | null = null;
-    let alive = true;
+  const rawSessions = data.snapshot?.state.sessions ?? [];
+  const rawAsks = data.snapshot?.asks ?? [];
+  const meshPeers = data.snapshot?.meshPeers ?? data.meshStatus?.peers ?? [];
 
-    const boot = async () => {
-      const conn = await resolveDaemonConnection();
-      if (!alive || !conn) return;
-      const dc = new DeckClient(conn.baseUrl, conn.token);
-      setClient(dc);
-      await refreshAll(dc, period);
-      const auto = await getAutostart();
-      if (alive) setAutostartOn(auto);
-
-      stopSse = dc.connectEvents({
-        onStatusChange: (ok) => {
-          if (alive) setConnected(ok);
-        },
-        onEvent: (evt) => {
-          if (!alive) return;
-          if (["settings", "asks", "channel", "plugins", "pets", "intel", "mesh", "im"].includes(evt)) {
-            void refreshAll(dc, period);
-          }
-        },
-      });
-    };
-
-    void boot();
-    return () => {
-      alive = false;
-      stopSse?.();
-    };
-  }, [period, refreshAll]);
-
-  const updateSettings = async (patch: Partial<HudSettings>) => {
-    if (!client) return;
-    try {
-      const saved = await client.updateSettings(patch);
-      setSnapshot((prev) => (prev ? { ...prev, settings: saved } : prev));
-    } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleDecideAsk = async (
-    askId: string,
-    fenceToken: number,
-    action: DecisionAction,
-    answerText?: string
-  ) => {
-    if (!client) return;
-    try {
-      await client.decideAsk({
-        askId,
-        fenceToken,
-        action,
-        channel: "desktop",
-        answerText,
-      });
-      await refreshAll(client);
-    } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleSendSessionReply = async (sessionId: string) => {
-    if (!client) return;
-    const text = (replyDrafts[sessionId] ?? "").trim();
-    if (!text) return;
-    try {
-      const res = await client.sendMessage(sessionId, text);
-      setReplyDrafts((d) => ({ ...d, [sessionId]: "" }));
-      setStatusBanner(`${res.state}: ${res.id}`);
-      await refreshAll(client);
-    } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleTogglePlugin = async (id: string, enabled: boolean) => {
-    if (!client) return;
-    try {
-      await client.togglePlugin(id, enabled);
-      await refreshAll(client);
-    } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const rawSessions = snapshot?.state.sessions ?? [];
-  const rawAsks = snapshot?.asks ?? [];
-  const meshPeers = snapshot?.meshPeers ?? meshStatus?.peers ?? [];
   const nodeOptions = useMemo(() => {
-    const out: { id: string; label: string; online: boolean }[] = [];
-    if (snapshot?.state.environmentId) {
+    const out: { id: string; label: string; online: boolean; isLocal?: boolean }[] = [];
+    if (data.snapshot?.state.environmentId) {
       out.push({
-        id: snapshot.state.environmentId,
-        label: snapshot.state.hostLabel || "local",
+        id: data.snapshot.state.environmentId,
+        label: data.snapshot.state.hostLabel || "local",
         online: true,
+        isLocal: true,
       });
     }
     for (const p of meshPeers) {
@@ -254,51 +151,142 @@ export const CockpitApp: React.FC = () => {
           id: p.peer.environmentId,
           label: p.peer.hostLabel,
           online: p.connected,
+          isLocal: false,
         });
       }
     }
     return out;
-  }, [snapshot?.state.environmentId, snapshot?.state.hostLabel, meshPeers]);
+  }, [data.snapshot?.state.environmentId, data.snapshot?.state.hostLabel, meshPeers]);
 
   const sessions = useMemo(
-    () =>
-      selectedEnv === "all"
-        ? rawSessions
-        : rawSessions.filter((s) => s.environmentId === selectedEnv),
+    () => (selectedEnv === "all" ? rawSessions : rawSessions.filter((s) => s.environmentId === selectedEnv)),
     [rawSessions, selectedEnv]
   );
   const asks = useMemo(
-    () =>
-      selectedEnv === "all"
-        ? rawAsks
-        : rawAsks.filter((a) => a.environmentId === selectedEnv),
+    () => (selectedEnv === "all" ? rawAsks : rawAsks.filter((a) => a.environmentId === selectedEnv)),
     [rawAsks, selectedEnv]
   );
-  const quotas = snapshot?.quotas.providers ?? [];
-  const agents = snapshot?.agents.agents ?? [];
-  const petsState = snapshot?.pets;
-  const usage = snapshot?.tokens ?? {
-    period,
-    source: "none",
-    totals: { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    cost: { usd: null, cacheSavedUsd: 0, priced: 0, unpriced: 0, unpricedModels: [] },
-    health: { avgLatencyMs: null, avgTtftMs: null, errorCount: 0, errorRate: null },
-    byProvider: {},
-    byModel: [],
+  const activeCount = useMemo(
+    () => sessions.filter((s) => s.phase === "running" || s.phase === "waiting").length,
+    [sessions]
+  );
+  const runningInstancesCount = useMemo(
+    () => data.agentInstances.filter((i) => i.status === "running" || i.status === "starting").length,
+    [data.agentInstances]
+  );
+
+  // Maps legacy NavTabId jumps (from ControlRoom, BotsPage, CommandPalette) into the 4-workspace architecture
+  const navigateByTab = (nextTab: NavTabId, targetId?: string) => {
+    switch (nextTab) {
+      case "overview":
+        setSection("workspace");
+        setWorkspaceSub("pulse");
+        break;
+      case "sessions":
+        if (targetId) setFocusSessionId(targetId);
+        setSection("workspace");
+        setWorkspaceSub("sessions");
+        break;
+      case "projects":
+        if (targetId) setFocusProjectId(targetId);
+        setSection("workspace");
+        setWorkspaceSub("projects");
+        break;
+      case "agents":
+        if (targetId) setFocusRunId(targetId);
+        setSection("agents");
+        break;
+      case "devices":
+        setSection("devices");
+        setDevicesSub("mesh");
+        break;
+      case "gateway":
+        setSection("devices");
+        setDevicesSub("gateway");
+        break;
+      case "bots":
+        if (targetId) setFocusBotId(targetId);
+        setSection("ecosystem");
+        setEcosystemSub("bots");
+        break;
+      case "capabilities":
+        setSection("ecosystem");
+        setEcosystemSub("extensions");
+        break;
+      case "usage":
+        setSection("usage");
+        break;
+      case "settings":
+        setSection("settings");
+        break;
+    }
   };
 
-  const installedCount = useMemo(() => agents.filter((a) => a.installed).length, [agents]);
+  // 4 Core Workspaces (consolidated from 9 flat admin tabs)
+  const primaryWorkspaces: {
+    id: PrimaryWorkspaceId;
+    label: string;
+    subtitle: string;
+    badge?: number;
+    badgeTone?: "warn" | "live";
+  }[] = [
+    {
+      id: "workspace",
+      label: zh ? "工作台" : "Workspace",
+      subtitle: zh ? "总览 · 会话 · 项目" : "Pulse · Sessions · Projects",
+      badge: asks.length || activeCount || undefined,
+      badgeTone: asks.length > 0 ? "warn" : "live",
+    },
+    {
+      id: "agents",
+      label: zh ? "Agent 与工作流" : "Agents & Workflows",
+      subtitle: zh ? "编排 · 实例 · 模板" : "Collab · Instances · Templates",
+      badge: runningInstancesCount || data.collabRuns.length || undefined,
+      badgeTone: "live",
+    },
+    {
+      id: "devices",
+      label: zh ? "设备与网关" : "Devices & Gateway",
+      subtitle: zh ? "Mesh · 手机 · MCP 权限" : "Mesh · Mobile · MCP Policy",
+      badge: meshPeers.length || data.gatewayStatus?.exposedToolCount || undefined,
+    },
+    {
+      id: "ecosystem",
+      label: zh ? "Bot 与扩展" : "Bots & Extensions",
+      subtitle: zh ? "渠道 · Skills · 插件" : "Channels · Skills · Plugins",
+      badge: data.bots.length + data.botGroups.length || undefined,
+    },
+  ];
 
-  const navItems: { id: TabId; label: string; badge?: number }[] = [
-    { id: "overview", label: t(lang, "navOverview"), badge: asks.length || undefined },
-    { id: "sessions", label: t(lang, "navSessions"), badge: sessions.length || undefined },
+  const utilityNav: { id: "usage" | "settings"; label: string }[] = [
     { id: "usage", label: t(lang, "navUsage") },
-    { id: "pets", label: t(lang, "navPets"), badge: petsState?.pets.length },
-    { id: "mesh", label: t(lang, "navMesh"), badge: meshPeers.length || undefined },
-    { id: "im", label: t(lang, "navIm") },
-    { id: "plugins", label: t(lang, "navPlugins"), badge: plugins.length || undefined },
     { id: "settings", label: t(lang, "navSettings") },
   ];
+
+  const paletteNavItems: { id: NavTabId; label: string; badge?: number }[] = [
+    { id: "overview", label: zh ? "工作台 / 总览脉搏" : "Workspace / Pulse", badge: asks.length || undefined },
+    { id: "sessions", label: zh ? "工作台 / 统一会话与文件" : "Workspace / Sessions & Files", badge: activeCount || undefined },
+    { id: "projects", label: zh ? "工作台 / 项目空间" : "Workspace / Projects", badge: data.projects.length || undefined },
+    { id: "agents", label: zh ? "Agent 与工作流" : "Agents & Workflows", badge: runningInstancesCount || undefined },
+    { id: "devices", label: zh ? "设备与原生 MCP 网关" : "Devices & Native MCP Gateway", badge: meshPeers.length || undefined },
+    { id: "bots", label: zh ? "Bot 与扩展 / Bot 渠道" : "Ecosystem / Bot Channels", badge: data.bots.length || undefined },
+    { id: "capabilities", label: zh ? "Bot 与扩展 / Skills 与插件" : "Ecosystem / Skills & Plugins", badge: data.plugins.length || undefined },
+    { id: "usage", label: t(lang, "navUsage") },
+    { id: "settings", label: t(lang, "navSettings") },
+  ];
+
+  const headerTitle = useMemo(() => {
+    if (section === "workspace") return zh ? "工作台" : "Workspace";
+    if (section === "agents") return zh ? "Agent 与工作流" : "Agents & Workflows";
+    if (section === "devices") return zh ? "设备与网关" : "Devices & Gateway";
+    if (section === "ecosystem") return zh ? "Bot 与扩展" : "Bots & Extensions";
+    if (section === "usage") return t(lang, "navUsage");
+    return t(lang, "navSettings");
+  }, [section, zh, lang]);
+
+  const refresh = async () => {
+    if (data.client) await data.refreshAll(data.client);
+  };
 
   return (
     <div className="cockpit-shell">
@@ -306,32 +294,51 @@ export const CockpitApp: React.FC = () => {
         <div className="brand-box">
           <div className="brand-mark" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 3C7 4 4 8 4 13c0 4 3 7 8 8 5-1 8-4 8-8 0-5-3-9-8-10Z"
-                stroke="currentColor"
-                strokeWidth="2"
-              />
+              <path d="M12 3C7 4 4 8 4 13c0 4 3 7 8 8 5-1 8-4 8-8 0-5-3-9-8-10Z" stroke="currentColor" strokeWidth="2" />
               <circle cx="12" cy="11" r="2.5" fill="currentColor" />
             </svg>
           </div>
-          <div>
-            <div className="brand-title">{t(lang, "brandTitle")}</div>
-            <div className="brand-sub">{t(lang, "brandSub")}</div>
+          <div style={{ minWidth: 0 }}>
+            <div className="brand-title">MapleOS</div>
+            <div className="brand-sub">{zh ? "AI Native 协同工作站" : "AI Native Workstation"}</div>
           </div>
         </div>
 
-        <nav className="nav-list" aria-label="Primary">
-          {navItems.map((item) => (
+        <nav className="nav-list" aria-label="Primary Workspaces">
+          {primaryWorkspaces.map((item) => (
             <button
               key={item.id}
               type="button"
-              className={`nav-item ${tab === item.id ? "active" : ""}`}
-              onClick={() => setTab(item.id)}
+              className={`nav-item nav-ws-item ${section === item.id ? "active" : ""}`}
+              onClick={() => setSection(item.id)}
             >
-              <span>{item.label}</span>
+              <span className="nav-item-label">
+                <WorkspaceIcon id={item.id} />
+                <span className="nav-ws-copy">
+                  <span className="nav-ws-title">{item.label}</span>
+                  <span className="nav-ws-sub">{item.subtitle}</span>
+                </span>
+              </span>
               {item.badge !== undefined && (
-                <span className="md-pill tabular">{item.badge}</span>
+                <span className={`md-pill tabular-nums ${item.badgeTone ?? ""}`}>
+                  {item.badge}
+                </span>
               )}
+            </button>
+          ))}
+
+          <div className="nav-divider">{t(lang, "utilityLabel")}</div>
+          {utilityNav.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`nav-item ${section === item.id ? "active" : ""}`}
+              onClick={() => setSection(item.id)}
+            >
+              <span className="nav-item-label">
+                <WorkspaceIcon id={item.id} />
+                <span>{item.label}</span>
+              </span>
             </button>
           ))}
         </nav>
@@ -340,24 +347,27 @@ export const CockpitApp: React.FC = () => {
           <div className="host-capsule">
             <div className="host-row">
               <span className="muted">{t(lang, "hostLabel")}</span>
-              <span className="tabular mono">{snapshot?.state.hostLabel || "local"}</span>
+              <span className="host-name tabular-nums mono" title={data.snapshot?.state.hostLabel || "local"}>
+                {data.snapshot?.state.hostLabel || "local"}
+              </span>
             </div>
             <div className="host-row">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <i className={`conn-dot ${connected ? "" : "off"}`} />
-                {connected ? t(lang, "connected") : t(lang, "offline")}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                <i className={`conn-dot ${data.connected ? "" : "off"}`} />
+                <span className="host-name">{data.connected ? t(lang, "connected") : t(lang, "offline")}</span>
               </span>
+              {data.gatewayStatus?.policy && (
+                <span className="md-pill mono" style={{ fontSize: 9.5 }}>
+                  {data.gatewayStatus.policy.activeLevel}
+                </span>
+              )}
             </div>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
             <button type="button" className="md-btn sm" onClick={() => void toggleWindow("hud")}>
               {t(lang, "openHud")}
             </button>
-            <button
-              type="button"
-              className="md-btn sm"
-              onClick={() => void toggleWindow("pet-strip")}
-            >
+            <button type="button" className="md-btn sm" onClick={() => void toggleWindow("pet-strip")}>
               {t(lang, "openPetStrip")}
             </button>
           </div>
@@ -366,1014 +376,315 @@ export const CockpitApp: React.FC = () => {
 
       <main className="cockpit-main">
         <header className="cockpit-header">
-          <h1 className="header-title">
-            {navItems.find((n) => n.id === tab)?.label}
-          </h1>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flexWrap: "wrap" }}>
+            <h1 className="header-title">{headerTitle}</h1>
+
+            {section === "workspace" && (
+              <div className="ws-subbar" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceSub === "pulse"}
+                  className={`ws-subbtn ${workspaceSub === "pulse" ? "active" : ""}`}
+                  onClick={() => setWorkspaceSub("pulse")}
+                >
+                  {zh ? "总览脉搏" : "Pulse"}
+                  {asks.length > 0 && <span className="md-pill warn tabular-nums">{asks.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceSub === "sessions"}
+                  className={`ws-subbtn ${workspaceSub === "sessions" ? "active" : ""}`}
+                  onClick={() => setWorkspaceSub("sessions")}
+                >
+                  {zh ? "统一会话与文件" : "Sessions & Files"}
+                  {activeCount > 0 && <span className="md-pill live tabular-nums">{activeCount}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceSub === "projects"}
+                  className={`ws-subbtn ${workspaceSub === "projects" ? "active" : ""}`}
+                  onClick={() => setWorkspaceSub("projects")}
+                >
+                  {zh ? "项目空间" : "Projects"}
+                  {data.projects.length > 0 && <span className="md-pill tabular-nums">{data.projects.length}</span>}
+                </button>
+              </div>
+            )}
+
+            {section === "devices" && (
+              <div className="ws-subbar" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={devicesSub === "mesh"}
+                  className={`ws-subbtn ${devicesSub === "mesh" ? "active" : ""}`}
+                  onClick={() => setDevicesSub("mesh")}
+                >
+                  {zh ? "多设备 Mesh 与穿戴" : "Mesh & Wearables"}
+                  {meshPeers.length > 0 && <span className="md-pill tabular-nums">{meshPeers.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={devicesSub === "gateway"}
+                  className={`ws-subbtn ${devicesSub === "gateway" ? "active" : ""}`}
+                  onClick={() => setDevicesSub("gateway")}
+                >
+                  {zh ? "原生 MCP 网关" : "Native MCP Gateway"}
+                  {data.gatewayStatus && (
+                    <span className={`md-pill ${data.gatewayStatus.enabled ? "ok" : "warn"} mono`}>
+                      {data.gatewayStatus.policy.activeLevel}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {section === "ecosystem" && (
+              <div className="ws-subbar" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={ecosystemSub === "bots"}
+                  className={`ws-subbtn ${ecosystemSub === "bots" ? "active" : ""}`}
+                  onClick={() => setEcosystemSub("bots")}
+                >
+                  {zh ? "Bot 渠道中心" : "Bot Channels"}
+                  {data.bots.length > 0 && <span className="md-pill tabular-nums">{data.bots.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={ecosystemSub === "extensions"}
+                  className={`ws-subbtn ${ecosystemSub === "extensions" ? "active" : ""}`}
+                  onClick={() => setEcosystemSub("extensions")}
+                >
+                  {zh ? "技能、MCP 与插件" : "Skills, MCP & Plugins"}
+                  {data.plugins.length > 0 && <span className="md-pill tabular-nums">{data.plugins.length}</span>}
+                </button>
+              </div>
+            )}
+          </div>
+
           <div className="header-actions">
-            {statusBanner && (
-              <span className="md-pill warn" title={statusBanner}>
-                {statusBanner.slice(0, 64)}
+            {!data.connected && (
+              <span className="md-pill bad">
+                {zh ? "SSE 离线重连中…" : "SSE Reconnecting…"}
               </span>
+            )}
+            {data.statusBanner && (
+              <button
+                type="button"
+                className="md-pill warn"
+                style={{ cursor: "pointer", border: "none" }}
+                title={data.statusBanner}
+                onClick={() => data.setStatusBanner(null)}
+              >
+                {data.statusBanner.slice(0, 64)} ×
+              </button>
             )}
             <button
               type="button"
               className="md-btn sm"
-              onClick={() =>
-                void updateSettings({ theme: theme === "dark" ? "light" : "dark" })
-              }
+              onClick={() => setPaletteOpen(true)}
+              title="Ctrl+K / Cmd+K"
             >
+              <span>{t(lang, "commandPaletteTrigger")}</span>
+              <span className="md-pill mono">Ctrl+K</span>
+            </button>
+            <button type="button" className="md-btn sm" onClick={() => void data.updateSettings({ theme: theme === "dark" ? "light" : "dark" })}>
               {theme === "dark" ? t(lang, "themeDark") : t(lang, "themeLight")}
             </button>
-            <button
-              type="button"
-              className="md-btn sm"
-              onClick={() =>
-                void updateSettings({ language: lang === "zh" ? "en" : "zh" })
-              }
-            >
+            <button type="button" className="md-btn sm" onClick={() => void data.updateSettings({ language: lang === "zh" ? "en" : "zh" })}>
               {lang === "zh" ? "中文 / EN" : "EN / 中文"}
             </button>
-            <button
-              type="button"
-              className="md-btn sm primary"
-              onClick={() => client && void refreshAll(client)}
-            >
+            <button type="button" className="md-btn sm primary" onClick={() => void refresh()}>
               {t(lang, "refresh")}
             </button>
           </div>
         </header>
 
         <div className="cockpit-body">
-          {tab === "overview" && (
-            <>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-                <button
-                  type="button"
-                  className={`md-btn sm ${selectedEnv === "all" ? "primary" : ""}`}
-                  onClick={() => setSelectedEnv("all")}
-                >
-                  {t(lang, "allNodes")} ({rawSessions.length})
-                </button>
-                {nodeOptions.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    className={`md-btn sm ${selectedEnv === n.id ? "primary" : ""}`}
-                    onClick={() => setSelectedEnv(n.id)}
-                  >
-                    {n.label} · {n.online ? "WSS" : "Offline"}
-                  </button>
-                ))}
-              </div>
-              <div className="kpi-grid">
-                <div className="card">
-                  <span className="kpi-sub">{t(lang, "activeSessions")}</span>
-                  <div className="kpi-val tabular">
-                    {sessions.filter((s) => s.phase === "running" || s.phase === "waiting").length} /{" "}
-                    {sessions.length}
-                  </div>
-                  <span className="kpi-sub">
-                    {t(lang, "flagshipAgents")}: {installedCount}/{agents.length || 108}
-                  </span>
-                </div>
-                <div className="card">
-                  <span className="kpi-sub">{t(lang, "pendingApprovals")}</span>
-                  <div className="kpi-val tabular" style={{ color: asks.length ? "var(--warn)" : "var(--ok)" }}>
-                    {asks.length}
-                  </div>
-                  <span className="kpi-sub">{t(lang, "fenceLabel")} Monotonic Guard</span>
-                </div>
-                <div className="card">
-                  <span className="kpi-sub">Tokens ({usage.period})</span>
-                  <div className="kpi-val tabular">{fmtTokens(usage.totals.total)}</div>
-                  <span className="kpi-sub">
-                    Cost: {fmtUsd(usage.cost.usd)}
-                    {usage.cost.unpriced > 0 ? ` (+${usage.cost.unpriced} unpriced)` : ""}
-                  </span>
-                </div>
-                <div className="card">
-                  <span className="kpi-sub">{t(lang, "quotasTitle")}</span>
-                  <div className="kpi-val tabular">{quotas.length}</div>
-                  <span className="kpi-sub">
-                    429 Alerts: {snapshot?.quotas.limitNotices.length ?? 0}
-                  </span>
-                </div>
-              </div>
-
-              <div className="two-col">
-                <div className="card">
-                  <div className="card-head">
-                    <h2 className="card-title">{t(lang, "pendingApprovals")}</h2>
-                    <span className="md-pill tabular">{asks.length}</span>
-                  </div>
-                  {asks.length === 0 ? (
-                    <div className="empty-box">{t(lang, "noPendingAsks")}</div>
-                  ) : (
-                    <div className="ask-list">
-                      {asks.map((ask) => (
-                        <div key={ask.askId} className={`ask-card risk-${ask.riskLevel}`}>
-                          <div className="session-top">
-                            <span className="mono" style={{ fontSize: 12, fontWeight: 600 }}>
-                              {ask.toolName || ask.kind}
-                            </span>
-                            <div style={{ display: "flex", gap: 6 }}>
-                              <span className={riskBadgeClass(ask.riskLevel)}>
-                                {ask.riskLevel}
-                              </span>
-                              <span className="md-pill tabular mono">
-                                #{ask.fenceToken}
-                              </span>
-                            </div>
-                          </div>
-                          <div style={{ fontSize: 12.5 }}>{ask.summary}</div>
-                          {ask.rawArgs && <pre className="ask-pre">{ask.rawArgs}</pre>}
-                          {ask.kind === "question" ? (
-                            <div className="reply-row">
-                              <input
-                                className="md-input"
-                                value={answerDrafts[ask.askId] ?? ""}
-                                onChange={(e) =>
-                                  setAnswerDrafts((d) => ({ ...d, [ask.askId]: e.target.value }))
-                                }
-                                placeholder={t(lang, "answer")}
-                              />
-                              <button
-                                type="button"
-                                className="md-btn sm primary"
-                                onClick={() =>
-                                  void handleDecideAsk(
-                                    ask.askId,
-                                    ask.fenceToken,
-                                    "answer",
-                                    answerDrafts[ask.askId] ?? ""
-                                  )
-                                }
-                              >
-                                {t(lang, "answer")}
-                              </button>
-                            </div>
-                          ) : (
-                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                              <button
-                                type="button"
-                                className="md-btn sm ok"
-                                onClick={() =>
-                                  void handleDecideAsk(ask.askId, ask.fenceToken, "allow-once")
-                                }
-                              >
-                                {t(lang, "allowOnce")}
-                              </button>
-                              <button
-                                type="button"
-                                className="md-btn sm"
-                                onClick={() =>
-                                  void handleDecideAsk(ask.askId, ask.fenceToken, "allow-always")
-                                }
-                              >
-                                {t(lang, "allowAlways")}
-                              </button>
-                              <button
-                                type="button"
-                                className="md-btn sm danger"
-                                onClick={() =>
-                                  void handleDecideAsk(ask.askId, ask.fenceToken, "deny")
-                                }
-                              >
-                                {t(lang, "deny")}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="card">
-                  <div className="card-head">
-                    <h2 className="card-title">{t(lang, "flagshipAgents")}</h2>
-                    <span className="md-pill ok tabular">{installedCount}/{agents.length || 108}</span>
-                  </div>
-                  <div className="quota-grid" style={{ maxHeight: 320, overflowY: "auto" }}>
-                    {agents.slice(0, 24).map((ag) => (
-                      <div key={ag.id} className="switch-row">
-                        <div>
-                          <div style={{ fontWeight: 600 }}>{ag.name}</div>
-                          <div className="muted mono" style={{ fontSize: 10.5 }}>
-                            {ag.wslDistro ? `WSL: ${ag.wslDistro}` : ag.dataDir || ag.executable || ag.id}
-                          </div>
-                        </div>
-                        <span className={ag.installed ? "md-pill ok" : "md-pill"}>
-                          {ag.installed ? "Installed" : "Not Found"}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
-
-          {tab === "sessions" && (
-            <>
-              <div className="card">
-                <div className="card-head">
-                  <h2 className="card-title">{t(lang, "activeSessions")}</h2>
-                  <span className="md-pill tabular">{sessions.length}</span>
-                </div>
-                {sessions.length === 0 ? (
-                  <div className="empty-box">{t(lang, "noSessions")}</div>
-                ) : (
-                  <div className="session-list">
-                    {sessions.map((s) => (
-                      <div key={s.id} className="session-card">
-                        <div className="session-top">
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            {s.phase === "running" && (
-                              <span className="eq" style={{ color: "var(--primary)" }}>
-                                <i /><i /><i />
-                              </span>
-                            )}
-                            <span className="session-title privacy-blur">{s.title || s.id}</span>
-                          </div>
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            <span className={phaseBadgeClass(s.phase)}>{s.phase}</span>
-                            <span className="md-pill mono">source: {s.source.kind}</span>
-                            {s.phase === "unknown" && s.unknown?.reason && (
-                              <span className="md-pill warn mono">{s.unknown.reason}</span>
-                            )}
-                            <button
-                              type="button"
-                              className="md-btn sm"
-                              onClick={() =>
-                                void jumpToSessionWindow(s.id, s.client, s.projectPath)
-                              }
-                            >
-                              {t(lang, "jumpWindow")}
-                            </button>
-                          </div>
-                        </div>
-                        <div className="session-meta privacy-blur">
-                          <span className="md-pill">{s.client}</span>
-                          <span className="mono">{s.projectPath || s.reason}</span>
-                        </div>
-                        <div className="reply-row">
-                          <input
-                            className="md-input"
-                            placeholder={t(lang, "replyPlaceholder")}
-                            value={replyDrafts[s.id] ?? ""}
-                            onChange={(e) =>
-                              setReplyDrafts((d) => ({ ...d, [s.id]: e.target.value }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") void handleSendSessionReply(s.id);
-                            }}
-                          />
-                          <button
-                            type="button"
-                            className="md-btn sm primary"
-                            onClick={() => void handleSendSessionReply(s.id)}
-                          >
-                            {t(lang, "sendReply")}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <Suspense fallback={<div className="card">Loading T3 Workbench…</div>}>
-                <WorkbenchPanel
-                  client={client}
-                  defaultRepo={sessions.find((s) => s.projectPath)?.projectPath ?? ""}
-                  onNotice={(msg) => setStatusBanner(msg)}
-                />
-              </Suspense>
-            </>
-          )}
-
-          {tab === "usage" && (
-            <div className="two-col">
-              <div className="card">
-                <div className="card-head">
-                  <h2 className="card-title">{t(lang, "quotasTitle")}</h2>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    {(["24h", "7d", "30d"] as const).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        className={`md-btn sm ${period === p ? "primary" : ""}`}
-                        onClick={() => setPeriod(p)}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {usage.totals.requests === 0 ? (
-                  <div className="empty-box">{t(lang, "noUsage")}</div>
-                ) : (
-                  <div className="quota-grid">
-                    {usage.byModel.map((m) => (
-                      <div key={m.model} className="switch-row tabular">
-                        <span className="mono">{m.model}</span>
-                        <span>
-                          {fmtTokens(m.totalTokens)} · {fmtUsd(m.costUsd)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {quotas.length === 0 ? (
-                  <div className="empty-box">{t(lang, "noQuotas")}</div>
-                ) : (
-                  <div className="quota-grid">
-                    {quotas.map((q) => (
-                      <div key={q.id} className="session-card">
-                        <div className="session-top">
-                          <strong>{q.name}</strong>
-                          <span className="md-pill">{q.provider}</span>
-                        </div>
-                        {q.windows.map((w) => {
-                          const pct = w.percent;
-                          const cls =
-                            pct === null
-                              ? "off"
-                              : pct >= 90
-                              ? "bad"
-                              : pct >= 70
-                              ? "warn"
-                              : "ok";
-                          return (
-                            <div key={w.name} style={{ display: "grid", gap: 4 }}>
-                              <div className="host-row tabular" style={{ fontSize: 11.5 }}>
-                                <span>{w.name}</span>
-                                <span>
-                                  {pct === null ? t(lang, "missingPct") : `${pct.toFixed(1)}%`}
-                                </span>
-                              </div>
-                              <div className="md-meter">
-                                <i className={cls} style={{ width: `${pct ?? 0}%` }} />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <Receipt3D
-                hostLabel={snapshot?.state.hostLabel || "local"}
-                usage={usage}
-                quotas={quotas}
-                sessionsTotal={sessions.length}
-                sessionsRunning={snapshot?.state.running ?? 0}
-                theme={settings?.receiptTheme === "cyber" ? "cyber" : "thermal"}
-                lang={lang}
-              />
-
-              <div className="card" style={{ gridColumn: "1 / -1" }}>
-                <div className="card-head">
-                  <h2 className="card-title">Intel Radar (Reset Consensus, Briefing & Free Deals)</h2>
-                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                    {intelResets?.offline && <span className="md-pill warn">Offline Mode</span>}
-                    <span className="md-pill tabular">
-                      Agreed: {intelResets?.agreedCount ?? 0} · Free: {intelDeals?.freeCount ?? 0}
-                    </span>
-                    <button
-                      type="button"
-                      className="md-btn sm"
-                      onClick={async () => {
-                        if (!client) return;
-                        await client.refreshIntel();
-                        await refreshAll(client);
-                      }}
-                    >
-                      {t(lang, "refresh")}
-                    </button>
-                  </div>
-                </div>
-                <div className="settings-grid">
-                  {(intelResets?.providers ?? []).map((pr) => (
-                    <div key={pr.provider} className="switch-row">
-                      <div>
-                        <div style={{ fontWeight: 600 }}>{pr.label}</div>
-                        <div className="muted" style={{ fontSize: 11 }}>
-                          {pr.latest?.title || pr.comparison?.note || pr.provider}
-                        </div>
-                      </div>
-                      <span className="md-pill">{pr.comparison?.consensus ?? "none"}</span>
-                    </div>
-                  ))}
-                </div>
-                {((intelBriefing?.hn.length ?? 0) > 0 || (intelDeals?.freeModels.length ?? 0) > 0) && (
-                  <div className="quota-grid">
-                    {(intelDeals?.freeModels ?? []).slice(0, 4).map((fm) => (
-                      <div key={fm.id} className="switch-row">
-                        <span className="mono">{fm.id}</span>
-                        <span className="md-pill ok">:free</span>
-                      </div>
-                    ))}
-                    {(intelBriefing?.hn ?? []).slice(0, 3).map((item) => (
-                      <div key={item.id} className="switch-row">
-                        <span>{item.title}</span>
-                        <span className="md-pill tabular">{item.points ?? 0} pts</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {tab === "pets" && (
-            <div className="two-col">
-              <div className="card">
-                <div className="card-head">
-                  <h2 className="card-title">{t(lang, "skinLabel")}</h2>
-                  <button
-                    type="button"
-                    className={`md-btn sm ${petsState?.focusShield ? "warn" : ""}`}
-                    onClick={() =>
-                      client && void client.setFocusShield(!petsState?.focusShield)
-                    }
-                  >
-                    {t(lang, "focusShieldLabel")}:{" "}
-                    {petsState?.focusShield ? "ON" : "OFF"}
-                  </button>
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {(["cyber", "ink", "spirit", "pixel"] as const).map((sk) => (
-                    <button
-                      key={sk}
-                      type="button"
-                      className={`md-btn ${(settings?.pet.skin ?? "cyber") === sk ? "primary" : ""}`}
-                      onClick={() =>
-                        void updateSettings({
-                          pet: { ...(settings?.pet ?? { enabled: true, skin: sk, size: "md", x: -1, y: -1, autoBubble: true, showRing: true, interactive: true }), skin: sk },
-                        })
-                      }
-                    >
-                      {sk.toUpperCase()}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ display: "grid", placeItems: "center", padding: 18 }}>
-                  <PetSvg
-                    skin={settings?.pet.skin ?? "cyber"}
-                    mood={petsState?.pets[0]?.mood ?? "idle"}
-                    size={128}
-                  />
-                </div>
-              </div>
-
-              <div className="card">
-                <div className="card-head">
-                  <h2 className="card-title">Stage Companions</h2>
-                  <span className="md-pill tabular">{petsState?.pets.length ?? 0} / 6</span>
-                </div>
-                <div className="quota-grid">
-                  {(petsState?.pets ?? []).map((p) => (
-                    <div key={p.petId} className="switch-row">
-                      <span>{p.displayName}</span>
-                      <span className="md-pill">{p.mood}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="card-head" style={{ marginTop: 8 }}>
-                  <h3 className="card-title">PetPack v1 (Transparent WebM / SVG Packs)</h3>
-                  <span className="md-pill tabular">{petPacks.length}</span>
-                </div>
-                <div className="reply-row">
-                  <input
-                    className="md-input"
-                    placeholder="Local PetPack v1 folder path…"
-                    value={packDirInput}
-                    onChange={(e) => setPackDirInput(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="md-btn sm primary"
-                    onClick={async () => {
-                      if (!client || !packDirInput.trim()) return;
-                      try {
-                        await client.importPetPack(packDirInput.trim());
-                        setPackDirInput("");
-                        await refreshAll(client);
-                      } catch (err) {
-                        setStatusBanner(err instanceof Error ? err.message : String(err));
-                      }
-                    }}
-                  >
-                    Import Pack
-                  </button>
-                </div>
-                <div className="quota-grid">
-                  {petPacks.map((pk) => {
-                    const skinVal = `pack:${pk.manifest.id}`;
-                    const active = settings?.pet.skin === skinVal;
-                    return (
-                      <div key={pk.manifest.id} className="switch-row">
-                        <div>
-                          <div style={{ fontWeight: 600 }}>
-                            {lang === "zh" ? pk.manifest.name.zh : pk.manifest.name.en}
-                          </div>
-                          <div className="muted mono" style={{ fontSize: 10.5 }}>
-                            {pk.manifest.id} · {pk.manifest.renderer}
-                            {pk.primaryWebm ? ` · ${pk.primaryWebm}` : ""}
-                          </div>
-                        </div>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          <button
-                            type="button"
-                            className={`md-btn sm ${active ? "primary" : ""}`}
-                            onClick={() =>
-                              void updateSettings({
-                                pet: { ...(settings?.pet ?? { enabled: true, skin: skinVal, size: "md", x: -1, y: -1, autoBubble: true, showRing: true, interactive: true }), skin: skinVal },
-                              })
-                            }
-                          >
-                            {active ? "Active" : "Use"}
-                          </button>
-                          <button
-                            type="button"
-                            className="md-btn sm danger"
-                            onClick={async () => {
-                              if (!client) return;
-                              try {
-                                await client.deletePetPack(pk.manifest.id);
-                                await refreshAll(client);
-                              } catch (err) {
-                                setStatusBanner(err instanceof Error ? err.message : String(err));
-                              }
-                            }}
-                          >
-                            Del
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === "mesh" && (
-            <div className="two-col">
-              <div className="card">
-                <div className="card-head">
-                  <h2 className="card-title">{t(lang, "navMesh")}</h2>
-                  <span className="md-pill tabular">
-                    {meshStatus?.discovery.tailscaleOnline ? "Tailscale Online" : "LAN / Self-Signed TLS"}
-                  </span>
-                </div>
-                <div className="switch-row">
-                  <span>Environment ID</span>
-                  <span className="mono">{meshStatus?.environmentId ?? snapshot?.state.environmentId ?? "—"}</span>
-                </div>
-                <div className="switch-row">
-                  <span>Pinned TLS SHA-256</span>
-                  <span className="mono" style={{ fontSize: 10.5 }}>
-                    {meshStatus?.tlsPinSha256 ? `${meshStatus.tlsPinSha256.slice(0, 16)}…${meshStatus.tlsPinSha256.slice(-8)}` : "—"}
-                  </span>
-                </div>
-                <div className="switch-row">
-                  <span>WSS Mesh Port</span>
-                  <span className="mono tabular">{meshStatus?.meshPort ?? "—"}</span>
-                </div>
-                <div style={{ display: "flex", gap: 8, marginTop: 8, marginBottom: 8 }}>
-                  <button
-                    type="button"
-                    className="md-btn sm primary"
-                    onClick={async () => {
-                      if (!client) return;
-                      try {
-                        const qr = await client.createMeshPairQr(300);
-                        setMeshQr(qr);
-                      } catch (err) {
-                        setStatusBanner(err instanceof Error ? err.message : String(err));
-                      }
-                    }}
-                  >
-                    Generate #pair QR
-                  </button>
-                </div>
-                {meshQr && (
-                  <div className="card" style={{ marginBottom: 10 }}>
-                    <img
-                      alt="Mesh Pairing QR"
-                      src={`data:image/svg+xml;utf8,${encodeURIComponent(meshQr.qrSvg)}`}
-                      style={{ width: 164, height: 164, borderRadius: 8, background: "#fff", padding: 6 }}
-                    />
-                    <div className="mono muted" style={{ fontSize: 10.5, marginTop: 6, wordBreak: "break-all" }}>
-                      {meshQr.uri}
-                    </div>
-                  </div>
-                )}
-                <div className="reply-row">
-                  <input
-                    className="md-input"
-                    placeholder="Paste peer magpie-deck://pair#pair=... URI…"
-                    value={pairUriInput}
-                    onChange={(e) => setPairUriInput(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="md-btn sm primary"
-                    style={{ whiteSpace: "nowrap", flexShrink: 0 }}
-                    onClick={async () => {
-                      if (!client || !pairUriInput.trim()) return;
-                      try {
-                        await client.pairMeshUri(pairUriInput.trim());
-                        setPairUriInput("");
-                        await refreshAll(client);
-                      } catch (err) {
-                        setStatusBanner(err instanceof Error ? err.message : String(err));
-                      }
-                    }}
-                  >
-                    Pair Node
-                  </button>
-                </div>
-                <div className="quota-grid" style={{ marginTop: 8 }}>
-                  {meshPeers.map((item) => (
-                    <div key={item.peer.environmentId} className="switch-row">
-                      <div>
-                        <div style={{ fontWeight: 600 }}>{item.peer.hostLabel}</div>
-                        <div className="muted mono" style={{ fontSize: 10.5 }}>
-                          {item.peer.environmentId} · {item.connected ? "WSS Connected" : "Reconnecting"}
-                          {item.latencyMs != null ? ` · ${item.latencyMs}ms` : ""}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="md-btn sm danger"
-                        onClick={async () => {
-                          if (!client) return;
-                          try {
-                            await client.deleteMeshPeer(item.peer.environmentId);
-                            await refreshAll(client);
-                          } catch (err) {
-                            setStatusBanner(err instanceof Error ? err.message : String(err));
-                          }
-                        }}
-                      >
-                        Unpair
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="card">
-                <div className="card-head">
-                  <h2 className="card-title">Wearable Bridge (&lt; 512B Frame &amp; Tier-1)</h2>
-                  <span className="md-pill tabular">
-                    {wearableFrame ? `${wearableFrame.bytes} / 512 B` : "—"}
-                  </span>
-                </div>
-                <div className="switch-row">
-                  <span>Lowest Remaining Quota</span>
-                  <span className="mono tabular">
-                    {wearableFrame?.qMinKnown != null ? `${wearableFrame.qMinKnown}%` : "— (unknown)"}
-                  </span>
-                </div>
-                <div className="switch-row">
-                  <span>High-Risk Circuit Breaker (rk &gt;= 2)</span>
-                  <span className="md-pill ok">403 Enforced (Deny-Only on Wrist)</span>
-                </div>
-                {wearableFrame && (
-                  <pre className="ask-pre" style={{ marginTop: 8, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
-                    {wearableFrame.frameJson}
-                  </pre>
-                )}
-              </div>
-            </div>
-          )}
-
-          {tab === "im" && client && (
-            <ImBotPanel
-              client={client}
+          {section === "workspace" && workspaceSub === "pulse" && (
+            <ControlRoomPage
+              client={data.client}
               lang={lang}
-              onStatusMessage={(msg) => setStatusBanner(msg)}
+              snapshot={data.snapshot}
+              gatewayStatus={data.gatewayStatus}
+              rawSessionsCount={rawSessions.length}
+              sessions={sessions}
+              asks={asks}
+              instances={data.agentInstances}
+              collabRuns={data.collabRuns}
+              selectedEnv={selectedEnv}
+              onSelectEnv={setSelectedEnv}
+              nodeOptions={nodeOptions}
+              onDecideAsk={data.handleDecideAsk}
+              onNavigate={navigateByTab}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
             />
           )}
 
-          {tab === "plugins" && (
-            <div className="card">
-              <div className="card-head">
-                <h2 className="card-title">{t(lang, "navPlugins")}</h2>
-                <span className="md-pill tabular">{plugins.length}</span>
-              </div>
-              <div className="reply-row">
-                <input
-                  className="md-input"
-                  placeholder="Install external stdio-jsonrpc plugin folder (e.g. examples/external-echo-plugin)…"
-                  value={pluginDirInput}
-                  onChange={(e) => setPluginDirInput(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="md-btn sm primary"
-                  style={{ whiteSpace: "nowrap", flexShrink: 0 }}
-                  onClick={async () => {
-                    if (!client || !pluginDirInput.trim()) return;
-                    try {
-                      await client.installExternalPlugin(pluginDirInput.trim());
-                      setPluginDirInput("");
-                      await refreshAll(client);
-                    } catch (err) {
-                      setStatusBanner(err instanceof Error ? err.message : String(err));
-                    }
-                  }}
-                >
-                  Install RPC Plugin
-                </button>
-              </div>
-              <div className="plugin-grid">
-                {plugins.map((plug) => {
-                  const isActive = plug.state === "active";
-                  return (
-                    <div key={plug.id} className="switch-row">
-                      <div>
-                        <div style={{ fontWeight: 600 }}>
-                          {lang === "zh" ? plug.manifest.name.zh : plug.manifest.name.en}
-                        </div>
-                        <div className="muted mono" style={{ fontSize: 11 }}>
-                          {plug.id} · {plug.manifest.tier} · v{plug.manifest.version} ·{" "}
-                          {(plug.memoryBytesEstimate / 1_000_000).toFixed(1)} MB
-                        </div>
-                      </div>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        {plug.manifest.uiSlot && isActive && (
-                          <button
-                            type="button"
-                            className="md-btn sm"
-                            onClick={async () => {
-                              if (!client) return;
-                              try {
-                                const html = await client.getPluginUiSlotHtml(plug.id);
-                                setUiSlotHtml({
-                                  id: plug.id,
-                                  title:
-                                    lang === "zh"
-                                      ? plug.manifest.uiSlot!.title.zh
-                                      : plug.manifest.uiSlot!.title.en,
-                                  html,
-                                });
-                              } catch (err) {
-                                setStatusBanner(err instanceof Error ? err.message : String(err));
-                              }
-                            }}
-                          >
-                            Open Panel
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className={`md-btn sm ${isActive ? "ok" : ""}`}
-                          onClick={() => void handleTogglePlugin(plug.id, !isActive)}
-                        >
-                          {isActive ? "ACTIVE" : typeof plug.state === "string" ? plug.state.toUpperCase() : "FAILED"}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              {uiSlotHtml && (
-                <div className="card" style={{ marginTop: 10 }}>
-                  <div className="card-head">
-                    <h3 className="card-title">
-                      Sandboxed UI Slot: {uiSlotHtml.title} ({uiSlotHtml.id})
-                    </h3>
-                    <button
-                      type="button"
-                      className="md-btn sm"
-                      onClick={() => setUiSlotHtml(null)}
-                    >
-                      Close
-                    </button>
-                  </div>
-                  <iframe
-                    title={uiSlotHtml.id}
-                    sandbox="allow-scripts"
-                    srcDoc={injectStrictSlotCsp(uiSlotHtml.html)}
-                    style={{
-                      width: "100%",
-                      height: 160,
-                      border: "1px solid var(--line)",
-                      borderRadius: "var(--r-sm)",
-                      background: "var(--bg)",
-                    }}
-                  />
-                </div>
-              )}
-            </div>
+          {section === "workspace" && workspaceSub === "sessions" && (
+            <SessionsPage
+              client={data.client}
+              lang={lang}
+              snapshot={data.snapshot}
+              projects={data.projects}
+              modelCatalog={data.modelCatalog}
+              installedRuntimes={data.installedRuntimes}
+              llmProviders={data.llmProviders}
+              subscribeSessionStream={data.subscribeSessionStream}
+              onDecideAsk={data.handleDecideAsk}
+              initialSessionId={focusSessionId}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
           )}
 
-          {tab === "settings" && (
-            <div className="card">
-              <div className="card-head">
-                <h2 className="card-title">{t(lang, "navSettings")}</h2>
-              </div>
-              <div className="settings-grid">
-                <div className="field-row">
-                  <span>{t(lang, "hudModeLabel")}</span>
-                  <select
-                    className="md-select"
-                    value={settings?.hudMode ?? "bar"}
-                    onChange={(e) =>
-                      void updateSettings({ hudMode: e.target.value as HudMode })
-                    }
-                  >
-                    <option value="bar">Bar (Top Pill)</option>
-                    <option value="notch">Notch (Dual Wing)</option>
-                    <option value="orb">Orb (Concentric Rings)</option>
-                    <option value="dock">Dock (Side Strip)</option>
-                  </select>
-                </div>
+          {section === "workspace" && workspaceSub === "projects" && (
+            <ProjectsPage
+              client={data.client}
+              lang={lang}
+              projects={data.projects}
+              sessions={sessions}
+              startFolders={data.snapshot?.state.startFolders ?? {}}
+              initialProjectId={focusProjectId}
+              onRefreshProjects={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
 
-                <div className="field-row">
-                  <span>{t(lang, "themeLabel")}</span>
-                  <select
-                    className="md-select"
-                    value={theme}
-                    onChange={(e) =>
-                      void updateSettings({
-                        theme: e.target.value as "dark" | "light",
-                      })
-                    }
-                  >
-                    <option value="dark">{t(lang, "themeDark")}</option>
-                    <option value="light">{t(lang, "themeLight")}</option>
-                  </select>
-                </div>
+          {section === "agents" && (
+            <AgentsPage
+              client={data.client}
+              lang={lang}
+              snapshot={data.snapshot}
+              projects={data.projects}
+              instances={data.agentInstances}
+              definitions={data.agentDefinitions}
+              collabRuns={data.collabRuns}
+              installedRuntimes={data.installedRuntimes}
+              modelCatalog={data.modelCatalog}
+              llmProviders={data.llmProviders}
+              initialRunId={focusRunId}
+              onRefreshAgents={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
 
-                <div className="field-row">
-                  <span>{t(lang, "langLabel")}</span>
-                  <select
-                    className="md-select"
-                    value={lang}
-                    onChange={(e) =>
-                      void updateSettings({ language: e.target.value })
-                    }
-                  >
-                    <option value="zh">简体中文</option>
-                    <option value="en">English</option>
-                  </select>
-                </div>
+          {section === "devices" && devicesSub === "mesh" && (
+            <DevicesPage
+              client={data.client}
+              lang={lang}
+              environmentId={data.snapshot?.state.environmentId}
+              hostLabel={data.snapshot?.state.hostLabel}
+              meshStatus={data.meshStatus}
+              meshPeers={meshPeers}
+              wearableFrame={data.wearableFrame}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
 
-                <div className="switch-row">
-                  <span>{t(lang, "privacyLabel")}</span>
-                  <button
-                    type="button"
-                    className={`md-btn sm ${settings?.privacyMode ? "warn" : ""}`}
-                    onClick={() =>
-                      void updateSettings({ privacyMode: !settings?.privacyMode })
-                    }
-                  >
-                    {settings?.privacyMode ? "ON" : "OFF"}
-                  </button>
-                </div>
+          {section === "devices" && devicesSub === "gateway" && (
+            <GatewayPolicyCard
+              client={data.client}
+              lang={lang}
+              gatewayStatus={data.gatewayStatus}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
 
-                <div className="switch-row">
-                  <span>{t(lang, "autostartLabel")}</span>
-                  <button
-                    type="button"
-                    className={`md-btn sm ${autostartOn ? "ok" : ""}`}
-                    onClick={async () => {
-                      const next = await setAutostart(!autostartOn);
-                      setAutostartOn(next);
-                    }}
-                  >
-                    {autostartOn ? "ON" : "OFF"}
-                  </button>
-                </div>
+          {section === "ecosystem" && ecosystemSub === "bots" && (
+            <BotsPage
+              client={data.client}
+              lang={lang}
+              projects={data.projects}
+              bots={data.bots}
+              botGroups={data.botGroups}
+              llmProviders={data.llmProviders}
+              modelCatalog={data.modelCatalog}
+              asks={asks}
+              subscribeBotStream={data.subscribeBotStream}
+              initialBotId={focusBotId}
+              onNavigateTab={navigateByTab}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
 
-                <div className="field-row">
-                  <span>
-                    HUD Opacity ({Math.round((settings?.opacity ?? 0.92) * 100)}%)
-                  </span>
-                  <input
-                    type="range"
-                    min={0.55}
-                    max={1}
-                    step={0.05}
-                    value={settings?.opacity ?? 0.92}
-                    onChange={(e) =>
-                      void updateSettings({ opacity: Number(e.target.value) })
-                    }
-                  />
-                </div>
+          {section === "ecosystem" && ecosystemSub === "extensions" && (
+            <CapabilitiesPage
+              client={data.client}
+              lang={lang}
+              plugins={data.plugins}
+              petPacks={data.petPacks}
+              petsState={data.snapshot?.pets}
+              settings={settings}
+              onUpdateSettings={data.updateSettings}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
 
-                <div className="switch-row">
-                  <span>OBS / Screen Capture Hide</span>
-                  <button
-                    type="button"
-                    className={`md-btn sm ${hideFromCapture ? "warn" : ""}`}
-                    onClick={() => {
-                      const next = !hideFromCapture;
-                      setHideFromCapture(next);
-                      void sendStageMsg({ cmd: "set_hide_from_capture", hidden: next });
-                    }}
-                  >
-                    {hideFromCapture ? "HIDDEN" : "VISIBLE"}
-                  </button>
-                </div>
+          {section === "usage" && (
+            <UsagePage
+              client={data.client}
+              lang={lang}
+              period={period}
+              onChangePeriod={setPeriod}
+              snapshot={data.snapshot}
+              settings={settings}
+              intelResets={data.intelResets}
+              intelBriefing={data.intelBriefing}
+              intelDeals={data.intelDeals}
+              onUpdateSettings={data.updateSettings}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
 
-                <div className="switch-row">
-                  <span>Interactive Click-Through Lock</span>
-                  <button
-                    type="button"
-                    className={`md-btn sm ${clickThroughLocked ? "primary" : ""}`}
-                    onClick={() => {
-                      const next = !clickThroughLocked;
-                      setClickThroughLocked(next);
-                      void sendStageMsg({ cmd: "set_click_through_lock", locked: next });
-                    }}
-                  >
-                    {clickThroughLocked ? "LOCKED" : "PASS-THROUGH"}
-                  </button>
-                </div>
-
-                <div className="field-row">
-                  <span>Low-Conflict Hotkey Chord (non-Alt+1..9)</span>
-                  <div className="reply-row">
-                    <select
-                      className="md-select"
-                      value={settings?.hotkeys?.chord ?? "Ctrl+Alt+Shift"}
-                      onChange={(e) =>
-                        void updateSettings({
-                          hotkeys: {
-                            enabled: settings?.hotkeys?.enabled ?? true,
-                            chord: e.target.value,
-                            leader: settings?.hotkeys?.leader ?? "Alt+Shift+M",
-                            onlyWhenPending: settings?.hotkeys?.onlyWhenPending ?? true,
-                          },
-                        })
-                      }
-                    >
-                      <option value="Ctrl+Alt+Shift">Ctrl+Alt+Shift+1..9</option>
-                      <option value="Ctrl+Shift">Ctrl+Shift+1..9</option>
-                    </select>
-                    <button
-                      type="button"
-                      className={`md-btn sm ${settings?.hotkeys?.enabled !== false ? "ok" : ""}`}
-                      onClick={() =>
-                        void updateSettings({
-                          hotkeys: {
-                            enabled: !(settings?.hotkeys?.enabled ?? true),
-                            chord: settings?.hotkeys?.chord ?? "Ctrl+Alt+Shift",
-                            leader: settings?.hotkeys?.leader ?? "Alt+Shift+M",
-                            onlyWhenPending: settings?.hotkeys?.onlyWhenPending ?? true,
-                          },
-                        })
-                      }
-                    >
-                      {settings?.hotkeys?.enabled !== false ? "ON" : "OFF"}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="field-row">
-                  <span>{t(lang, "mirrorLabel")}</span>
-                  <div className="reply-row">
-                    <input
-                      className="md-input"
-                      placeholder="https://github.com/hongmaple0820/magpie-deck/releases/latest/download/latest.json"
-                      value={mirrorUrl}
-                      onChange={(e) => setMirrorUrl(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="md-btn sm primary"
-                      onClick={async () => {
-                        const res = await checkForUpdates(mirrorUrl);
-                        setUpdateInfo(res);
-                      }}
-                    >
-                      {t(lang, "checkUpdate")}
-                    </button>
-                  </div>
-                  {updateInfo && (
-                    <span className="muted" style={{ fontSize: 11 }}>
-                      {updateInfo.status}
-                      {updateInfo.version ? ` · v${updateInfo.version}` : ""}
-                      {updateInfo.message ? ` · ${updateInfo.message}` : ""}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
+          {section === "settings" && (
+            <SettingsPage
+              client={data.client}
+              lang={lang}
+              theme={theme}
+              settings={settings}
+              llmProviders={data.llmProviders}
+              autostartOn={data.autostartOn}
+              onAutostartChange={data.setAutostartOn}
+              onUpdateSettings={data.updateSettings}
+              onRefreshLlm={async () => {
+                if (data.client) await data.refreshLlmAndModels(data.client);
+              }}
+              onNotice={data.setStatusBanner}
+            />
           )}
         </div>
       </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        lang={lang}
+        navItems={paletteNavItems}
+        projects={data.projects}
+        sessions={rawSessions}
+        collabRuns={data.collabRuns}
+        bots={data.bots}
+        onClose={() => setPaletteOpen(false)}
+        onSelect={(target) => {
+          navigateByTab(
+            target.tab,
+            target.sessionId ?? target.projectId ?? target.runId ?? target.botId
+          );
+        }}
+      />
     </div>
   );
 };

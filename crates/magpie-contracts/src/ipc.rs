@@ -55,6 +55,35 @@ pub enum StageToTauriMsg {
         #[serde(rename = "expandedForDrag")]
         expanded_for_drag: bool,
     },
+    ResizeHud {
+        #[serde(rename = "monitorId")]
+        monitor_id: String,
+        #[serde(rename = "widthPx")]
+        width_px: f64,
+        #[serde(rename = "heightPx")]
+        height_px: f64,
+        #[serde(default)]
+        anchor: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+    },
+    MoveHud {
+        #[serde(rename = "monitorId")]
+        monitor_id: String,
+        #[serde(rename = "deltaX")]
+        delta_x: f64,
+        #[serde(rename = "deltaY")]
+        delta_y: f64,
+        #[serde(rename = "snapEdge", default)]
+        snap_edge: bool,
+        #[serde(rename = "autoOrient", default)]
+        auto_orient: bool,
+    },
+    SetAlwaysOnTop {
+        enabled: bool,
+    },
     RequestFocusForInput {
         reason: FocusReason,
     },
@@ -106,5 +135,12 @@ pub enum TauriToStageMsg {
     ForegroundScreenLuma {
         #[serde(rename = "avgLuma")]
         avg_luma: f32,
+    },
+    HudSnapped {
+        position: String,
+        #[serde(rename = "suggestedMode", default, skip_serializing_if = "Option::is_none")]
+        suggested_mode: Option<String>,
+        x: i32,
+        y: i32,
     },
 }

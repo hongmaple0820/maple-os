@@ -1,0 +1,569 @@
+use std::sync::Arc;
+
+use axum::extract::{Path as AxumPath, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use magpie_contracts::domain::BotGroupRecord;
+use magpie_im::{AutomationRule, BotProfile};
+use serde::Deserialize;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::bot_chat::{
+    dispatch_bot_action, send_bot_dm, send_bot_group_message, BotDispatchRequest,
+};
+use crate::server::{now_ms, AppState};
+
+pub async fn handle_list_bots(State(state): State<AppState>) -> impl IntoResponse {
+    let bots = state
+        .bots
+        .lock()
+        .map(|c| c.list_bots())
+        .unwrap_or_default();
+    Json(json!({
+        "at": now_ms(),
+        "bots": bots,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveBotBody {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default = "default_bot_role")]
+    pub role: String,
+    #[serde(default)]
+    pub default_project_id: Option<String>,
+    #[serde(default)]
+    pub default_agent_def_id: Option<String>,
+    #[serde(default)]
+    pub provider_id: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub avatar_skin: Option<String>,
+    #[serde(default)]
+    pub auto_memory: Option<bool>,
+    #[serde(default)]
+    pub channels: Option<Vec<String>>,
+    #[serde(default)]
+    pub soul_md: Option<String>,
+    #[serde(default)]
+    pub memory_md: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
+fn default_bot_role() -> String {
+    "assistant".to_string()
+}
+
+pub async fn handle_save_bot(
+    State(state): State<AppState>,
+    Json(body): Json<SaveBotBody>,
+) -> Response {
+    let name = body.name.trim().to_string();
+    if name.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "bot name must not be empty" })),
+        )
+            .into_response();
+    }
+    let id = body
+        .id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("bot_{}", Uuid::new_v4().simple()));
+
+    let bots_arc = Arc::clone(&state.bots);
+    let bus = state.event_bus.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let mut center = bots_arc.lock().map_err(|_| "bots lock poisoned".to_string())?;
+        let existing = center.get_bot(&id);
+        let profile = BotProfile {
+            id: id.clone(),
+            name,
+            role: body.role.trim().to_string(),
+            default_project_id: body
+                .default_project_id
+                .or_else(|| existing.as_ref().and_then(|e| e.default_project_id.clone())),
+            default_agent_def_id: body
+                .default_agent_def_id
+                .or_else(|| existing.as_ref().and_then(|e| e.default_agent_def_id.clone())),
+            provider_id: match body.provider_id {
+                Some(s) => (!s.trim().is_empty()).then(|| s.trim().to_string()),
+                None => existing.as_ref().and_then(|e| e.provider_id.clone()),
+            },
+            model: match body.model {
+                Some(s) => (!s.trim().is_empty()).then(|| s.trim().to_string()),
+                None => existing.as_ref().and_then(|e| e.model.clone()),
+            },
+            reasoning_effort: match body.reasoning_effort {
+                Some(s) => (!s.trim().is_empty()).then(|| s.trim().to_string()),
+                None => existing.as_ref().and_then(|e| e.reasoning_effort.clone()),
+            },
+            avatar_skin: match body.avatar_skin {
+                Some(s) => (!s.trim().is_empty()).then(|| s.trim().to_string()),
+                None => existing.as_ref().and_then(|e| e.avatar_skin.clone()),
+            },
+            auto_memory: body
+                .auto_memory
+                .unwrap_or_else(|| existing.as_ref().is_some_and(|e| e.auto_memory)),
+            channels: body
+                .channels
+                .unwrap_or_else(|| existing.as_ref().map(|e| e.channels.clone()).unwrap_or_default()),
+            enabled: body
+                .enabled
+                .unwrap_or_else(|| existing.as_ref().is_none_or(|e| e.enabled)),
+            soul_md: body
+                .soul_md
+                .unwrap_or_else(|| existing.as_ref().map(|e| e.soul_md.clone()).unwrap_or_default()),
+            memory_md: body
+                .memory_md
+                .unwrap_or_else(|| existing.as_ref().map(|e| e.memory_md.clone()).unwrap_or_default()),
+            created_at: existing.as_ref().map(|e| e.created_at).unwrap_or(0),
+            updated_at: 0,
+        };
+        center.save_bot(profile)
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("spawn_blocking failed: {e}")));
+
+    match res {
+        Ok(bot) => {
+            bus.publish_with_meta(
+                "bots",
+                Some(&bot.id),
+                json!({ "action": "bot-saved", "bot": bot }),
+                None,
+            );
+            Json(json!({ "ok": true, "bot": bot })).into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_delete_bot(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let res = state
+        .bots
+        .lock()
+        .map_err(|_| "bots lock poisoned".to_string())
+        .and_then(|mut c| c.delete_bot(&id));
+    match res {
+        Ok(deleted) => {
+            state.event_bus.publish_with_meta(
+                "bots",
+                Some(&id),
+                json!({ "action": "bot-deleted", "id": id, "deleted": deleted }),
+                None,
+            );
+            Json(json!({ "ok": true, "deleted": deleted })).into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_bot_history(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> impl IntoResponse {
+    let entries = state
+        .bots
+        .lock()
+        .map(|c| c.list_memory_history(&id))
+        .unwrap_or_default();
+    Json(json!({
+        "at": now_ms(),
+        "entries": entries,
+    }))
+}
+
+pub async fn handle_list_automations(State(state): State<AppState>) -> impl IntoResponse {
+    let (rules, runs) = state
+        .bots
+        .lock()
+        .map(|c| (c.list_automations(), c.list_automation_runs(None)))
+        .unwrap_or_default();
+    Json(json!({
+        "at": now_ms(),
+        "rules": rules,
+        "runs": runs,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveAutomationBody {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub bot_id: String,
+    pub name: String,
+    pub schedule: String,
+    #[serde(default)]
+    pub precheck_cmd: Option<String>,
+    pub action_kind: String,
+    #[serde(default)]
+    pub target_project_id: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
+pub async fn handle_save_automation(
+    State(state): State<AppState>,
+    Json(body): Json<SaveAutomationBody>,
+) -> Response {
+    let id = body
+        .id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("auto_{}", Uuid::new_v4().simple()));
+
+    let res = state
+        .bots
+        .lock()
+        .map_err(|_| "bots lock poisoned".to_string())
+        .and_then(|mut c| {
+            let existing = c.list_automations().into_iter().find(|r| r.id == id);
+            let rule = AutomationRule {
+                id: id.clone(),
+                bot_id: body.bot_id.trim().to_string(),
+                name: body.name.trim().to_string(),
+                schedule: body.schedule.trim().to_string(),
+                precheck_cmd: body.precheck_cmd,
+                action_kind: body.action_kind.trim().to_string(),
+                target_project_id: body.target_project_id,
+                enabled: body.enabled.unwrap_or(true),
+                last_run_at: existing.as_ref().and_then(|r| r.last_run_at),
+                last_status: existing.as_ref().and_then(|r| r.last_status.clone()),
+                last_output: existing.and_then(|r| r.last_output),
+            };
+            c.save_automation(rule)
+        });
+
+    match res {
+        Ok(rule) => {
+            state.event_bus.publish_with_meta(
+                "bots",
+                Some(&rule.id),
+                json!({ "action": "automation-saved", "rule": rule }),
+                None,
+            );
+            Json(json!({ "ok": true, "rule": rule })).into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_run_automation_now(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let bots_arc = Arc::clone(&state.bots);
+    let rule_id = id.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let mut center = bots_arc.lock().map_err(|_| "bots lock poisoned".to_string())?;
+        center.run_automation_now(&rule_id)
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("spawn_blocking failed: {e}")));
+
+    match res {
+        Ok(run) => {
+            state.event_bus.publish_with_meta(
+                "bots",
+                Some(&id),
+                json!({ "action": "automation-run", "run": run }),
+                None,
+            );
+            Json(json!({ "ok": true, "run": run })).into_response()
+        }
+        Err(err) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_delete_automation(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let res = state
+        .bots
+        .lock()
+        .map_err(|_| "bots lock poisoned".to_string())
+        .and_then(|mut c| c.delete_automation(&id));
+    match res {
+        Ok(deleted) => {
+            state.event_bus.publish_with_meta(
+                "bots",
+                Some(&id),
+                json!({ "action": "automation-deleted", "id": id, "deleted": deleted }),
+                None,
+            );
+            Json(json!({ "ok": true, "deleted": deleted })).into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+// --- Campaign 2: Bot Private Chat, Memory Append, Group Chat & Task Dispatch ---
+
+pub async fn handle_list_bot_messages(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> impl IntoResponse {
+    let messages = state
+        .storage
+        .list_bot_chat_messages("dm", &id, 200)
+        .unwrap_or_default();
+    Json(json!({ "at": now_ms(), "messages": messages }))
+}
+
+pub async fn handle_clear_bot_messages(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> impl IntoResponse {
+    let cleared = state.storage.clear_bot_chat_messages("dm", &id).unwrap_or(0);
+    state.event_bus.publish_with_meta(
+        "bots",
+        Some(&id),
+        json!({ "action": "messages-cleared", "roomKind": "dm", "roomId": id }),
+        None,
+    );
+    Json(json!({ "ok": true, "cleared": cleared }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChatBody {
+    pub text: String,
+    #[serde(default)]
+    pub provider_id: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+pub async fn handle_bot_dm_chat(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<BotChatBody>,
+) -> Response {
+    match send_bot_dm(state, id, body.text, body.provider_id, body.model).await {
+        Ok((user_turn, reply_message_id)) => Json(json!({
+            "ok": true,
+            "userTurn": user_turn,
+            "replyMessageId": reply_message_id,
+        }))
+        .into_response(),
+        Err((code, err)) => (code, Json(err)).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppendMemoryBody {
+    pub note: String,
+}
+
+pub async fn handle_bot_append_memory(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<AppendMemoryBody>,
+) -> Response {
+    let bots_arc = Arc::clone(&state.bots);
+    let bid = id.clone();
+    let note = body.note;
+    let res = tokio::task::spawn_blocking(move || {
+        let mut center = bots_arc.lock().map_err(|_| "bots lock poisoned".to_string())?;
+        center.append_memory(&bid, &note)
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("spawn_blocking failed: {e}")));
+
+    match res {
+        Ok(bot) => {
+            state.event_bus.publish_with_meta(
+                "bots",
+                Some(&bot.id),
+                json!({ "action": "memory-committed", "bot": bot }),
+                None,
+            );
+            Json(json!({ "ok": true, "bot": bot })).into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_list_bot_groups(State(state): State<AppState>) -> impl IntoResponse {
+    let groups = state.storage.list_bot_groups().unwrap_or_default();
+    Json(json!({ "at": now_ms(), "groups": groups }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveBotGroupBody {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub topic: Option<String>,
+    #[serde(default)]
+    pub member_bot_ids: Vec<String>,
+    #[serde(default)]
+    pub default_project_id: Option<String>,
+    #[serde(default)]
+    pub max_rounds: Option<u32>,
+    #[serde(default)]
+    pub routing_mode: Option<String>,
+}
+
+pub async fn handle_save_bot_group(
+    State(state): State<AppState>,
+    Json(body): Json<SaveBotGroupBody>,
+) -> Response {
+    let name = body.name.trim().to_string();
+    if name.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "group name must not be empty" })),
+        )
+            .into_response();
+    }
+    let grp = BotGroupRecord {
+        id: body
+            .id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("bgrp_{}", Uuid::new_v4().simple())),
+        name,
+        topic: body.topic.unwrap_or_default().trim().to_string(),
+        member_bot_ids: body.member_bot_ids,
+        default_project_id: body
+            .default_project_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        max_rounds: body.max_rounds.unwrap_or(4).clamp(1, 8),
+        routing_mode: body
+            .routing_mode
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "mention-or-auto".to_string()),
+        created_at: 0,
+        updated_at: 0,
+    };
+    match state.storage.upsert_bot_group(grp) {
+        Ok(saved) => {
+            state.event_bus.publish_with_meta(
+                "bots",
+                Some(&saved.id),
+                json!({ "action": "group-saved", "group": saved }),
+                None,
+            );
+            Json(json!({ "ok": true, "group": saved })).into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_delete_bot_group(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> impl IntoResponse {
+    let deleted = state.storage.delete_bot_group(&id).unwrap_or(false);
+    state.event_bus.publish_with_meta(
+        "bots",
+        Some(&id),
+        json!({ "action": "group-deleted", "id": id, "deleted": deleted }),
+        None,
+    );
+    Json(json!({ "ok": true, "deleted": deleted }))
+}
+
+pub async fn handle_list_group_messages(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> impl IntoResponse {
+    let messages = state
+        .storage
+        .list_bot_chat_messages("group", &id, 200)
+        .unwrap_or_default();
+    Json(json!({ "at": now_ms(), "messages": messages }))
+}
+
+pub async fn handle_clear_group_messages(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> impl IntoResponse {
+    let cleared = state
+        .storage
+        .clear_bot_chat_messages("group", &id)
+        .unwrap_or(0);
+    state.event_bus.publish_with_meta(
+        "bots",
+        Some(&id),
+        json!({ "action": "messages-cleared", "roomKind": "group", "roomId": id }),
+        None,
+    );
+    Json(json!({ "ok": true, "cleared": cleared }))
+}
+
+pub async fn handle_group_chat(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<BotChatBody>,
+) -> Response {
+    match send_bot_group_message(state, id, body.text).await {
+        Ok((user_turn, responders)) => Json(json!({
+            "ok": true,
+            "userTurn": user_turn,
+            "responders": responders,
+        }))
+        .into_response(),
+        Err((code, err)) => (code, Json(err)).into_response(),
+    }
+}
+
+pub async fn handle_bot_dispatch(
+    State(state): State<AppState>,
+    Json(body): Json<BotDispatchRequest>,
+) -> Response {
+    match dispatch_bot_action(state, body).await {
+        Ok(val) => Json(val).into_response(),
+        Err((code, err)) => (code, Json(err)).into_response(),
+    }
+}

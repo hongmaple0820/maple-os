@@ -17,6 +17,7 @@ export interface UpdateCheckResult {
   version?: string;
   notes?: string;
   endpoint?: string;
+  downloadUrl?: string;
   message?: string;
 }
 
@@ -112,6 +113,16 @@ export async function checkForUpdates(mirrorBase?: string): Promise<UpdateCheckR
   return invoke<UpdateCheckResult>("check_for_updates", {
     mirrorBase: mirrorBase?.trim() || null,
   });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+  if (isTauriRuntime()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("open_external_url", { url });
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 export async function onTauriStageEvent(

@@ -1,9 +1,15 @@
+pub mod capabilities;
 pub mod external_rpc;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub use capabilities::{
+    McpRegistry, McpScope, McpServerEntry, McpTransport, SkillEntry, SkillsManager,
+};
 
 use magpie_contracts::plugin::{
     validate_plugin_manifest, LocalizedText, PluginManifest, PluginPermission, PluginTier,
@@ -96,6 +102,41 @@ impl DeckPlugin for BuiltinModulePlugin {
     }
 }
 
+const MAX_AUDIT_ENTRIES: usize = 200;
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn required_permission_for_method(method: &str) -> Option<(PluginPermission, &'static str)> {
+    if method.starts_with("sessions.") {
+        Some((PluginPermission::SessionsRead, "sessions:read"))
+    } else if method.starts_with("pets.") {
+        Some((PluginPermission::PetStageControl, "pet:stage-control"))
+    } else if method.starts_with("approvals.") {
+        Some((PluginPermission::ApprovalsRead, "approvals:read"))
+    } else if method.starts_with("network.") {
+        Some((PluginPermission::NetworkOutbound, "network:outbound"))
+    } else {
+        None
+    }
+}
+
+/// Bounded capability & lifecycle audit log entry recorded by [`PluginRegistry`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginAuditEntry {
+    pub ts_ms: u64,
+    pub plugin_id: String,
+    pub method: String,
+    pub permission: String,
+    pub outcome: String,
+    pub detail: String,
+}
+
 struct RegisteredEntry {
     plugin: Box<dyn DeckPlugin>,
     manifest: PluginManifest,
@@ -108,6 +149,7 @@ struct RegisteredEntry {
 pub struct PluginRegistry {
     order: Vec<String>,
     entries: HashMap<String, RegisteredEntry>,
+    audit_entries: VecDeque<PluginAuditEntry>,
 }
 
 impl PluginRegistry {
@@ -167,34 +209,84 @@ impl PluginRegistry {
         }
     }
 
+    fn push_audit(
+        &mut self,
+        plugin_id: &str,
+        method: &str,
+        permission: &str,
+        outcome: &str,
+        detail: impl Into<String>,
+    ) {
+        if self.audit_entries.len() >= MAX_AUDIT_ENTRIES {
+            self.audit_entries.pop_front();
+        }
+        self.audit_entries.push_back(PluginAuditEntry {
+            ts_ms: now_ms(),
+            plugin_id: plugin_id.to_string(),
+            method: method.to_string(),
+            permission: permission.to_string(),
+            outcome: outcome.to_string(),
+            detail: detail.into(),
+        });
+    }
+
+    pub fn audit_log(&self) -> Vec<PluginAuditEntry> {
+        self.audit_entries.iter().cloned().collect()
+    }
+
     /// Enables or disables a plugin at runtime and returns its updated health snapshot.
     pub fn toggle(&mut self, plugin_id: &str, enabled: bool) -> Result<PluginHealth, String> {
-        let entry = self
-            .entries
-            .get_mut(plugin_id)
-            .ok_or_else(|| format!("plugin `{plugin_id}` not found"))?;
-        if enabled {
-            match entry.plugin.start() {
-                Ok(()) => {
-                    entry.state = PluginState::Active;
-                    entry.last_error = None;
-                }
-                Err(err) => {
-                    entry.state = PluginState::Failed(err.clone());
-                    entry.last_error = Some(err.clone());
-                    return Err(err);
+        let res = {
+            let entry = self
+                .entries
+                .get_mut(plugin_id)
+                .ok_or_else(|| format!("plugin `{plugin_id}` not found"));
+            match entry {
+                Err(err) => Err(err),
+                Ok(entry) => {
+                    if enabled {
+                        match entry.plugin.start() {
+                            Ok(()) => {
+                                entry.state = PluginState::Active;
+                                entry.last_error = None;
+                                Ok(Self::health_of(entry))
+                            }
+                            Err(err) => {
+                                entry.state = PluginState::Failed(err.clone());
+                                entry.last_error = Some(err.clone());
+                                Err(err)
+                            }
+                        }
+                    } else if let Err(err) = entry.plugin.stop() {
+                        entry.state = PluginState::Failed(err.clone());
+                        entry.last_error = Some(err.clone());
+                        Err(err)
+                    } else {
+                        entry.state = PluginState::Disabled;
+                        entry.last_error = None;
+                        Ok(Self::health_of(entry))
+                    }
                 }
             }
-        } else {
-            entry.plugin.stop().map_err(|err| {
-                entry.state = PluginState::Failed(err.clone());
-                entry.last_error = Some(err.clone());
-                err
-            })?;
-            entry.state = PluginState::Disabled;
-            entry.last_error = None;
+        };
+
+        match &res {
+            Ok(_) => self.push_audit(
+                plugin_id,
+                "lifecycle.toggle",
+                "lifecycle",
+                "ok",
+                format!("enabled={enabled}"),
+            ),
+            Err(err) => self.push_audit(
+                plugin_id,
+                "lifecycle.toggle",
+                "lifecycle",
+                "error",
+                err.clone(),
+            ),
         }
-        Ok(Self::health_of(entry))
+        res
     }
 
     /// Checks whether a plugin is currently active.
@@ -220,8 +312,32 @@ impl PluginRegistry {
         deck_home: &Path,
         source_dir: &Path,
     ) -> Result<PluginHealth, String> {
-        let installed_dir = external_rpc::install_plugin_dir(deck_home, source_dir)?;
-        let plugin = external_rpc::ExternalRpcPlugin::from_dir(installed_dir)?;
+        let installed_dir = match external_rpc::install_plugin_dir(deck_home, source_dir) {
+            Ok(dir) => dir,
+            Err(err) => {
+                self.push_audit(
+                    "external.unknown",
+                    "lifecycle.install",
+                    "lifecycle",
+                    "error",
+                    err.clone(),
+                );
+                return Err(err);
+            }
+        };
+        let plugin = match external_rpc::ExternalRpcPlugin::from_dir(installed_dir) {
+            Ok(p) => p,
+            Err(err) => {
+                self.push_audit(
+                    "external.unknown",
+                    "lifecycle.install",
+                    "lifecycle",
+                    "error",
+                    err.clone(),
+                );
+                return Err(err);
+            }
+        };
         let id = plugin.manifest().id.clone();
         if self.entries.contains_key(&id) {
             if let Some(prev) = self.entries.get_mut(&id) {
@@ -230,7 +346,17 @@ impl PluginRegistry {
             self.entries.remove(&id);
             self.order.retain(|x| x != &id);
         }
-        self.register(Box::new(plugin))?;
+        if let Err(err) = self.register(Box::new(plugin)) {
+            self.push_audit(&id, "lifecycle.install", "lifecycle", "error", err.clone());
+            return Err(err);
+        }
+        self.push_audit(
+            &id,
+            "lifecycle.install",
+            "lifecycle",
+            "ok",
+            format!("installed from {}", source_dir.display()),
+        );
         self.toggle(&id, true)
     }
 
@@ -258,30 +384,68 @@ impl PluginRegistry {
         }
     }
 
-    /// Invokes a JSON-RPC method on a registered external plugin with crash isolation.
+    /// Invokes a JSON-RPC method on a registered plugin with capability enforcement, crash isolation, and audit logging.
     pub fn call_plugin_rpc(
         &mut self,
         plugin_id: &str,
         method: &str,
         params: Value,
     ) -> Result<Value, String> {
-        let entry = self
-            .entries
-            .get_mut(plugin_id)
-            .ok_or_else(|| format!("plugin `{plugin_id}` not found"))?;
-        if !matches!(entry.state, PluginState::Active) {
-            return Err(format!("plugin `{plugin_id}` is not active"));
+        let req_perm = required_permission_for_method(method);
+        let perm_label = req_perm.map(|(_, s)| s).unwrap_or("none");
+
+        let (has_perm, is_active) = {
+            let Some(entry) = self.entries.get(plugin_id) else {
+                let err = format!("plugin `{plugin_id}` not found");
+                self.push_audit(plugin_id, method, perm_label, "error", err.clone());
+                return Err(err);
+            };
+            let perm_ok = match req_perm {
+                Some((perm, _)) => entry.manifest.permissions.contains(&perm),
+                None => true,
+            };
+            (perm_ok, matches!(entry.state, PluginState::Active))
+        };
+
+        if !has_perm {
+            let err = format!(
+                "PERMISSION_DENIED: plugin `{plugin_id}` lacks `{perm_label}` permission for `{method}`"
+            );
+            self.push_audit(plugin_id, method, perm_label, "denied", err.clone());
+            return Err(err);
         }
-        match entry.plugin.call_jsonrpc(method, params) {
-            Ok(res) => Ok(res),
-            Err(err) => {
-                if err.contains("exited") || err.contains("crashed") || err.contains("stdout closed") {
-                    entry.state = PluginState::Failed(err.clone());
-                    entry.last_error = Some(err.clone());
+
+        if !is_active {
+            let err = format!("plugin `{plugin_id}` is not active");
+            self.push_audit(plugin_id, method, perm_label, "error", err.clone());
+            return Err(err);
+        }
+
+        let rpc_res = {
+            let entry = self
+                .entries
+                .get_mut(plugin_id)
+                .ok_or_else(|| format!("plugin `{plugin_id}` not found"))?;
+            match entry.plugin.call_jsonrpc(method, params) {
+                Ok(res) => Ok(res),
+                Err(err) => {
+                    if err.contains("exited")
+                        || err.contains("crashed")
+                        || err.contains("stdout closed")
+                    {
+                        entry.state = PluginState::Failed(err.clone());
+                        entry.last_error = Some(err.clone());
+                    }
+                    Err(err)
                 }
-                Err(err)
             }
+        };
+
+        match &rpc_res {
+            Ok(_) => self.push_audit(plugin_id, method, perm_label, "ok", "rpc ok"),
+            Err(err) => self.push_audit(plugin_id, method, perm_label, "error", err.clone()),
         }
+        rpc_res
     }
 
     /// Safely reads the sandboxed UI slot HTML file of an installed plugin.
@@ -494,5 +658,85 @@ mod tests {
         assert_eq!(restarted.state, PluginState::Active);
         reg.shutdown_all();
         let _ = std::fs::remove_dir_all(&deck_home);
+    }
+
+    #[test]
+    fn capability_permission_enforcement_and_bounded_audit_log() {
+        struct RpcMockPlugin {
+            manifest: PluginManifest,
+        }
+        impl DeckPlugin for RpcMockPlugin {
+            fn manifest(&self) -> PluginManifest {
+                self.manifest.clone()
+            }
+            fn start(&mut self) -> Result<(), String> {
+                Ok(())
+            }
+            fn stop(&mut self) -> Result<(), String> {
+                Ok(())
+            }
+            fn memory_bytes_estimate(&self) -> u64 {
+                512
+            }
+            fn call_jsonrpc(&mut self, method: &str, _params: Value) -> Result<Value, String> {
+                Ok(serde_json::json!({ "ok": true, "method": method }))
+            }
+        }
+
+        let mut reg = PluginRegistry::new();
+        let manifest = builtin_manifest(
+            "test.sessions-only",
+            "Sessions Only",
+            "仅会话只读",
+            vec![PluginPermission::SessionsRead],
+            true,
+        );
+        reg.register(Box::new(RpcMockPlugin { manifest })).unwrap();
+        reg.toggle("test.sessions-only", true).unwrap();
+
+        // Allowed capability
+        let ok = reg
+            .call_plugin_rpc("test.sessions-only", "sessions.list", serde_json::json!({}))
+            .unwrap();
+        assert_eq!(ok["ok"], true);
+
+        // Missing capabilities -> PERMISSION_DENIED and logged to audit_log
+        for (method, expected_perm) in [
+            ("pets.say", "pet:stage-control"),
+            ("approvals.decide", "approvals:read"),
+            ("network.fetch", "network:outbound"),
+        ] {
+            let err = reg
+                .call_plugin_rpc("test.sessions-only", method, serde_json::json!({}))
+                .unwrap_err();
+            assert!(
+                err.starts_with("PERMISSION_DENIED:"),
+                "expected PERMISSION_DENIED for {method}, got {err}"
+            );
+            assert!(err.contains(expected_perm));
+        }
+
+        let log = reg.audit_log();
+        assert_eq!(log.len(), 5);
+        assert_eq!(log[0].method, "lifecycle.toggle");
+        assert_eq!(log[0].outcome, "ok");
+        assert_eq!(log[1].method, "sessions.list");
+        assert_eq!(log[1].outcome, "ok");
+        assert_eq!(log[2].outcome, "denied");
+        assert_eq!(log[2].permission, "pet:stage-control");
+        assert_eq!(log[3].outcome, "denied");
+        assert_eq!(log[3].permission, "approvals:read");
+        assert_eq!(log[4].outcome, "denied");
+        assert_eq!(log[4].permission, "network:outbound");
+
+        // Verify bounded cap of 200 entries
+        for i in 0..210 {
+            let _ = reg.call_plugin_rpc(
+                "test.sessions-only",
+                "sessions.list",
+                serde_json::json!({ "i": i }),
+            );
+        }
+        assert_eq!(reg.audit_log().len(), 200);
     }
 }
