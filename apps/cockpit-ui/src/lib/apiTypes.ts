@@ -975,6 +975,37 @@ export interface LaunchWorkflowPayload {
   runScaleGateCheck?: boolean;
 }
 
+export type DeviceTaskAction =
+  | "capture_ui_tree"
+  | "list_apps"
+  | "get_notifications"
+  | "launch_app"
+  | "open_deeplink"
+  | "execute_action"
+  | "read_clipboard"
+  | "write_clipboard";
+
+export interface DeviceTaskDispatchPayload {
+  action: DeviceTaskAction;
+  params?: Record<string, unknown>;
+  summary?: string;
+  timeoutMs?: number;
+}
+
+export interface DeviceTaskRpcOutcome {
+  requestId: string;
+  ok: boolean;
+  status: "completed" | "denied" | "failed" | "unsupported" | string;
+  code?: string | null;
+  result?: Record<string, unknown> | null;
+  error?: string | null;
+}
+
+export interface DeviceTaskDispatchResponse {
+  ok: boolean;
+  outcome: DeviceTaskRpcOutcome;
+}
+
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,

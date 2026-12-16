@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { PeerDeviceTaskPanel } from "../components/PeerDeviceTaskPanel";
 import type {
   MeshPairQrPayload,
   MeshStatusPayload,
@@ -62,6 +63,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
   const [pairUriInput, setPairUriInput] = useState("");
   const [outbox, setOutbox] = useState<OutboxEntry[]>([]);
   const [loadingOutbox, setLoadingOutbox] = useState(false);
+  const [expandedTaskPeers, setExpandedTaskPeers] = useState<Record<string, boolean>>({});
 
   const loadOutbox = useCallback(async () => {
     if (!client) return;
@@ -267,34 +269,59 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
             {meshPeers.map((item) => {
               const role = item.snapshot?.authorityRole || "execution-host";
               const isExec = role === "execution-host";
+              const isAndroid = role === "android-companion";
               const peerQuotas = summarizePeerQuotas(item.snapshot?.quotas);
+              const envId = item.peer.environmentId;
+              const panelOpen =
+                expandedTaskPeers[envId] ?? (isAndroid || item.connected);
               return (
-                <div key={item.peer.environmentId} className="session-card">
+                <div key={envId} className="session-card">
                   <div className="session-top">
                     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <strong>{item.peer.hostLabel}</strong>
                       <span className={`md-pill ${isExec ? "live" : "purple"}`}>
-                        {isExec ? "Execution Host" : "Control Client"}
+                        {isAndroid
+                          ? "Android Companion"
+                          : isExec
+                            ? "Execution Host"
+                            : "Control Client"}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      className="md-btn sm danger"
-                      onClick={async () => {
-                        if (!client) return;
-                        try {
-                          await client.deleteMeshPeer(item.peer.environmentId);
-                          await onRefresh();
-                        } catch (err) {
-                          onNotice(err instanceof Error ? err.message : String(err));
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`md-btn sm ${panelOpen ? "primary" : ""}`}
+                        onClick={() =>
+                          setExpandedTaskPeers((prev) => ({ ...prev, [envId]: !panelOpen }))
                         }
-                      }}
-                    >
-                      {zh ? "解绑" : "Unpair"}
-                    </button>
+                      >
+                        {panelOpen
+                          ? zh
+                            ? "收起控机"
+                            : "Hide Tasks"
+                          : zh
+                            ? "受控任务"
+                            : "Device Tasks"}
+                      </button>
+                      <button
+                        type="button"
+                        className="md-btn sm danger"
+                        onClick={async () => {
+                          if (!client) return;
+                          try {
+                            await client.deleteMeshPeer(envId);
+                            await onRefresh();
+                          } catch (err) {
+                            onNotice(err instanceof Error ? err.message : String(err));
+                          }
+                        }}
+                      >
+                        {zh ? "解绑" : "Unpair"}
+                      </button>
+                    </div>
                   </div>
                   <div className="muted mono" style={{ fontSize: 10.5 }}>
-                    {item.peer.environmentId} ·{" "}
+                    {envId} ·{" "}
                     {item.connected ? "WSS Connected" : "Reconnecting"}
                     {item.latencyMs != null ? ` · ${item.latencyMs}ms` : ""}
                     {item.snapshot?.epoch != null
@@ -309,6 +336,16 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                         </span>
                       ))}
                     </div>
+                  )}
+                  {panelOpen && (
+                    <PeerDeviceTaskPanel
+                      client={client}
+                      lang={lang}
+                      envId={envId}
+                      hostLabel={item.peer.hostLabel}
+                      connected={item.connected}
+                      onNotice={onNotice}
+                    />
                   )}
                 </div>
               );

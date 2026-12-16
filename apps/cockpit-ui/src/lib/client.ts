@@ -29,6 +29,8 @@ import type {
   CreateSessionPayload,
   DecideCollabGatePayload,
   DecisionGate,
+  DeviceTaskDispatchPayload,
+  DeviceTaskDispatchResponse,
   DiffFileItem,
   DispatchCollabPayload,
   FilePreviewPayload,
@@ -504,6 +506,19 @@ export class DeckClient {
     return this.request<{ ok: boolean }>(`/api/mesh/peers/${encodeURIComponent(envId)}`, {
       method: "DELETE",
     });
+  }
+
+  dispatchDeviceTask(
+    envId: string,
+    body: DeviceTaskDispatchPayload
+  ): Promise<DeviceTaskDispatchResponse> {
+    return this.request<DeviceTaskDispatchResponse>(
+      `/api/mesh/peers/${encodeURIComponent(envId)}/device-task`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
   }
 
   getWearableFrame(): Promise<WearableFramePayload> {
