@@ -25,6 +25,7 @@ import {
 import { t, type Lang } from "../lib/i18n";
 import { jumpToSessionWindow } from "../lib/tauriBridge";
 import type { SessionStreamEvent } from "../lib/useCockpitData";
+import { FilePreviewer } from "../components/FilePreviewer";
 import { SessionGatewayToolsDrawer } from "../components/SessionGatewayToolsDrawer";
 import { WorkbenchPanel } from "../components/WorkbenchPanel";
 
@@ -48,7 +49,7 @@ interface SessionsPageProps {
   onNotice: (msg: string) => void;
 }
 
-type WorkspaceMode = "chat" | "pty" | "workbench" | "tools";
+type WorkspaceMode = "chat" | "pty" | "files" | "workbench" | "tools";
 
 const PAGE_LIMIT = 50;
 const DAY_MS = 86_400_000;
@@ -960,6 +961,13 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
               </button>
               <button
                 type="button"
+                className={`md-mode-tab${mode === "files" ? " active" : ""}`}
+                onClick={() => setMode("files")}
+              >
+                {zh ? "文件预览" : "Files"}
+              </button>
+              <button
+                type="button"
                 className={`md-mode-tab${mode === "workbench" ? " active" : ""}`}
                 onClick={() => setMode("workbench")}
               >
@@ -1233,6 +1241,24 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
                   </div>
                 </div>
                 <div ref={termContainerRef} className="md-pty-term" />
+              </div>
+            )}
+
+            {mode === "files" && (
+              <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+                <FilePreviewer
+                  client={client}
+                  lang={lang}
+                  rootPath={activeSession.worktreePath || activeSession.projectPath || ""}
+                  onAttachFile={(relPath) => {
+                    setAttachments((prev) => (prev.includes(relPath) ? prev : [...prev, relPath]));
+                    setMode("chat");
+                    onNotice(
+                      zh ? `已引用文件到对话：${relPath}` : `Attached file to chat: ${relPath}`
+                    );
+                  }}
+                  onNotice={onNotice}
+                />
               </div>
             )}
 

@@ -30,6 +30,8 @@ import type {
   DecisionGate,
   DiffFileItem,
   DispatchCollabPayload,
+  FilePreviewPayload,
+  FileTreeEntry,
   GatewayPermissionLevel,
   GatewayPolicy,
   GatewayPolicyUpdatePayload,
@@ -1123,6 +1125,28 @@ export class DeckClient {
   getGatewayInvocation(id: string): Promise<{ ok: boolean; invocation: GatewayToolInvocationRecord }> {
     return this.request<{ ok: boolean; invocation: GatewayToolInvocationRecord }>(
       `/api/gateway/invocations/${encodeURIComponent(id)}`
+    );
+  }
+
+  listFilesTree(
+    root: string,
+    limit = 300
+  ): Promise<{ ok: boolean; at: number; root: string; count: number; entries: FileTreeEntry[] }> {
+    return this.request<{
+      ok: boolean;
+      at: number;
+      root: string;
+      count: number;
+      entries: FileTreeEntry[];
+    }>(`/api/files/tree?root=${encodeURIComponent(root)}&limit=${limit}`);
+  }
+
+  previewFile(
+    root: string,
+    path: string
+  ): Promise<{ ok: boolean; at: number; preview: FilePreviewPayload }> {
+    return this.request<{ ok: boolean; at: number; preview: FilePreviewPayload }>(
+      `/api/files/preview?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
     );
   }
 

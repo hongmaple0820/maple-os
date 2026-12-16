@@ -2,6 +2,7 @@ pub mod agents;
 pub mod bots;
 pub mod capabilities;
 pub mod collab;
+pub mod files;
 pub mod gateway;
 pub mod im;
 pub mod llm;
@@ -317,6 +318,8 @@ pub fn protected_router() -> Router<AppState> {
             "/api/gateway/invocations/{id}",
             get(gateway::handle_get_gateway_invocation),
         )
+        .route("/api/files/tree", get(files::handle_files_tree))
+        .route("/api/files/preview", get(files::handle_files_preview))
         .route(
             "/api/plugins/audit",
             get(capabilities::handle_plugin_audit_log),

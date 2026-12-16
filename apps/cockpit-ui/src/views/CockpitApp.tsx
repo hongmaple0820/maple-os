@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { CommandPalette } from "../components/CommandPalette";
+import { GatewayPolicyCard } from "../components/GatewayPolicyCard";
 import type { HudSettings } from "../contracts/types";
 import { normalizeLang, t } from "../lib/i18n";
 import { toggleWindow } from "../lib/tauriBridge";
@@ -14,27 +15,19 @@ import { SessionsPage } from "../pages/SessionsPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { UsagePage } from "../pages/UsagePage";
 
-const NavIcon: React.FC<{ id: NavTabId }> = ({ id }) => {
+type PrimaryWorkspaceId = "workspace" | "agents" | "devices" | "ecosystem";
+type ShellSectionId = PrimaryWorkspaceId | "usage" | "settings";
+type WorkspaceSubTab = "pulse" | "sessions" | "projects";
+type DevicesSubTab = "mesh" | "gateway";
+type EcosystemSubTab = "bots" | "extensions";
+
+const WorkspaceIcon: React.FC<{ id: ShellSectionId }> = ({ id }) => {
   switch (id) {
-    case "overview":
+    case "workspace":
       return (
         <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-          <rect x="3" y="3" width="7" height="7" rx="1.5" />
-          <rect x="14" y="3" width="7" height="7" rx="1.5" />
-          <rect x="3" y="14" width="7" height="7" rx="1.5" />
-          <rect x="14" y="14" width="7" height="7" rx="1.5" />
-        </svg>
-      );
-    case "projects":
-      return (
-        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
-        </svg>
-      );
-    case "sessions":
-      return (
-        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-          <path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6Z" />
+          <rect x="3" y="3" width="18" height="18" rx="2.5" />
+          <path d="M9 3v18M9 12h12" />
         </svg>
       );
     case "agents":
@@ -46,25 +39,19 @@ const NavIcon: React.FC<{ id: NavTabId }> = ({ id }) => {
           <path d="M8.2 7.2 15.8 7.2M7.5 8.2 10.8 15.8M16.5 8.2 13.2 15.8" />
         </svg>
       );
-    case "bots":
-      return (
-        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-          <rect x="4" y="7" width="16" height="12" rx="3" />
-          <path d="M12 3v4M9 12h.01M15 12h.01M9 16h6" strokeLinecap="round" />
-        </svg>
-      );
-    case "capabilities":
-      return (
-        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-          <path d="M12 3 14.6 8.5 20.5 9.3 16.2 13.4 17.3 19.3 12 16.4 6.7 19.3 7.8 13.4 3.5 9.3 9.4 8.5 12 3Z" />
-        </svg>
-      );
     case "devices":
       return (
         <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
           <rect x="3" y="4" width="13" height="10" rx="2" />
           <rect x="15" y="10" width="6" height="10" rx="1.5" />
           <path d="M7 18h4" strokeLinecap="round" />
+        </svg>
+      );
+    case "ecosystem":
+      return (
+        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <rect x="4" y="7" width="16" height="12" rx="3" />
+          <path d="M12 3v4M9 12h.01M15 12h.01M9 16h6" strokeLinecap="round" />
         </svg>
       );
     case "usage":
@@ -84,7 +71,11 @@ const NavIcon: React.FC<{ id: NavTabId }> = ({ id }) => {
 };
 
 export const CockpitApp: React.FC = () => {
-  const [tab, setTab] = useState<NavTabId>("overview");
+  const [section, setSection] = useState<ShellSectionId>("workspace");
+  const [workspaceSub, setWorkspaceSub] = useState<WorkspaceSubTab>("pulse");
+  const [devicesSub, setDevicesSub] = useState<DevicesSubTab>("mesh");
+  const [ecosystemSub, setEcosystemSub] = useState<EcosystemSubTab>("bots");
+
   const [focusProjectId, setFocusProjectId] = useState<string | null>(null);
   const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
   const [focusRunId, setFocusRunId] = useState<string | null>(null);
@@ -100,6 +91,7 @@ export const CockpitApp: React.FC = () => {
   const data = useCockpitData(period);
   const settings: HudSettings | undefined = data.snapshot?.settings;
   const lang = normalizeLang(settings?.language);
+  const zh = lang === "zh";
   const theme: "dark" | "light" =
     settings?.theme === "light"
       ? "light"
@@ -183,20 +175,111 @@ export const CockpitApp: React.FC = () => {
     [data.agentInstances]
   );
 
-  const primaryNav: { id: NavTabId; label: string; badge?: number }[] = [
-    { id: "overview", label: t(lang, "navOverview"), badge: asks.length || undefined },
-    { id: "projects", label: t(lang, "navProjects"), badge: data.projects.length || undefined },
-    { id: "sessions", label: t(lang, "navSessions"), badge: activeCount || undefined },
-    { id: "agents", label: t(lang, "navAgents"), badge: runningInstancesCount || undefined },
-    { id: "bots", label: t(lang, "navBots"), badge: data.bots.length + data.botGroups.length || undefined },
-    { id: "capabilities", label: t(lang, "navCapabilities"), badge: data.plugins.length || undefined },
-    { id: "devices", label: t(lang, "navDevices"), badge: meshPeers.length || undefined },
+  // Maps legacy NavTabId jumps (from ControlRoom, BotsPage, CommandPalette) into the 4-workspace architecture
+  const navigateByTab = (nextTab: NavTabId, targetId?: string) => {
+    switch (nextTab) {
+      case "overview":
+        setSection("workspace");
+        setWorkspaceSub("pulse");
+        break;
+      case "sessions":
+        if (targetId) setFocusSessionId(targetId);
+        setSection("workspace");
+        setWorkspaceSub("sessions");
+        break;
+      case "projects":
+        if (targetId) setFocusProjectId(targetId);
+        setSection("workspace");
+        setWorkspaceSub("projects");
+        break;
+      case "agents":
+        if (targetId) setFocusRunId(targetId);
+        setSection("agents");
+        break;
+      case "devices":
+        setSection("devices");
+        setDevicesSub("mesh");
+        break;
+      case "bots":
+        if (targetId) setFocusBotId(targetId);
+        setSection("ecosystem");
+        setEcosystemSub("bots");
+        break;
+      case "capabilities":
+        setSection("ecosystem");
+        setEcosystemSub("extensions");
+        break;
+      case "usage":
+        setSection("usage");
+        break;
+      case "settings":
+        setSection("settings");
+        break;
+    }
+  };
+
+  // 4 Core Workspaces (consolidated from 9 flat admin tabs)
+  const primaryWorkspaces: {
+    id: PrimaryWorkspaceId;
+    label: string;
+    subtitle: string;
+    badge?: number;
+    badgeTone?: "warn" | "live";
+  }[] = [
+    {
+      id: "workspace",
+      label: zh ? "工作台" : "Workspace",
+      subtitle: zh ? "总览 · 会话 · 项目" : "Pulse · Sessions · Projects",
+      badge: asks.length || activeCount || undefined,
+      badgeTone: asks.length > 0 ? "warn" : "live",
+    },
+    {
+      id: "agents",
+      label: zh ? "Agent 与工作流" : "Agents & Workflows",
+      subtitle: zh ? "编排 · 实例 · 模板" : "Collab · Instances · Templates",
+      badge: runningInstancesCount || data.collabRuns.length || undefined,
+      badgeTone: "live",
+    },
+    {
+      id: "devices",
+      label: zh ? "设备与网关" : "Devices & Gateway",
+      subtitle: zh ? "Mesh · 手机 · MCP 权限" : "Mesh · Mobile · MCP Policy",
+      badge: meshPeers.length || data.gatewayStatus?.exposedToolCount || undefined,
+    },
+    {
+      id: "ecosystem",
+      label: zh ? "Bot 与扩展" : "Bots & Extensions",
+      subtitle: zh ? "渠道 · Skills · 插件" : "Channels · Skills · Plugins",
+      badge: data.bots.length + data.botGroups.length || undefined,
+    },
   ];
-  const utilityNav: { id: NavTabId; label: string }[] = [
+
+  const utilityNav: { id: "usage" | "settings"; label: string }[] = [
     { id: "usage", label: t(lang, "navUsage") },
     { id: "settings", label: t(lang, "navSettings") },
   ];
-  const allNav = [...primaryNav, ...utilityNav];
+
+  const paletteNavItems: { id: NavTabId; label: string; badge?: number }[] = [
+    { id: "overview", label: zh ? "工作台 / 总览脉搏" : "Workspace / Pulse", badge: asks.length || undefined },
+    { id: "sessions", label: zh ? "工作台 / 统一会话与文件" : "Workspace / Sessions & Files", badge: activeCount || undefined },
+    { id: "projects", label: zh ? "工作台 / 项目空间" : "Workspace / Projects", badge: data.projects.length || undefined },
+    { id: "agents", label: zh ? "Agent 与工作流" : "Agents & Workflows", badge: runningInstancesCount || undefined },
+    { id: "devices", label: zh ? "设备与原生 MCP 网关" : "Devices & Native MCP Gateway", badge: meshPeers.length || undefined },
+    { id: "bots", label: zh ? "Bot 与扩展 / Bot 渠道" : "Ecosystem / Bot Channels", badge: data.bots.length || undefined },
+    { id: "capabilities", label: zh ? "Bot 与扩展 / Skills 与插件" : "Ecosystem / Skills & Plugins", badge: data.plugins.length || undefined },
+    { id: "usage", label: t(lang, "navUsage") },
+    { id: "settings", label: t(lang, "navSettings") },
+  ];
+
+  const headerTitle = useMemo(() => {
+    if (section === "workspace") return zh ? "工作台" : "Workspace";
+    if (section === "agents") return zh ? "Agent 与工作流" : "Agents & Workflows";
+    if (section === "devices") return zh ? "设备与网关" : "Devices & Gateway";
+    if (section === "ecosystem") return zh ? "Bot 与扩展" : "Bots & Extensions";
+    if (section === "usage") return t(lang, "navUsage");
+    return t(lang, "navSettings");
+  }, [section, zh, lang]);
+
   const refresh = async () => {
     if (data.client) await data.refreshAll(data.client);
   };
@@ -212,26 +295,44 @@ export const CockpitApp: React.FC = () => {
             </svg>
           </div>
           <div style={{ minWidth: 0 }}>
-            <div className="brand-title">{t(lang, "brandTitle")}</div>
-            <div className="brand-sub">{t(lang, "brandSub")}</div>
+            <div className="brand-title">MapleOS</div>
+            <div className="brand-sub">{zh ? "AI Native 协同工作站" : "AI Native Workstation"}</div>
           </div>
         </div>
 
-        <nav className="nav-list" aria-label="Primary">
-          {primaryNav.map((item) => (
-            <button key={item.id} type="button" className={`nav-item ${tab === item.id ? "active" : ""}`} onClick={() => setTab(item.id)}>
+        <nav className="nav-list" aria-label="Primary Workspaces">
+          {primaryWorkspaces.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`nav-item nav-ws-item ${section === item.id ? "active" : ""}`}
+              onClick={() => setSection(item.id)}
+            >
               <span className="nav-item-label">
-                <NavIcon id={item.id} />
-                <span>{item.label}</span>
+                <WorkspaceIcon id={item.id} />
+                <span className="nav-ws-copy">
+                  <span className="nav-ws-title">{item.label}</span>
+                  <span className="nav-ws-sub">{item.subtitle}</span>
+                </span>
               </span>
-              {item.badge !== undefined && <span className="md-pill tabular-nums">{item.badge}</span>}
+              {item.badge !== undefined && (
+                <span className={`md-pill tabular-nums ${item.badgeTone ?? ""}`}>
+                  {item.badge}
+                </span>
+              )}
             </button>
           ))}
+
           <div className="nav-divider">{t(lang, "utilityLabel")}</div>
           {utilityNav.map((item) => (
-            <button key={item.id} type="button" className={`nav-item ${tab === item.id ? "active" : ""}`} onClick={() => setTab(item.id)}>
+            <button
+              key={item.id}
+              type="button"
+              className={`nav-item ${section === item.id ? "active" : ""}`}
+              onClick={() => setSection(item.id)}
+            >
               <span className="nav-item-label">
-                <NavIcon id={item.id} />
+                <WorkspaceIcon id={item.id} />
                 <span>{item.label}</span>
               </span>
             </button>
@@ -251,22 +352,123 @@ export const CockpitApp: React.FC = () => {
                 <i className={`conn-dot ${data.connected ? "" : "off"}`} />
                 <span className="host-name">{data.connected ? t(lang, "connected") : t(lang, "offline")}</span>
               </span>
+              {data.gatewayStatus?.policy && (
+                <span className="md-pill mono" style={{ fontSize: 9.5 }}>
+                  {data.gatewayStatus.policy.activeLevel}
+                </span>
+              )}
             </div>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="md-btn sm" onClick={() => void toggleWindow("hud")}>{t(lang, "openHud")}</button>
-            <button type="button" className="md-btn sm" onClick={() => void toggleWindow("pet-strip")}>{t(lang, "openPetStrip")}</button>
+            <button type="button" className="md-btn sm" onClick={() => void toggleWindow("hud")}>
+              {t(lang, "openHud")}
+            </button>
+            <button type="button" className="md-btn sm" onClick={() => void toggleWindow("pet-strip")}>
+              {t(lang, "openPetStrip")}
+            </button>
           </div>
         </div>
       </aside>
 
       <main className="cockpit-main">
         <header className="cockpit-header">
-          <h1 className="header-title">{allNav.find((n) => n.id === tab)?.label}</h1>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flexWrap: "wrap" }}>
+            <h1 className="header-title">{headerTitle}</h1>
+
+            {section === "workspace" && (
+              <div className="ws-subbar" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceSub === "pulse"}
+                  className={`ws-subbtn ${workspaceSub === "pulse" ? "active" : ""}`}
+                  onClick={() => setWorkspaceSub("pulse")}
+                >
+                  {zh ? "总览脉搏" : "Pulse"}
+                  {asks.length > 0 && <span className="md-pill warn tabular-nums">{asks.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceSub === "sessions"}
+                  className={`ws-subbtn ${workspaceSub === "sessions" ? "active" : ""}`}
+                  onClick={() => setWorkspaceSub("sessions")}
+                >
+                  {zh ? "统一会话与文件" : "Sessions & Files"}
+                  {activeCount > 0 && <span className="md-pill live tabular-nums">{activeCount}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceSub === "projects"}
+                  className={`ws-subbtn ${workspaceSub === "projects" ? "active" : ""}`}
+                  onClick={() => setWorkspaceSub("projects")}
+                >
+                  {zh ? "项目空间" : "Projects"}
+                  {data.projects.length > 0 && <span className="md-pill tabular-nums">{data.projects.length}</span>}
+                </button>
+              </div>
+            )}
+
+            {section === "devices" && (
+              <div className="ws-subbar" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={devicesSub === "mesh"}
+                  className={`ws-subbtn ${devicesSub === "mesh" ? "active" : ""}`}
+                  onClick={() => setDevicesSub("mesh")}
+                >
+                  {zh ? "多设备 Mesh 与穿戴" : "Mesh & Wearables"}
+                  {meshPeers.length > 0 && <span className="md-pill tabular-nums">{meshPeers.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={devicesSub === "gateway"}
+                  className={`ws-subbtn ${devicesSub === "gateway" ? "active" : ""}`}
+                  onClick={() => setDevicesSub("gateway")}
+                >
+                  {zh ? "原生 MCP 网关" : "Native MCP Gateway"}
+                  {data.gatewayStatus && (
+                    <span className={`md-pill ${data.gatewayStatus.enabled ? "ok" : "warn"} mono`}>
+                      {data.gatewayStatus.policy.activeLevel}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {section === "ecosystem" && (
+              <div className="ws-subbar" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={ecosystemSub === "bots"}
+                  className={`ws-subbtn ${ecosystemSub === "bots" ? "active" : ""}`}
+                  onClick={() => setEcosystemSub("bots")}
+                >
+                  {zh ? "Bot 渠道中心" : "Bot Channels"}
+                  {data.bots.length > 0 && <span className="md-pill tabular-nums">{data.bots.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={ecosystemSub === "extensions"}
+                  className={`ws-subbtn ${ecosystemSub === "extensions" ? "active" : ""}`}
+                  onClick={() => setEcosystemSub("extensions")}
+                >
+                  {zh ? "技能、MCP 与插件" : "Skills, MCP & Plugins"}
+                  {data.plugins.length > 0 && <span className="md-pill tabular-nums">{data.plugins.length}</span>}
+                </button>
+              </div>
+            )}
+          </div>
+
           <div className="header-actions">
             {!data.connected && (
               <span className="md-pill bad">
-                {lang === "zh" ? "SSE 离线重连中…" : "SSE Reconnecting…"}
+                {zh ? "SSE 离线重连中…" : "SSE Reconnecting…"}
               </span>
             )}
             {data.statusBanner && (
@@ -302,7 +504,7 @@ export const CockpitApp: React.FC = () => {
         </header>
 
         <div className="cockpit-body">
-          {tab === "overview" && (
+          {section === "workspace" && workspaceSub === "pulse" && (
             <ControlRoomPage
               client={data.client}
               lang={lang}
@@ -317,29 +519,13 @@ export const CockpitApp: React.FC = () => {
               onSelectEnv={setSelectedEnv}
               nodeOptions={nodeOptions}
               onDecideAsk={data.handleDecideAsk}
-              onNavigate={(nextTab, targetId) => {
-                if (nextTab === "sessions" && targetId) setFocusSessionId(targetId);
-                if (nextTab === "agents" && targetId) setFocusRunId(targetId);
-                if (nextTab === "projects" && targetId) setFocusProjectId(targetId);
-                setTab(nextTab);
-              }}
+              onNavigate={navigateByTab}
               onRefresh={refresh}
               onNotice={data.setStatusBanner}
             />
           )}
-          {tab === "projects" && (
-            <ProjectsPage
-              client={data.client}
-              lang={lang}
-              projects={data.projects}
-              sessions={sessions}
-              startFolders={data.snapshot?.state.startFolders ?? {}}
-              initialProjectId={focusProjectId}
-              onRefreshProjects={refresh}
-              onNotice={data.setStatusBanner}
-            />
-          )}
-          {tab === "sessions" && (
+
+          {section === "workspace" && workspaceSub === "sessions" && (
             <SessionsPage
               client={data.client}
               lang={lang}
@@ -355,7 +541,21 @@ export const CockpitApp: React.FC = () => {
               onNotice={data.setStatusBanner}
             />
           )}
-          {tab === "agents" && (
+
+          {section === "workspace" && workspaceSub === "projects" && (
+            <ProjectsPage
+              client={data.client}
+              lang={lang}
+              projects={data.projects}
+              sessions={sessions}
+              startFolders={data.snapshot?.state.startFolders ?? {}}
+              initialProjectId={focusProjectId}
+              onRefreshProjects={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
+
+          {section === "agents" && (
             <AgentsPage
               client={data.client}
               lang={lang}
@@ -372,41 +572,8 @@ export const CockpitApp: React.FC = () => {
               onNotice={data.setStatusBanner}
             />
           )}
-          {tab === "bots" && (
-            <BotsPage
-              client={data.client}
-              lang={lang}
-              projects={data.projects}
-              bots={data.bots}
-              botGroups={data.botGroups}
-              llmProviders={data.llmProviders}
-              modelCatalog={data.modelCatalog}
-              asks={asks}
-              subscribeBotStream={data.subscribeBotStream}
-              initialBotId={focusBotId}
-              onNavigateTab={(nextTab, targetId) => {
-                if (nextTab === "sessions" && targetId) setFocusSessionId(targetId);
-                if (nextTab === "agents" && targetId) setFocusRunId(targetId);
-                setTab(nextTab);
-              }}
-              onRefresh={refresh}
-              onNotice={data.setStatusBanner}
-            />
-          )}
-          {tab === "capabilities" && (
-            <CapabilitiesPage
-              client={data.client}
-              lang={lang}
-              plugins={data.plugins}
-              petPacks={data.petPacks}
-              petsState={data.snapshot?.pets}
-              settings={settings}
-              onUpdateSettings={data.updateSettings}
-              onRefresh={refresh}
-              onNotice={data.setStatusBanner}
-            />
-          )}
-          {tab === "devices" && (
+
+          {section === "devices" && devicesSub === "mesh" && (
             <DevicesPage
               client={data.client}
               lang={lang}
@@ -419,7 +586,50 @@ export const CockpitApp: React.FC = () => {
               onNotice={data.setStatusBanner}
             />
           )}
-          {tab === "usage" && (
+
+          {section === "devices" && devicesSub === "gateway" && (
+            <GatewayPolicyCard
+              client={data.client}
+              lang={lang}
+              gatewayStatus={data.gatewayStatus}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
+
+          {section === "ecosystem" && ecosystemSub === "bots" && (
+            <BotsPage
+              client={data.client}
+              lang={lang}
+              projects={data.projects}
+              bots={data.bots}
+              botGroups={data.botGroups}
+              llmProviders={data.llmProviders}
+              modelCatalog={data.modelCatalog}
+              asks={asks}
+              subscribeBotStream={data.subscribeBotStream}
+              initialBotId={focusBotId}
+              onNavigateTab={navigateByTab}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
+
+          {section === "ecosystem" && ecosystemSub === "extensions" && (
+            <CapabilitiesPage
+              client={data.client}
+              lang={lang}
+              plugins={data.plugins}
+              petPacks={data.petPacks}
+              petsState={data.snapshot?.pets}
+              settings={settings}
+              onUpdateSettings={data.updateSettings}
+              onRefresh={refresh}
+              onNotice={data.setStatusBanner}
+            />
+          )}
+
+          {section === "usage" && (
             <UsagePage
               client={data.client}
               lang={lang}
@@ -435,7 +645,8 @@ export const CockpitApp: React.FC = () => {
               onNotice={data.setStatusBanner}
             />
           )}
-          {tab === "settings" && (
+
+          {section === "settings" && (
             <SettingsPage
               client={data.client}
               lang={lang}
@@ -457,18 +668,17 @@ export const CockpitApp: React.FC = () => {
       <CommandPalette
         open={paletteOpen}
         lang={lang}
-        navItems={allNav}
+        navItems={paletteNavItems}
         projects={data.projects}
         sessions={rawSessions}
         collabRuns={data.collabRuns}
         bots={data.bots}
         onClose={() => setPaletteOpen(false)}
         onSelect={(target) => {
-          if (target.projectId) setFocusProjectId(target.projectId);
-          if (target.sessionId) setFocusSessionId(target.sessionId);
-          if (target.runId) setFocusRunId(target.runId);
-          if (target.botId) setFocusBotId(target.botId);
-          setTab(target.tab);
+          navigateByTab(
+            target.tab,
+            target.sessionId ?? target.projectId ?? target.runId ?? target.botId
+          );
         }}
       />
     </div>

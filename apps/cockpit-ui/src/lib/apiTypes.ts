@@ -879,6 +879,28 @@ export interface GatewayToolCallOutcome {
   ask?: ApprovalAsk | null;
 }
 
+export interface FileTreeEntry {
+  path: string;
+  name: string;
+  isDir: boolean;
+  size: number;
+  ext?: string | null;
+}
+
+export interface FilePreviewPayload {
+  path: string;
+  name: string;
+  kind: "markdown" | "json" | "code" | "text" | "image" | "pdf" | "audio" | "video" | "binary" | string;
+  mimeType: string;
+  language?: string | null;
+  sizeBytes: number;
+  truncated: boolean;
+  lineCount?: number | null;
+  content?: string | null;
+  dataUrl?: string | null;
+  note?: string | null;
+}
+
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,

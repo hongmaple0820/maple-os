@@ -1,14 +1,12 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { FilePreviewer } from "../components/FilePreviewer";
+import { WorkbenchPanel } from "../components/WorkbenchPanel";
 import type { ProjectRecord } from "../contracts/types";
 import type { ScannedSessionItem } from "../lib/apiTypes";
 import { DeckClient } from "../lib/client";
 import { fmtClientLabel, phaseBadgeClass } from "../lib/format";
 import { t, type Lang } from "../lib/i18n";
 import { jumpToSessionWindow } from "../lib/tauriBridge";
-
-const WorkbenchPanel = React.lazy(() =>
-  import("../components/WorkbenchPanel").then((m) => ({ default: m.WorkbenchPanel }))
-);
 
 interface ProjectsPageProps {
   client: DeckClient | null;
@@ -21,7 +19,7 @@ interface ProjectsPageProps {
   onNotice: (msg: string) => void;
 }
 
-type ProjectTab = "workbench" | "sessions" | "budget";
+type ProjectTab = "files" | "workbench" | "sessions" | "budget";
 
 function folderBasename(p: string): string {
   const parts = p.replace(/[\\/]+$/, "").split(/[\\/]/);
@@ -40,7 +38,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 }) => {
   const zh = lang === "zh";
   const [selectedId, setSelectedId] = useState<string>(initialProjectId ?? "");
-  const [subTab, setSubTab] = useState<ProjectTab>("workbench");
+  const [subTab, setSubTab] = useState<ProjectTab>("files");
   const [name, setName] = useState("");
   const [rootPath, setRootPath] = useState("");
   const [repoKind, setRepoKind] = useState("git");
@@ -268,6 +266,13 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                 <div className="tab-strip">
                   <button
                     type="button"
+                    className={`md-btn sm ${subTab === "files" ? "primary" : ""}`}
+                    onClick={() => setSubTab("files")}
+                  >
+                    {zh ? "文件预览" : "Files"}
+                  </button>
+                  <button
+                    type="button"
                     className={`md-btn sm ${subTab === "workbench" ? "primary" : ""}`}
                     onClick={() => setSubTab("workbench")}
                   >
@@ -306,14 +311,24 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
               </div>
             </div>
 
-            {subTab === "workbench" && (
-              <Suspense fallback={<div className="muted">Loading Workbench…</div>}>
-                <WorkbenchPanel
+            {subTab === "files" && (
+              <div style={{ minHeight: 460, display: "flex" }}>
+                <FilePreviewer
                   client={client}
-                  defaultRepo={selectedProject.rootPath}
+                  lang={lang}
+                  rootPath={selectedProject.rootPath}
                   onNotice={onNotice}
                 />
-              </Suspense>
+              </div>
+            )}
+
+            {subTab === "workbench" && (
+              <WorkbenchPanel
+                client={client}
+                lang={lang}
+                defaultRepo={selectedProject.rootPath}
+                onNotice={onNotice}
+              />
             )}
 
             {subTab === "sessions" && (
