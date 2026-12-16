@@ -2,6 +2,7 @@ pub mod agents;
 pub mod bots;
 pub mod capabilities;
 pub mod collab;
+pub mod gateway;
 pub mod im;
 pub mod llm;
 pub mod mesh;
@@ -296,6 +297,25 @@ pub fn protected_router() -> Router<AppState> {
         .route(
             "/api/mcp/servers/{id}",
             delete(capabilities::handle_delete_mcp_server),
+        )
+        .route(
+            "/mcp",
+            axum::routing::post(gateway::handle_mcp_post).delete(gateway::handle_mcp_delete),
+        )
+        .route("/api/gateway/status", get(gateway::handle_gateway_status))
+        .route(
+            "/api/gateway/policy",
+            get(gateway::handle_get_gateway_policy).post(gateway::handle_save_gateway_policy),
+        )
+        .route("/api/gateway/tools", get(gateway::handle_gateway_tools))
+        .route("/api/gateway/call", post(gateway::handle_gateway_call))
+        .route(
+            "/api/gateway/invocations",
+            get(gateway::handle_list_gateway_invocations),
+        )
+        .route(
+            "/api/gateway/invocations/{id}",
+            get(gateway::handle_get_gateway_invocation),
         )
         .route(
             "/api/plugins/audit",

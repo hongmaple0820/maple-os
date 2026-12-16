@@ -25,6 +25,7 @@ import {
 import { t, type Lang } from "../lib/i18n";
 import { jumpToSessionWindow } from "../lib/tauriBridge";
 import type { SessionStreamEvent } from "../lib/useCockpitData";
+import { SessionGatewayToolsDrawer } from "../components/SessionGatewayToolsDrawer";
 import { WorkbenchPanel } from "../components/WorkbenchPanel";
 
 interface SessionsPageProps {
@@ -47,7 +48,7 @@ interface SessionsPageProps {
   onNotice: (msg: string) => void;
 }
 
-type WorkspaceMode = "chat" | "pty" | "workbench";
+type WorkspaceMode = "chat" | "pty" | "workbench" | "tools";
 
 const PAGE_LIMIT = 50;
 const DAY_MS = 86_400_000;
@@ -964,6 +965,13 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
               >
                 {t(lang, "sessionModeWorkbench")}
               </button>
+              <button
+                type="button"
+                className={`md-mode-tab${mode === "tools" ? " active" : ""}`}
+                onClick={() => setMode("tools")}
+              >
+                {zh ? "受控工具" : "Gateway Tools"}
+              </button>
             </div>
 
             {isMtime && (
@@ -1237,6 +1245,22 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
                   onNotice={onNotice}
                 />
               </div>
+            )}
+
+            {mode === "tools" && (
+              <SessionGatewayToolsDrawer
+                client={client}
+                lang={lang}
+                sessionId={activeSession.id}
+                projectPath={activeSession.projectPath || ""}
+                sessionAsks={activeAsks}
+                onDecideAsk={onDecideAsk}
+                onInvocationFinished={async () => {
+                  await loadTranscript(activeSession.id);
+                  await onRefresh();
+                }}
+                onNotice={onNotice}
+              />
             )}
           </div>
         )}

@@ -30,6 +30,14 @@ import type {
   DecisionGate,
   DiffFileItem,
   DispatchCollabPayload,
+  GatewayPermissionLevel,
+  GatewayPolicy,
+  GatewayPolicyUpdatePayload,
+  GatewayStatusPayload,
+  GatewayToolCallOutcome,
+  GatewayToolCallPayload,
+  GatewayToolDescriptor,
+  GatewayToolInvocationRecord,
   HealthPayload,
   HudSnapshotPayload,
   ImBindCodePayload,
@@ -1056,6 +1064,66 @@ export class DeckClient {
 
   listPluginAudit(): Promise<{ at: number; entries: PluginAuditEntry[] }> {
     return this.request<{ at: number; entries: PluginAuditEntry[] }>("/api/plugins/audit");
+  }
+
+  getGatewayStatus(): Promise<GatewayStatusPayload> {
+    return this.request<GatewayStatusPayload>("/api/gateway/status");
+  }
+
+  getGatewayPolicy(): Promise<{ at: number; policy: GatewayPolicy }> {
+    return this.request<{ at: number; policy: GatewayPolicy }>("/api/gateway/policy");
+  }
+
+  saveGatewayPolicy(
+    body: GatewayPolicyUpdatePayload
+  ): Promise<{ ok: boolean; policy: GatewayPolicy }> {
+    return this.request<{ ok: boolean; policy: GatewayPolicy }>("/api/gateway/policy", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  listGatewayTools(includeBlocked = false): Promise<{
+    at: number;
+    activeLevel: GatewayPermissionLevel;
+    maxLevel: GatewayPermissionLevel;
+    count: number;
+    tools: GatewayToolDescriptor[];
+  }> {
+    const qs = includeBlocked ? "?includeBlocked=true" : "";
+    return this.request<{
+      at: number;
+      activeLevel: GatewayPermissionLevel;
+      maxLevel: GatewayPermissionLevel;
+      count: number;
+      tools: GatewayToolDescriptor[];
+    }>(`/api/gateway/tools${qs}`);
+  }
+
+  callGatewayTool(body: GatewayToolCallPayload): Promise<GatewayToolCallOutcome> {
+    return this.request<GatewayToolCallOutcome>("/api/gateway/call", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  listGatewayInvocations(
+    sessionId?: string,
+    limit = 50
+  ): Promise<{ at: number; invocations: GatewayToolInvocationRecord[] }> {
+    const params = new URLSearchParams();
+    if (sessionId) params.set("sessionId", sessionId);
+    if (limit) params.set("limit", String(limit));
+    const qs = params.toString();
+    return this.request<{ at: number; invocations: GatewayToolInvocationRecord[] }>(
+      `/api/gateway/invocations${qs ? `?${qs}` : ""}`
+    );
+  }
+
+  getGatewayInvocation(id: string): Promise<{ ok: boolean; invocation: GatewayToolInvocationRecord }> {
+    return this.request<{ ok: boolean; invocation: GatewayToolInvocationRecord }>(
+      `/api/gateway/invocations/${encodeURIComponent(id)}`
+    );
   }
 
   ptyWsUrl(id: string, offset = 0): string {

@@ -2,6 +2,7 @@ pub mod bot_chat;
 pub mod collab_runner;
 pub mod event_bus;
 pub mod llm;
+pub mod mcp_gateway;
 pub mod migration;
 pub mod risk;
 pub mod routes;

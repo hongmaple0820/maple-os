@@ -13,6 +13,7 @@ import type {
   RunSnapshot,
 } from "../contracts/types";
 import type {
+  GatewayStatusPayload,
   HudSnapshotPayload,
   InstalledPetPack,
   InstalledRuntimeInfo,
@@ -68,6 +69,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
   const [intelDeals, setIntelDeals] = useState<IntelDealsPayload | null>(null);
   const [meshStatus, setMeshStatus] = useState<MeshStatusPayload | null>(null);
   const [wearableFrame, setWearableFrame] = useState<WearableFramePayload | null>(null);
+  const [gatewayStatus, setGatewayStatus] = useState<GatewayStatusPayload | null>(null);
   const [llmProviders, setLlmProviders] = useState<LlmProviderRecord[]>([]);
   const [modelCatalog, setModelCatalog] = useState<ModelCatalogGroup[]>([]);
   const [installedRuntimes, setInstalledRuntimes] = useState<InstalledRuntimeInfo[]>([]);
@@ -139,6 +141,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
           provRes,
           catRes,
           rtRes,
+          gwRes,
         ] = await Promise.all([
           activeClient.getSnapshot(curPeriod),
           activeClient.listPlugins(),
@@ -154,6 +157,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
           activeClient.listLlmProviders().catch(() => ({ at: 0, providers: [] })),
           activeClient.getModelsCatalog().catch(() => ({ at: 0, groups: [] })),
           activeClient.listAgentRuntimes().catch(() => ({ at: 0, runtimes: [] })),
+          activeClient.getGatewayStatus().catch(() => null),
         ]);
         setSnapshot(snap);
         setPlugins(plugRes.plugins);
@@ -169,6 +173,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
         setLlmProviders(provRes.providers);
         setModelCatalog(catRes.groups);
         setInstalledRuntimes(rtRes.runtimes);
+        if (gwRes) setGatewayStatus(gwRes);
         setConnected(true);
       } catch (err) {
         setConnected(false);
@@ -308,6 +313,16 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
                 setPetPacks(packRes.packs);
               }
             });
+          } else if (evt === "gateway") {
+            scheduleDomain("gateway", 200, async () => {
+              const [gwRes, snap] = await Promise.all([
+                dc.getGatewayStatus().catch(() => null),
+                dc.getSnapshot(periodRef.current).catch(() => null),
+              ]);
+              if (!alive) return;
+              if (gwRes) setGatewayStatus(gwRes);
+              if (snap) setSnapshot(snap);
+            });
           } else if (evt === "mesh" || evt === "im") {
             scheduleDomain("mesh", 240, async () => {
               const [meshRes, wearRes] = await Promise.all([
@@ -386,6 +401,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
     intelDeals,
     meshStatus,
     wearableFrame,
+    gatewayStatus,
     llmProviders,
     modelCatalog,
     installedRuntimes,

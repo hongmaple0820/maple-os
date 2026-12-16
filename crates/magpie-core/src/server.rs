@@ -150,6 +150,7 @@ struct CoreMeshDelegate {
     workbench: Arc<Mutex<WorkbenchState>>,
     scan_config: ScanConfig,
     event_bus: EventBus,
+    app_state: Arc<Mutex<Option<AppState>>>,
 }
 
 pub fn snapshot_quotas_value(agents_home: &Path, now: u64) -> Value {
@@ -164,7 +165,7 @@ pub fn snapshot_quotas_value(agents_home: &Path, now: u64) -> Value {
 impl MeshDelegate for CoreMeshDelegate {
     fn local_snapshot(&self) -> NodeSnapshotPayload {
         let now = now_ms();
-        let sessions = self
+        let mut sessions = self
             .scanner
             .lock()
             .map(|mut s| {
@@ -174,6 +175,14 @@ impl MeshDelegate for CoreMeshDelegate {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
+        if let Ok(managed) = self.storage.list_managed_sessions(&self.host_name) {
+            for u in managed {
+                if !sessions.iter().any(|s| s.id == u.id) {
+                    sessions.push(u);
+                }
+            }
+        }
+        sessions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         let asks = self.storage.list_pending_asks().unwrap_or_default();
         let quotas = snapshot_quotas_value(&self.scan_config.home_dir, now);
         NodeSnapshotPayload {
@@ -208,6 +217,14 @@ impl MeshDelegate for CoreMeshDelegate {
         let ch_val = decision_to_channel_value(&req);
         if let Some(val) = ch_val {
             let _ = answer_ask(&resolved.ask_id, &val, &self.scan_config.channel_dir);
+        }
+        if let Some(st) = self.app_state.lock().ok().and_then(|g| g.clone()) {
+            st.mesh.broadcast_ask_resolved(
+                resolved.ask_id.clone(),
+                resolved.status,
+                resolved.fence_token,
+            );
+            dispatch_post_ask_resolution(&st, &resolved, &req);
         }
         self.event_bus.publish(
             "asks",
@@ -454,28 +471,8 @@ impl ImDelegate for CoreImDelegate {
         );
         self.event_bus
             .publish("channel", json!({ "action": "answered", "id": resolved.ask_id }));
-        if let Some(gate_id) = resolved.ask_id.strip_prefix("gate_") {
-            if let Some(st) = self.app_state.lock().ok().and_then(|g| g.clone()) {
-                if let Ok(Some(gate)) = st.orchestrator.find_gate_by_id(gate_id) {
-                    let approved = !matches!(req.action, DecisionAction::Deny);
-                    if let Ok((resolved_gate, snapshot)) = st.orchestrator.resolve_decision_gate(
-                        gate_id,
-                        gate.fence_token,
-                        approved,
-                        req.answer_text.as_deref(),
-                    ) {
-                        self.event_bus.publish_with_meta(
-                            "collab",
-                            Some(&snapshot.run.id),
-                            json!({ "action": "gate-resolved", "runId": snapshot.run.id, "gate": resolved_gate }),
-                            None,
-                        );
-                        if approved && snapshot.run.status == "active" {
-                            crate::collab_runner::trigger_run_execution(st, snapshot.run.id);
-                        }
-                    }
-                }
-            }
+        if let Some(st) = self.app_state.lock().ok().and_then(|g| g.clone()) {
+            dispatch_post_ask_resolution(&st, &resolved, &req);
         }
         Ok(resolved)
     }
@@ -588,6 +585,7 @@ pub struct AppState {
     pub orchestrator: Arc<OrchestratorStore>,
     pub bots: Arc<Mutex<BotCenter>>,
     pub mcp_registry: Arc<Mutex<McpRegistry>>,
+    pub mcp_gateway: Arc<crate::mcp_gateway::McpGatewayRuntime>,
     pub scan_config: ScanConfig,
     pub scanners_active: Arc<Mutex<bool>>,
     pub usage_active: Arc<Mutex<bool>>,
@@ -757,6 +755,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         .and_then(|v| v.parse::<u16>().ok())
         .unwrap_or(if config.http_port == 0 { 0 } else { 3479 });
     let initial_peers = storage.list_mesh_peers().unwrap_or_default();
+    let mesh_delegate_cell: Arc<Mutex<Option<AppState>>> = Arc::new(Mutex::new(None));
     let mesh_delegate = Arc::new(CoreMeshDelegate {
         environment_id: config.environment_id.clone(),
         host_name: config.host_name.clone(),
@@ -766,6 +765,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         workbench: Arc::clone(&workbench),
         scan_config: scan_config.clone(),
         event_bus: event_bus.clone(),
+        app_state: Arc::clone(&mesh_delegate_cell),
     });
     let mesh = match MeshNode::start(
         &config.deck_home,
@@ -817,6 +817,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
     let orchestrator = Arc::new(OrchestratorStore::open(&config.deck_home.join("orchestrator.sqlite"))?);
     let bots = Arc::new(Mutex::new(BotCenter::open(&config.deck_home)?));
     let mcp_registry = Arc::new(Mutex::new(McpRegistry::open(&config.deck_home)?));
+    let mcp_gateway = Arc::new(crate::mcp_gateway::McpGatewayRuntime::new());
 
     let state = AppState {
         config: config.clone(),
@@ -836,12 +837,16 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         orchestrator,
         bots,
         mcp_registry,
+        mcp_gateway,
         scan_config,
         scanners_active,
         usage_active,
         pets_active,
         intel_active,
     };
+    if let Ok(mut guard) = mesh_delegate_cell.lock() {
+        *guard = Some(state.clone());
+    }
     if let Ok(mut guard) = im_delegate_cell.lock() {
         *guard = Some(state.clone());
     }
@@ -872,6 +877,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
             "wearable-tier1".to_string(),
             "workbench-t3".to_string(),
             "im-bus-v1".to_string(),
+            "mcp-gateway-streamable-v1".to_string(),
         ],
         started_at: now_ms(),
     };
@@ -1092,7 +1098,7 @@ async fn require_bearer_auth(
                 );
                 h.insert(
                     ACCESS_CONTROL_ALLOW_HEADERS,
-                    HeaderValue::from_static("Authorization, Content-Type, Accept"),
+                    HeaderValue::from_static("Authorization, Content-Type, Accept, Mcp-Session-Id"),
                 );
                 h.insert(ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
                 res
@@ -1580,6 +1586,59 @@ pub async fn perform_send_message(
     Ok(stored)
 }
 
+pub fn dispatch_post_ask_resolution(
+    state: &AppState,
+    resolved: &ApprovalAsk,
+    req: &DecisionRequest,
+) {
+    if let Some(gate_id) = resolved.ask_id.strip_prefix("gate_") {
+        if let Ok(Some(gate)) = state.orchestrator.find_gate_by_id(gate_id) {
+            let approved = !matches!(req.action, DecisionAction::Deny);
+            if let Ok((resolved_gate, snapshot)) = state.orchestrator.resolve_decision_gate(
+                gate_id,
+                gate.fence_token,
+                approved,
+                req.answer_text.as_deref(),
+            ) {
+                state.event_bus.publish_with_meta(
+                    "collab",
+                    Some(&snapshot.run.id),
+                    json!({
+                        "action": "gate-resolved",
+                        "runId": snapshot.run.id,
+                        "gate": resolved_gate
+                    }),
+                    None,
+                );
+                if approved && snapshot.run.status == "active" {
+                    crate::collab_runner::trigger_run_execution(
+                        state.clone(),
+                        snapshot.run.id.clone(),
+                    );
+                }
+            }
+        }
+    }
+
+    if resolved.ask_id.starts_with("gwtool_") {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let st = state.clone();
+            let ask_id = resolved.ask_id.clone();
+            let action = req.action;
+            let answer_text = req.answer_text.clone();
+            handle.spawn(async move {
+                crate::mcp_gateway::handle_gateway_tool_ask_resolved(
+                    st,
+                    ask_id,
+                    action,
+                    answer_text,
+                )
+                .await;
+            });
+        }
+    }
+}
+
 pub async fn execute_decision(state: &AppState, req: &DecisionRequest) -> Response {
     sync_channel_asks(state);
     let now = now_ms();
@@ -1651,37 +1710,7 @@ pub async fn execute_decision(state: &AppState, req: &DecisionRequest) -> Respon
                 let _ = answer_ask(&resolved.ask_id, &val, &state.scan_config.channel_dir);
             }
 
-            if let Some(gate_id) = resolved.ask_id.strip_prefix("gate_") {
-                if let Ok(Some(gate)) = state.orchestrator.find_gate_by_id(gate_id) {
-                    let approved = !matches!(
-                        req.action,
-                        magpie_contracts::approvals::DecisionAction::Deny
-                    );
-                    if let Ok((resolved_gate, snapshot)) = state.orchestrator.resolve_decision_gate(
-                        gate_id,
-                        gate.fence_token,
-                        approved,
-                        req.answer_text.as_deref(),
-                    ) {
-                        state.event_bus.publish_with_meta(
-                            "collab",
-                            Some(&snapshot.run.id),
-                            json!({
-                                "action": "gate-resolved",
-                                "runId": snapshot.run.id,
-                                "gate": resolved_gate
-                            }),
-                            None,
-                        );
-                        if approved && snapshot.run.status == "active" {
-                            crate::collab_runner::trigger_run_execution(
-                                state.clone(),
-                                snapshot.run.id.clone(),
-                            );
-                        }
-                    }
-                }
-            }
+            dispatch_post_ask_resolution(state, &resolved, req);
 
             state.mesh.broadcast_ask_resolved(
                 resolved.ask_id.clone(),

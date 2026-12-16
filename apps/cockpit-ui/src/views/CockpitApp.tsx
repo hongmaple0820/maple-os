@@ -307,6 +307,7 @@ export const CockpitApp: React.FC = () => {
               client={data.client}
               lang={lang}
               snapshot={data.snapshot}
+              gatewayStatus={data.gatewayStatus}
               rawSessionsCount={rawSessions.length}
               sessions={sessions}
               asks={asks}

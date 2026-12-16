@@ -48,6 +48,33 @@ pub struct StoredMessage {
     pub created_at: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayToolInvocationRecord {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    pub tool_name: String,
+    pub args_json: String,
+    pub required_level: String,
+    pub risk_level: RiskLevel,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fence_token: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_text: Option<String>,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
 /// Thread-safe SQLite WAL storage backing sessions, monotonic approval fences, settings, and messages.
 pub struct Storage {
     conn: Mutex<Connection>,
@@ -289,6 +316,30 @@ impl Storage {
 
              CREATE INDEX IF NOT EXISTS idx_bot_chat_room
                ON bot_chat_messages (room_kind, room_id, created_at);
+
+             CREATE TABLE IF NOT EXISTS gateway_tool_invocations (
+               id             TEXT PRIMARY KEY,
+               session_id     TEXT,
+               client_id      TEXT,
+               tool_name      TEXT NOT NULL,
+               args_json      TEXT NOT NULL,
+               required_level TEXT NOT NULL,
+               risk_level     TEXT NOT NULL CHECK (risk_level IN ('low', 'medium', 'high', 'critical')),
+               status         TEXT NOT NULL CHECK (status IN ('awaiting_approval', 'running', 'completed', 'failed', 'denied')),
+               ask_id         TEXT,
+               fence_token    INTEGER,
+               turn_id        TEXT,
+               result_text    TEXT,
+               error_text     TEXT,
+               created_at     INTEGER NOT NULL,
+               updated_at     INTEGER NOT NULL
+             );
+
+             CREATE INDEX IF NOT EXISTS idx_gateway_tool_invocations_ask
+               ON gateway_tool_invocations (ask_id);
+
+             CREATE INDEX IF NOT EXISTS idx_gateway_tool_invocations_session
+               ON gateway_tool_invocations (session_id, created_at);
 
              CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(
                session_id UNINDEXED,
@@ -2278,6 +2329,145 @@ impl Storage {
             )
             .map_err(|e| e.to_string())?;
         Ok(n > 0)
+    }
+
+    pub fn upsert_gateway_tool_invocation(
+        &self,
+        rec: &GatewayToolInvocationRecord,
+    ) -> Result<(), String> {
+        let risk_str = match rec.risk_level {
+            RiskLevel::Low => "low",
+            RiskLevel::Medium => "medium",
+            RiskLevel::High => "high",
+            RiskLevel::Critical => "critical",
+        };
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT OR REPLACE INTO gateway_tool_invocations (
+                id, session_id, client_id, tool_name, args_json, required_level,
+                risk_level, status, ask_id, fence_token, turn_id, result_text,
+                error_text, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            params![
+                rec.id,
+                rec.session_id,
+                rec.client_id,
+                rec.tool_name,
+                rec.args_json,
+                rec.required_level,
+                risk_str,
+                rec.status,
+                rec.ask_id,
+                rec.fence_token.map(|v| v as i64),
+                rec.turn_id,
+                rec.result_text,
+                rec.error_text,
+                rec.created_at as i64,
+                rec.updated_at as i64,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn row_to_gateway_tool_invocation(
+        r: &rusqlite::Row<'_>,
+    ) -> rusqlite::Result<GatewayToolInvocationRecord> {
+        let risk_s: String = r.get(6)?;
+        let risk_level = match risk_s.as_str() {
+            "low" => RiskLevel::Low,
+            "high" => RiskLevel::High,
+            "critical" => RiskLevel::Critical,
+            _ => RiskLevel::Medium,
+        };
+        Ok(GatewayToolInvocationRecord {
+            id: r.get(0)?,
+            session_id: r.get(1)?,
+            client_id: r.get(2)?,
+            tool_name: r.get(3)?,
+            args_json: r.get(4)?,
+            required_level: r.get(5)?,
+            risk_level,
+            status: r.get(7)?,
+            ask_id: r.get(8)?,
+            fence_token: r.get::<_, Option<i64>>(9)?.map(|v| v.max(0) as u64),
+            turn_id: r.get(10)?,
+            result_text: r.get(11)?,
+            error_text: r.get(12)?,
+            created_at: r.get::<_, i64>(13)?.max(0) as u64,
+            updated_at: r.get::<_, i64>(14)?.max(0) as u64,
+        })
+    }
+
+    pub fn get_gateway_tool_invocation(
+        &self,
+        id: &str,
+    ) -> Result<Option<GatewayToolInvocationRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.query_row(
+            "SELECT id, session_id, client_id, tool_name, args_json, required_level,
+                    risk_level, status, ask_id, fence_token, turn_id, result_text,
+                    error_text, created_at, updated_at
+             FROM gateway_tool_invocations WHERE id = ?1",
+            [id],
+            Self::row_to_gateway_tool_invocation,
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn get_gateway_tool_invocation_by_ask(
+        &self,
+        ask_id: &str,
+    ) -> Result<Option<GatewayToolInvocationRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.query_row(
+            "SELECT id, session_id, client_id, tool_name, args_json, required_level,
+                    risk_level, status, ask_id, fence_token, turn_id, result_text,
+                    error_text, created_at, updated_at
+             FROM gateway_tool_invocations WHERE ask_id = ?1",
+            [ask_id],
+            Self::row_to_gateway_tool_invocation,
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn list_gateway_tool_invocations(
+        &self,
+        session_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<GatewayToolInvocationRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let lim = limit.clamp(1, 200) as i64;
+        if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, session_id, client_id, tool_name, args_json, required_level,
+                            risk_level, status, ask_id, fence_token, turn_id, result_text,
+                            error_text, created_at, updated_at
+                     FROM gateway_tool_invocations WHERE session_id = ?1
+                     ORDER BY created_at DESC LIMIT ?2",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![sid, lim], Self::row_to_gateway_tool_invocation)
+                .map_err(|e| e.to_string())?;
+            return Ok(rows.flatten().collect());
+        }
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, session_id, client_id, tool_name, args_json, required_level,
+                        risk_level, status, ask_id, fence_token, turn_id, result_text,
+                        error_text, created_at, updated_at
+                 FROM gateway_tool_invocations
+                 ORDER BY created_at DESC LIMIT ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([lim], Self::row_to_gateway_tool_invocation)
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
     }
 }
 

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
+import { GatewayPolicyCard } from "../components/GatewayPolicyCard";
 import type { AgentInstanceRecord, ApprovalAsk, DecisionAction, RunSnapshot } from "../contracts/types";
-import type { HudSnapshotPayload, ScannedSessionItem } from "../lib/apiTypes";
+import type { GatewayStatusPayload, HudSnapshotPayload, ScannedSessionItem } from "../lib/apiTypes";
 import { DeckClient } from "../lib/client";
 import {
   fmtClientLabel,
@@ -28,6 +29,7 @@ interface ControlRoomPageProps {
   client: DeckClient | null;
   lang: Lang;
   snapshot: HudSnapshotPayload | null;
+  gatewayStatus?: GatewayStatusPayload | null;
   rawSessionsCount: number;
   sessions: ScannedSessionItem[];
   asks: ApprovalAsk[];
@@ -51,6 +53,7 @@ export const ControlRoomPage: React.FC<ControlRoomPageProps> = ({
   client,
   lang,
   snapshot,
+  gatewayStatus = null,
   rawSessionsCount,
   sessions,
   asks,
@@ -396,6 +399,14 @@ export const ControlRoomPage: React.FC<ControlRoomPageProps> = ({
           </div>
         </div>
       )}
+
+        <GatewayPolicyCard
+          client={client}
+          lang={lang}
+          gatewayStatus={gatewayStatus}
+          onRefresh={onRefresh}
+          onNotice={onNotice}
+        />
 
         <div className="card">
           <div className="card-head">

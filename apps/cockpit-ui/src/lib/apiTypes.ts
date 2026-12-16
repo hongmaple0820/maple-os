@@ -796,6 +796,89 @@ export interface CreateMcpServerPayload {
   syncedClients?: string[];
 }
 
+export type GatewayPermissionLevel = "readonly" | "workspace_write" | "execute" | "full";
+
+export interface GatewayPolicy {
+  enabled: boolean;
+  activeLevel: GatewayPermissionLevel;
+  maxLevel: GatewayPermissionLevel;
+  allowInChatSwitch: boolean;
+  autoApproveLowRisk: boolean;
+  workspaceRoots: string[];
+  updatedAt: number;
+}
+
+export interface GatewayPolicyUpdatePayload {
+  enabled?: boolean;
+  activeLevel?: GatewayPermissionLevel;
+  maxLevel?: GatewayPermissionLevel;
+  allowInChatSwitch?: boolean;
+  autoApproveLowRisk?: boolean;
+  workspaceRoots?: string[];
+}
+
+export interface GatewayStatusPayload {
+  at: number;
+  enabled: boolean;
+  mode: string;
+  protocolVersion: string;
+  mcpEndpoint: string;
+  environmentId: string;
+  hostName: string;
+  policy: GatewayPolicy;
+  activeMcpSessions: number;
+  exposedToolCount: number;
+  totalBuiltinTools: number;
+  activeSessionsCount: number;
+  pendingApprovalsCount: number;
+  pairedPeersCount: number;
+}
+
+export interface GatewayToolDescriptor {
+  name: string;
+  description: string;
+  requiredLevel: GatewayPermissionLevel;
+  riskLevel: "low" | "medium" | "high" | "critical";
+  allowedNow: boolean;
+  requiresApproval: boolean;
+  inputSchema?: Record<string, unknown>;
+}
+
+export interface GatewayToolInvocationRecord {
+  id: string;
+  sessionId?: string | null;
+  clientId?: string | null;
+  toolName: string;
+  argsJson: string;
+  requiredLevel: string;
+  riskLevel: "low" | "medium" | "high" | "critical";
+  status: "awaiting_approval" | "running" | "completed" | "failed" | "denied" | string;
+  askId?: string | null;
+  fenceToken?: number | null;
+  turnId?: string | null;
+  resultText?: string | null;
+  errorText?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GatewayToolCallPayload {
+  toolName: string;
+  arguments?: Record<string, unknown>;
+  sessionId?: string;
+  clientId?: string;
+  summary?: string;
+  forceApproval?: boolean;
+}
+
+export interface GatewayToolCallOutcome {
+  ok: boolean;
+  status: string;
+  requiresApproval: boolean;
+  invocation: GatewayToolInvocationRecord;
+  ask?: ApprovalAsk | null;
+}
+
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,
