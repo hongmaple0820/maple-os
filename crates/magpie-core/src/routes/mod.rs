@@ -341,6 +341,15 @@ pub fn protected_router() -> Router<AppState> {
             "/api/gateway/invocations/{id}",
             get(gateway::handle_get_gateway_invocation),
         )
+        .route("/api/gateway/skills", get(gateway::handle_list_gateway_skills))
+        .route(
+            "/api/gateway/skills/install",
+            post(gateway::handle_install_gateway_skills),
+        )
+        .route(
+            "/api/gateway/skills/{id}",
+            get(gateway::handle_get_gateway_skill),
+        )
         .route("/api/files/tree", get(files::handle_files_tree))
         .route("/api/files/preview", get(files::handle_files_preview))
         .route(
@@ -437,5 +446,9 @@ pub fn public_im_router() -> Router<AppState> {
             "/api/im/webhook/wechat-kf",
             get(im::handle_wecom_verify).post(im::handle_wechat_kf_inbound),
         )
+        .route("/webhook/feishu", post(im::handle_feishu_inbound))
+        .route("/api/im/webhook/feishu", post(im::handle_feishu_inbound))
+        .route("/webhook/dingtalk", post(im::handle_dingtalk_inbound))
+        .route("/api/im/webhook/dingtalk", post(im::handle_dingtalk_inbound))
         .route("/api/im/onebot/ws", get(im::handle_im_onebot_reverse_ws))
 }

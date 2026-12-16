@@ -208,6 +208,9 @@ pub fn protect_im_config(cfg: &ImChannelConfig) -> ImChannelConfig {
     out.wecom_corp_secret = protect_secret(&out.wecom_corp_secret);
     out.onebot_access_token = protect_secret(&out.onebot_access_token);
     out.qq_official_token = protect_secret(&out.qq_official_token);
+    out.feishu_webhook_secret = protect_secret(&out.feishu_webhook_secret);
+    out.feishu_verification_token = protect_secret(&out.feishu_verification_token);
+    out.dingtalk_webhook_secret = protect_secret(&out.dingtalk_webhook_secret);
     out
 }
 
@@ -218,6 +221,9 @@ pub fn unprotect_im_config(cfg: &mut ImChannelConfig) -> Result<(), String> {
     cfg.wecom_corp_secret = unprotect_secret(&cfg.wecom_corp_secret)?;
     cfg.onebot_access_token = unprotect_secret(&cfg.onebot_access_token)?;
     cfg.qq_official_token = unprotect_secret(&cfg.qq_official_token)?;
+    cfg.feishu_webhook_secret = unprotect_secret(&cfg.feishu_webhook_secret)?;
+    cfg.feishu_verification_token = unprotect_secret(&cfg.feishu_verification_token)?;
+    cfg.dingtalk_webhook_secret = unprotect_secret(&cfg.dingtalk_webhook_secret)?;
     Ok(())
 }
 

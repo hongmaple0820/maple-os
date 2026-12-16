@@ -212,7 +212,7 @@ impl Storage {
 
              CREATE TABLE IF NOT EXISTS im_bindings (
                binding_id     TEXT PRIMARY KEY,
-               channel        TEXT NOT NULL CHECK (channel IN ('wecom', 'wechat-kf', 'qq-official', 'qq-onebot', 'bilibili-dm')),
+               channel        TEXT NOT NULL CHECK (channel IN ('wecom', 'wechat-kf', 'qq-official', 'qq-onebot', 'feishu', 'dingtalk', 'bilibili-dm')),
                external_uid   TEXT NOT NULL,
                display_name   TEXT NOT NULL,
                can_decide     INTEGER NOT NULL DEFAULT 1,
@@ -459,11 +459,48 @@ impl Storage {
 
         Self::ensure_usage_ledger_columns(&conn)?;
         Self::ensure_campaign1_columns(&conn)?;
+        Self::ensure_im_bindings_channels(&conn)?;
         Self::seed_starter_agent_templates(&conn)?;
 
         Ok(Self {
             conn: Mutex::new(conn),
         })
+    }
+
+    fn ensure_im_bindings_channels(conn: &Connection) -> Result<(), String> {
+        let ddl: Option<String> = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'im_bindings'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("inspect im_bindings schema failed: {e}"))?;
+        let Some(sql) = ddl else {
+            return Ok(());
+        };
+        if sql.contains("'feishu'") && sql.contains("'dingtalk'") {
+            return Ok(());
+        }
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+             CREATE TABLE im_bindings_v2 (
+               binding_id     TEXT PRIMARY KEY,
+               channel        TEXT NOT NULL CHECK (channel IN ('wecom', 'wechat-kf', 'qq-official', 'qq-onebot', 'feishu', 'dingtalk', 'bilibili-dm')),
+               external_uid   TEXT NOT NULL,
+               display_name   TEXT NOT NULL,
+               can_decide     INTEGER NOT NULL DEFAULT 1,
+               bound_at       INTEGER NOT NULL,
+               UNIQUE(channel, external_uid)
+             );
+             INSERT INTO im_bindings_v2 (binding_id, channel, external_uid, display_name, can_decide, bound_at)
+               SELECT binding_id, channel, external_uid, display_name, can_decide, bound_at FROM im_bindings;
+             DROP TABLE im_bindings;
+             ALTER TABLE im_bindings_v2 RENAME TO im_bindings;
+             COMMIT;",
+        )
+        .map_err(|e| format!("migrate im_bindings channels failed: {e}"))?;
+        Ok(())
     }
 
     /// Monotonically increments and returns the next global `fenceToken`.

@@ -26,8 +26,15 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, asks = [], onStatusM
   const [onebotAccessToken, setOnebotAccessToken] = useState("");
   const [qqGatewayUrl, setQqGatewayUrl] = useState("wss://api.sgroup.qq.com/websocket");
   const [qqBotToken, setQqBotToken] = useState("");
+  const [feishuWebhookUrl, setFeishuWebhookUrl] = useState("");
+  const [feishuWebhookSecret, setFeishuWebhookSecret] = useState("");
+  const [feishuVerificationToken, setFeishuVerificationToken] = useState("");
+  const [dingtalkWebhookUrl, setDingtalkWebhookUrl] = useState("");
+  const [dingtalkWebhookSecret, setDingtalkWebhookSecret] = useState("");
   const [biliRoomId, setBiliRoomId] = useState("");
-  const [pushChannel, setPushChannel] = useState<"wecom" | "qq-onebot" | "qq-official">("wecom");
+  const [pushChannel, setPushChannel] = useState<
+    "wecom" | "qq-onebot" | "qq-official" | "feishu" | "dingtalk"
+  >("wecom");
   const [pushToUser, setPushToUser] = useState("");
   const [pushTextBody, setPushTextBody] = useState("");
   const [pushAskId, setPushAskId] = useState("");
@@ -40,6 +47,8 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, asks = [], onStatusM
       setWecomCorpId((prev) => prev || res.config.wecomCorpId || "");
       setWecomAgentId((prev) => prev || (res.config.wecomAgentId ? String(res.config.wecomAgentId) : ""));
       setOnebotWsUrl((prev) => prev || res.config.onebotWsUrl || "");
+      setFeishuWebhookUrl((prev) => prev || res.config.feishuWebhookUrl || "");
+      setDingtalkWebhookUrl((prev) => prev || res.config.dingtalkWebhookUrl || "");
       setBiliRoomId((prev) => prev || (res.config.bilibiliRoomId ? String(res.config.bilibiliRoomId) : ""));
     } catch (err) {
       onStatusMessage(err instanceof Error ? err.message : String(err));
@@ -102,6 +111,8 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, asks = [], onStatusM
           >
             <option value="wecom">{zh ? "企业微信 (WeCom)" : "WeCom"}</option>
             <option value="wechat-kf">{zh ? "微信客服 (WeChat KF)" : "WeChat KF"}</option>
+            <option value="feishu">{zh ? "飞书官方机器人 (Feishu/Lark)" : "Feishu / Lark Official"}</option>
+            <option value="dingtalk">{zh ? "钉钉官方机器人 (DingTalk)" : "DingTalk Official"}</option>
             <option value="qq-onebot">QQ (OneBot v11)</option>
             <option value="qq-official">{zh ? "QQ 官方机器人" : "QQ Official Bot"}</option>
             <option value="bilibili-dm">{zh ? "B站私信 (实验性)" : "Bilibili DM (Experimental)"}</option>
@@ -435,32 +446,172 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, asks = [], onStatusM
         </div>
       </div>
 
+      {/* Official Compliant Enterprise Channels: Feishu / Lark & DingTalk */}
+      <div className="two-col">
+        <div className="card">
+          <div className="card-head">
+            <h2 className="card-title">{zh ? "飞书官方机器人 (Feishu / Lark)" : "Feishu / Lark Official Bot"}</h2>
+            <span className={`md-pill ${status?.feishuConfigured ? "ok" : ""}`}>
+              {status?.feishuConfigured ? (zh ? "已配置" : "Configured") : zh ? "未配置" : "Unconfigured"}
+            </span>
+          </div>
+          <div className="muted" style={{ fontSize: 11.5, marginBottom: 8 }}>
+            {zh
+              ? `事件回调路径: ${cfg?.feishuWebhookPath ?? "/webhook/feishu"}（Event Subscription v2，支持 url_verification 与私聊 p2p 绑定；高危审批仅允许拒绝）`
+              : `Callback path: ${cfg?.feishuWebhookPath ?? "/webhook/feishu"} (Event Subscription v2; DM /bind only; high-risk deny-only)`}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <input
+              className="md-input mono"
+              placeholder="Feishu Custom Bot Webhook URL (https://open.feishu.cn/open-apis/bot/v2/hook/...)"
+              value={feishuWebhookUrl}
+              onChange={(e) => setFeishuWebhookUrl(e.target.value)}
+            />
+            <input
+              className="md-input"
+              type="password"
+              placeholder={
+                cfg?.feishuSecretConfigured
+                  ? zh
+                    ? "签名密钥 Secret (已加密保存，留空保持不变)"
+                    : "Webhook Secret (saved; leave blank to keep)"
+                  : zh
+                    ? "自定义机器人加签 Secret (HMAC-SHA256，可选)"
+                    : "Webhook Signing Secret (HMAC-SHA256, optional)"
+              }
+              value={feishuWebhookSecret}
+              onChange={(e) => setFeishuWebhookSecret(e.target.value)}
+            />
+            <input
+              className="md-input"
+              type="password"
+              placeholder={
+                cfg?.feishuVerificationTokenConfigured
+                  ? zh
+                    ? "Verification Token (已加密保存，留空保持不变)"
+                    : "Verification Token (saved; leave blank to keep)"
+                  : zh
+                    ? "事件订阅 Verification Token (用于验签回调)"
+                    : "Event Subscription Verification Token"
+              }
+              value={feishuVerificationToken}
+              onChange={(e) => setFeishuVerificationToken(e.target.value)}
+            />
+            <button
+              type="button"
+              className="md-btn sm primary"
+              onClick={async () => {
+                try {
+                  await client.saveImConfig({
+                    feishuWebhookUrl,
+                    feishuWebhookSecret: feishuWebhookSecret || undefined,
+                    feishuVerificationToken: feishuVerificationToken || undefined,
+                  });
+                  setFeishuWebhookSecret("");
+                  setFeishuVerificationToken("");
+                  await loadStatus();
+                  onStatusMessage(zh ? "飞书官方通道配置已加密保存" : "Feishu configuration saved");
+                } catch (err) {
+                  onStatusMessage(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              {zh ? "保存飞书配置" : "Save Feishu Config"}
+            </button>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <h2 className="card-title">{zh ? "钉钉官方机器人 (DingTalk)" : "DingTalk Official Bot"}</h2>
+            <span className={`md-pill ${status?.dingtalkConfigured ? "ok" : ""}`}>
+              {status?.dingtalkConfigured ? (zh ? "已配置" : "Configured") : zh ? "未配置" : "Unconfigured"}
+            </span>
+          </div>
+          <div className="muted" style={{ fontSize: 11.5, marginBottom: 8 }}>
+            {zh
+              ? `回调路径: ${cfg?.dingtalkWebhookPath ?? "/webhook/dingtalk"}（支持 Header timestamp + sign HMAC-SHA256 强验签、私聊 /bind 与高危熔断）`
+              : `Callback path: ${cfg?.dingtalkWebhookPath ?? "/webhook/dingtalk"} (enforces HMAC-SHA256 timestamp + sign header verification)`}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <input
+              className="md-input mono"
+              placeholder="DingTalk Robot Webhook URL (https://oapi.dingtalk.com/robot/send?access_token=...)"
+              value={dingtalkWebhookUrl}
+              onChange={(e) => setDingtalkWebhookUrl(e.target.value)}
+            />
+            <input
+              className="md-input"
+              type="password"
+              placeholder={
+                cfg?.dingtalkSecretConfigured
+                  ? zh
+                    ? "加签密钥 SEC... (已加密保存，留空保持不变)"
+                    : "Signing Secret SEC... (saved; leave blank to keep)"
+                  : zh
+                    ? "钉钉机器人加签密钥 SEC... (用于双向 HMAC-SHA256)"
+                    : "DingTalk Signing Secret SEC... (HMAC-SHA256)"
+              }
+              value={dingtalkWebhookSecret}
+              onChange={(e) => setDingtalkWebhookSecret(e.target.value)}
+            />
+            <button
+              type="button"
+              className="md-btn sm primary"
+              onClick={async () => {
+                try {
+                  await client.saveImConfig({
+                    dingtalkWebhookUrl,
+                    dingtalkWebhookSecret: dingtalkWebhookSecret || undefined,
+                  });
+                  setDingtalkWebhookSecret("");
+                  await loadStatus();
+                  onStatusMessage(zh ? "钉钉官方通道配置已加密保存" : "DingTalk configuration saved");
+                } catch (err) {
+                  onStatusMessage(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              {zh ? "保存钉钉配置" : "Save DingTalk Config"}
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Full-Duplex Outbound Push & Ask Card Dispatch */}
       <div className="card">
         <div className="card-head">
           <h2 className="card-title">
             {zh ? "全双工 IM 主动推送与审批下发" : "Full-Duplex Outbound Push & Ask Dispatch"}
           </h2>
-          <span className="md-pill ok">DM /bind Target Only</span>
+          <span className="md-pill ok">DM /bind & Official Webhooks</span>
         </div>
         <div className="form-grid">
           <select
             className="md-select"
             value={pushChannel}
             onChange={(e) =>
-              setPushChannel(e.target.value as "wecom" | "qq-onebot" | "qq-official")
+              setPushChannel(
+                e.target.value as "wecom" | "qq-onebot" | "qq-official" | "feishu" | "dingtalk"
+              )
             }
           >
             <option value="wecom">{zh ? "企业微信 (WeCom)" : "WeCom"}</option>
+            <option value="feishu">{zh ? "飞书官方 Webhook (Feishu)" : "Feishu Official Webhook"}</option>
+            <option value="dingtalk">{zh ? "钉钉官方 Webhook (DingTalk)" : "DingTalk Official Webhook"}</option>
             <option value="qq-onebot">QQ (OneBot v11)</option>
             <option value="qq-official">{zh ? "QQ 官方机器人" : "QQ Official"}</option>
           </select>
           <input
             className="md-input mono"
             placeholder={
-              zh
-                ? "接收人 UID / OpenID / QQ号"
-                : "Target External UID / OpenID / QQ"
+              pushChannel === "feishu" || pushChannel === "dingtalk"
+                ? zh
+                  ? "Webhook 渠道可留空（直接推送至已配置官方机器人）"
+                  : "Optional for Webhook channel (pushes to configured bot)"
+                : zh
+                  ? "接收人 UID / OpenID / QQ号"
+                  : "Target External UID / OpenID / QQ"
             }
             value={pushToUser}
             onChange={(e) => setPushToUser(e.target.value)}
@@ -487,7 +638,7 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, asks = [], onStatusM
           <input
             className="md-input"
             placeholder={
-              zh ? "输入要主动推送的私聊文本通知…" : "Text notification to push to DM…"
+              zh ? "输入要主动推送的文本通知…" : "Text notification to push…"
             }
             value={pushTextBody}
             onChange={(e) => setPushTextBody(e.target.value)}
@@ -495,7 +646,11 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, asks = [], onStatusM
           <button
             type="button"
             className="md-btn sm primary"
-            disabled={pushBusy || !pushToUser.trim() || !pushTextBody.trim()}
+            disabled={
+              pushBusy ||
+              (!pushToUser.trim() && pushChannel !== "feishu" && pushChannel !== "dingtalk") ||
+              !pushTextBody.trim()
+            }
             onClick={async () => {
               setPushBusy(true);
               try {
@@ -535,7 +690,11 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, asks = [], onStatusM
           <button
             type="button"
             className="md-btn sm primary"
-            disabled={pushBusy || !pushToUser.trim() || !selectedAsk}
+            disabled={
+              pushBusy ||
+              (!pushToUser.trim() && pushChannel !== "feishu" && pushChannel !== "dingtalk") ||
+              !selectedAsk
+            }
             onClick={async () => {
               if (!selectedAsk) return;
               setPushBusy(true);

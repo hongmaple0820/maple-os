@@ -38,6 +38,9 @@ import type {
   GatewayPermissionLevel,
   GatewayPolicy,
   GatewayPolicyUpdatePayload,
+  GatewaySkillsInstallPayload,
+  GatewaySkillsInstallResponse,
+  GatewaySkillsListPayload,
   GatewayStatusPayload,
   GatewayToolCallOutcome,
   GatewayToolCallPayload,
@@ -58,6 +61,7 @@ import type {
   LaunchedCliProcessItem,
   LaunchWorkflowPayload,
   LlmProviderUpsertPayload,
+  MapleGatewaySkillDocument,
   McpServerEntry,
   MemoryRevision,
   MeshPairQrPayload,
@@ -1204,6 +1208,25 @@ export class DeckClient {
     return this.request<{ ok: boolean; invocation: GatewayToolInvocationRecord }>(
       `/api/gateway/invocations/${encodeURIComponent(id)}`
     );
+  }
+
+  listGatewaySkills(): Promise<GatewaySkillsListPayload> {
+    return this.request<GatewaySkillsListPayload>("/api/gateway/skills");
+  }
+
+  getGatewaySkill(id: string): Promise<{ ok: boolean; skill: MapleGatewaySkillDocument }> {
+    return this.request<{ ok: boolean; skill: MapleGatewaySkillDocument }>(
+      `/api/gateway/skills/${encodeURIComponent(id)}`
+    );
+  }
+
+  installGatewaySkills(
+    body?: GatewaySkillsInstallPayload
+  ): Promise<GatewaySkillsInstallResponse> {
+    return this.request<GatewaySkillsInstallResponse>("/api/gateway/skills/install", {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    });
   }
 
   listFilesTree(

@@ -478,6 +478,8 @@ export interface ImStatusSnapshotItem {
   onebotTokenConfigured: boolean;
   onebotConnected: boolean;
   qqOfficialConnected: boolean;
+  feishuConfigured?: boolean;
+  dingtalkConfigured?: boolean;
   bilibiliRoomId: number;
   bilibiliLiveConnected: boolean;
   bilibiliDmExperimentalNotice: string;
@@ -498,6 +500,13 @@ export interface ImPublicConfigView {
   onebotTokenConfigured: boolean;
   qqOfficialTokenConfigured: boolean;
   qqOfficialApiBase?: string;
+  feishuWebhookUrl?: string;
+  feishuSecretConfigured?: boolean;
+  feishuVerificationTokenConfigured?: boolean;
+  feishuWebhookPath?: string;
+  dingtalkWebhookUrl?: string;
+  dingtalkSecretConfigured?: boolean;
+  dingtalkWebhookPath?: string;
   bilibiliRoomId: number;
   bilibiliDmEnabled: boolean;
   wecomWebhookPath: string;
@@ -540,6 +549,11 @@ export interface ImConfigUpdate {
   onebotAccessToken?: string;
   qqOfficialToken?: string;
   qqOfficialApiBase?: string;
+  feishuWebhookUrl?: string;
+  feishuWebhookSecret?: string;
+  feishuVerificationToken?: string;
+  dingtalkWebhookUrl?: string;
+  dingtalkWebhookSecret?: string;
   bilibiliRoomId?: number;
   bilibiliDmEnabled?: boolean;
 }
@@ -777,13 +791,13 @@ export interface BotDispatchPayload {
 }
 
 export interface ImPushTextPayload {
-  channel: "wecom" | "qq-onebot" | "qq-official" | string;
+  channel: "wecom" | "qq-onebot" | "qq-official" | "feishu" | "dingtalk" | string;
   toUser: string;
   text: string;
 }
 
 export interface ImPushAskPayload {
-  channel: "wecom" | "qq-onebot" | "qq-official" | string;
+  channel: "wecom" | "qq-onebot" | "qq-official" | "feishu" | "dingtalk" | string;
   toUser: string;
   askId: string;
 }
@@ -1075,6 +1089,40 @@ export interface VoiceWakeEvent {
   petId: string;
   chord: string;
   source: string;
+}
+
+export interface MapleGatewaySkillMeta {
+  id: string;
+  name: string;
+  nameZh: string;
+  summary: string;
+  summaryZh: string;
+  mcpTools: string[];
+  minPermissionLevel: GatewayPermissionLevel | string;
+  version: string;
+}
+
+export interface MapleGatewaySkillDocument extends MapleGatewaySkillMeta {
+  markdown: string;
+}
+
+export interface GatewaySkillsListPayload {
+  at: number;
+  count: number;
+  mcpEndpoint: string;
+  defaultTargetDirs: string[];
+  skills: MapleGatewaySkillMeta[];
+}
+
+export interface GatewaySkillsInstallPayload {
+  targetDirs?: string[];
+  skillIds?: string[];
+}
+
+export interface GatewaySkillsInstallResponse {
+  ok: boolean;
+  count: number;
+  installed: string[];
 }
 
 export type {

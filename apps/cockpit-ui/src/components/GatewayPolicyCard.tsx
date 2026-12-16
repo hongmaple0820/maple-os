@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import type {
   GatewayPermissionLevel,
+  GatewaySkillsListPayload,
   GatewayStatusPayload,
   GatewayToolInvocationRecord,
+  MapleGatewaySkillDocument,
 } from "../lib/apiTypes";
 import type { DeckClient } from "../lib/client";
 import { fmtRelativeTime, riskBadgeClass } from "../lib/format";
@@ -60,6 +62,12 @@ export const GatewayPolicyCard: React.FC<GatewayPolicyCardProps> = ({
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [rootsDraft, setRootsDraft] = useState("");
   const [rootsDirty, setRootsDirty] = useState(false);
+  const [showSkills, setShowSkills] = useState(true);
+  const [skillsPayload, setSkillsPayload] = useState<GatewaySkillsListPayload | null>(null);
+  const [loadingSkills, setLoadingSkills] = useState(false);
+  const [installingSkills, setInstallingSkills] = useState(false);
+  const [targetDirsDraft, setTargetDirsDraft] = useState("");
+  const [previewSkill, setPreviewSkill] = useState<MapleGatewaySkillDocument | null>(null);
 
   const policy = gatewayStatus?.policy;
 
@@ -68,6 +76,66 @@ export const GatewayPolicyCard: React.FC<GatewayPolicyCardProps> = ({
       setRootsDraft(policy.workspaceRoots.join("\n"));
     }
   }, [policy, rootsDirty]);
+
+  const loadSkills = useCallback(async () => {
+    if (!client) return;
+    setLoadingSkills(true);
+    try {
+      const res = await client.listGatewaySkills();
+      setSkillsPayload(res);
+      setTargetDirsDraft((prev) =>
+        prev.trim() ? prev : res.defaultTargetDirs.join("\n")
+      );
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingSkills(false);
+    }
+  }, [client, onNotice]);
+
+  useEffect(() => {
+    if (showSkills && client) {
+      void loadSkills();
+    }
+  }, [showSkills, client, loadSkills]);
+
+  const handlePreviewSkill = async (skillId: string) => {
+    if (!client) return;
+    if (previewSkill?.id === skillId) {
+      setPreviewSkill(null);
+      return;
+    }
+    try {
+      const res = await client.getGatewaySkill(skillId);
+      setPreviewSkill(res.skill);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleInstallSkills = async (skillIds?: string[]) => {
+    if (!client) return;
+    setInstallingSkills(true);
+    try {
+      const dirs = targetDirsDraft
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const res = await client.installGatewaySkills({
+        targetDirs: dirs.length > 0 ? dirs : undefined,
+        skillIds,
+      });
+      onNotice(
+        zh
+          ? `已原子安装 ${res.count} 份 MapleOS Skill 到目标客户端目录`
+          : `Atomically installed ${res.count} MapleOS SKILL.md file(s)`
+      );
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setInstallingSkills(false);
+    }
+  };
 
   const loadAudit = useCallback(async () => {
     if (!client) return;
@@ -138,6 +206,15 @@ export const GatewayPolicyCard: React.FC<GatewayPolicyCardProps> = ({
           )}
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={`md-btn sm ${showSkills ? "primary" : ""}`}
+            onClick={() => setShowSkills((v) => !v)}
+          >
+            {zh
+              ? `配套 Skills (${skillsPayload?.count ?? 6})`
+              : `Companion Skills (${skillsPayload?.count ?? 6})`}
+          </button>
           <button
             type="button"
             className="md-btn sm"
@@ -322,6 +399,149 @@ export const GatewayPolicyCard: React.FC<GatewayPolicyCardProps> = ({
               placeholder="E:\project\maple\maple-os"
             />
           </div>
+
+          {showSkills && (
+            <div style={{ display: "grid", gap: 10, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+              <div className="session-top">
+                <div>
+                  <strong style={{ fontSize: 12.5 }}>
+                    {zh
+                      ? "外部 Agent 配套 6 份标准 Skills（MCP 能力 × Skills 工作法解耦）"
+                      : "6 Built-In Companion Skills for External Agents (MCP + Skills)"}
+                  </strong>
+                  <div className="muted" style={{ fontSize: 11 }}>
+                    {zh
+                      ? "MCP 暴露受控工具接口，Skills 教会 Claude Code / Codex / Gemini / OpenClaw 如何按审批与安全协议正确使用 MapleOS。"
+                      : "MCP exposes governed tools; Skills teach external agents how to invoke, await approvals, and audit safely."}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="md-btn sm"
+                    disabled={loadingSkills || !client}
+                    onClick={() => void loadSkills()}
+                  >
+                    {loadingSkills ? "…" : zh ? "刷新" : "Refresh"}
+                  </button>
+                  <button
+                    type="button"
+                    className="md-btn sm primary"
+                    disabled={installingSkills || !client}
+                    onClick={() => void handleInstallSkills()}
+                  >
+                    {installingSkills
+                      ? "…"
+                      : zh
+                        ? "一键安装全部 6 份 Skills"
+                        : "Install All 6 Skills"}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gap: 4 }}>
+                <span className="muted" style={{ fontSize: 11 }}>
+                  {zh
+                    ? "安装目标目录（每行一个，默认写入 ~/.agents/skills 与 ~/.claude/skills，采用临时文件原子替换）："
+                    : "Target skill roots (one path per line; atomic install):"}
+                </span>
+                <textarea
+                  className="md-input mono"
+                  rows={2}
+                  style={{ fontSize: 11, resize: "vertical" }}
+                  value={targetDirsDraft}
+                  onChange={(e) => setTargetDirsDraft(e.target.value)}
+                />
+              </div>
+
+              <div className="quota-grid">
+                {(skillsPayload?.skills ?? []).map((sk) => {
+                  const viewing = previewSkill?.id === sk.id;
+                  return (
+                    <div key={sk.id} className="session-card">
+                      <div className="session-top">
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <strong style={{ fontSize: 12 }}>
+                            {zh ? sk.nameZh : sk.name}
+                          </strong>
+                          <span className="md-pill mono">{sk.minPermissionLevel}</span>
+                        </div>
+                        <div style={{ display: "flex", gap: 4 }}>
+                          <button
+                            type="button"
+                            className={`md-btn sm ${viewing ? "primary" : ""}`}
+                            onClick={() => void handlePreviewSkill(sk.id)}
+                          >
+                            {viewing
+                              ? zh
+                                ? "收起"
+                                : "Hide"
+                              : zh
+                                ? "查看 SKILL.md"
+                                : "View"}
+                          </button>
+                          <button
+                            type="button"
+                            className="md-btn sm"
+                            disabled={installingSkills || !client}
+                            onClick={() => void handleInstallSkills([sk.id])}
+                          >
+                            {zh ? "安装" : "Install"}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="muted" style={{ fontSize: 11 }}>
+                        {zh ? sk.summaryZh : sk.summary}
+                      </div>
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                        {sk.mcpTools.map((toolName) => (
+                          <span key={toolName} className="md-pill mono" style={{ fontSize: 10 }}>
+                            {toolName}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {previewSkill && (
+                <div className="session-card" style={{ display: "grid", gap: 6 }}>
+                  <div className="session-top">
+                    <strong className="mono" style={{ fontSize: 11.5 }}>
+                      {previewSkill.id}/SKILL.md (v{previewSkill.version})
+                    </strong>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="md-btn sm"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(previewSkill.markdown);
+                          onNotice(
+                            zh
+                              ? `已复制 ${previewSkill.id}/SKILL.md`
+                              : `Copied ${previewSkill.id}/SKILL.md`
+                          );
+                        }}
+                      >
+                        {zh ? "复制 Markdown" : "Copy"}
+                      </button>
+                      <button
+                        type="button"
+                        className="md-btn sm"
+                        onClick={() => setPreviewSkill(null)}
+                      >
+                        {zh ? "关闭" : "Close"}
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="ask-pre" style={{ maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" }}>
+                    {previewSkill.markdown}
+                  </pre>
+                </div>
+              )}
+            </div>
+          )}
 
           {showAudit && (
             <div style={{ display: "grid", gap: 8, borderTop: "1px solid var(--line)", paddingTop: 10 }}>
