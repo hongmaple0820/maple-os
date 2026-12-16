@@ -99,6 +99,7 @@ pub struct HotkeySettings {
     pub enabled: bool,
     pub chord: String,
     pub leader: String,
+    pub voice_wake: String,
     pub only_when_pending: bool,
 }
 
@@ -108,6 +109,7 @@ impl Default for HotkeySettings {
             enabled: true,
             chord: "Ctrl+Alt+Shift".to_string(),
             leader: "Alt+Shift+M".to_string(),
+            voice_wake: "Ctrl+Alt+V".to_string(),
             only_when_pending: true,
         }
     }

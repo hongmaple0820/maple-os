@@ -143,4 +143,9 @@ pub enum TauriToStageMsg {
         x: i32,
         y: i32,
     },
+    VoiceWakeTriggered {
+        #[serde(rename = "petId", default, skip_serializing_if = "Option::is_none")]
+        pet_id: Option<String>,
+        chord: String,
+    },
 }

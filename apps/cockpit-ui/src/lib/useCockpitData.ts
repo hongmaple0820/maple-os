@@ -23,6 +23,7 @@ import type {
   MeshStatusPayload,
   ModelCatalogGroup,
   PluginHealth,
+  VoiceWakeEvent,
   WearableFramePayload,
 } from "./apiTypes";
 import { DeckClient } from "./client";
@@ -78,6 +79,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
 
   const streamListenersRef = useRef(new Set<(ev: SessionStreamEvent) => void>());
   const botStreamListenersRef = useRef(new Set<(ev: BotStreamEvent) => void>());
+  const voiceWakeListenersRef = useRef(new Set<(ev: VoiceWakeEvent) => void>());
   const wasDisconnectedRef = useRef(false);
   const hasBootedRef = useRef(false);
   const periodRef = useRef(period);
@@ -94,6 +96,13 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
     botStreamListenersRef.current.add(listener);
     return () => {
       botStreamListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const subscribeVoiceWake = useCallback((listener: (ev: VoiceWakeEvent) => void) => {
+    voiceWakeListenersRef.current.add(listener);
+    return () => {
+      voiceWakeListenersRef.current.delete(listener);
     };
   }, []);
 
@@ -260,6 +269,17 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
             }
             return;
           }
+          if (evt === "voice-wake" && data && typeof data === "object") {
+            const payload = data as VoiceWakeEvent;
+            for (const fn of voiceWakeListenersRef.current) {
+              try {
+                fn(payload);
+              } catch {
+                // listener error should not break SSE loop
+              }
+            }
+            return;
+          }
 
           if (["settings", "asks", "channel", "sessions", "usage", "pets"].includes(evt)) {
             scheduleDomain("core", 240, async () => {
@@ -414,6 +434,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
     refreshRuntimes,
     subscribeSessionStream,
     subscribeBotStream,
+    subscribeVoiceWake,
     updateSettings,
     handleDecideAsk,
   };

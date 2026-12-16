@@ -7,6 +7,7 @@ pub mod gateway;
 pub mod im;
 pub mod llm;
 pub mod mesh;
+pub mod pets_voice;
 pub mod plugins;
 pub mod projects;
 pub mod sessions;
@@ -150,6 +151,23 @@ pub fn protected_router() -> Router<AppState> {
             "/api/pets/packs/{id}/asset/{*path}",
             get(plugins::handle_petpack_asset),
         )
+        .route(
+            "/api/pets/bindings",
+            get(pets_voice::handle_list_pet_bindings).post(pets_voice::handle_upsert_pet_binding),
+        )
+        .route(
+            "/api/pets/bindings/{pet_id}",
+            delete(pets_voice::handle_delete_pet_binding),
+        )
+        .route(
+            "/api/pets/{pet_id}/history",
+            get(pets_voice::handle_pet_history).delete(pets_voice::handle_clear_pet_history),
+        )
+        .route(
+            "/api/pets/{pet_id}/converse",
+            post(pets_voice::handle_pet_converse),
+        )
+        .route("/api/pets/voice/wake", post(pets_voice::handle_voice_wake))
         .route("/api/mesh/status", get(mesh::handle_mesh_status))
         .route("/api/mesh/pair-qr", post(mesh::handle_mesh_pair_qr))
         .route("/api/mesh/pair", post(mesh::handle_mesh_pair))

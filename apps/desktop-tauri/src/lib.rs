@@ -573,10 +573,11 @@ fn spawn_stage_monitors(
         }
     });
 
-    // 3. Dedicated lightweight Win32 hotkey thread (registers only while pending asks > 0)
+    // 3. Dedicated lightweight Win32 hotkey thread (registers slots only while pending asks > 0, plus leader & voice wake)
     std::thread::spawn(move || {
         let mut mgr = crate::hotkeys::ActiveHotkeyManager::default();
         let mut last_sync = std::time::Instant::now() - Duration::from_secs(5);
+        let mut current_voice_chord = "Ctrl+Alt+V".to_string();
         loop {
             if last_sync.elapsed() >= Duration::from_millis(1200) {
                 last_sync = std::time::Instant::now();
@@ -588,12 +589,38 @@ fn spawn_stage_monitors(
                     .and_then(|v| serde_json::from_value::<HotkeySettings>(v).ok())
                     .unwrap_or_default();
                 let plan = crate::hotkeys::compute_hotkey_plan(&hk_settings, pending_count);
+                if let Some(ref vw) = plan.voice_wake {
+                    current_voice_chord = vw.clone();
+                }
                 mgr.reconcile(&plan);
             }
 
             for triggered in mgr.poll_triggered_slots() {
                 if triggered == crate::hotkeys::LEADER_HOTKEY_ID {
                     let _ = toggle_window(app.clone(), "hud".to_string());
+                } else if triggered == crate::hotkeys::VOICE_WAKE_HOTKEY_ID {
+                    if let Some(w) = app.get_webview_window("cockpit") {
+                        let _ = w.show();
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                    let msg = TauriToStageMsg::VoiceWakeTriggered {
+                        pet_id: None,
+                        chord: current_voice_chord.clone(),
+                    };
+                    let _ = app.emit("tauri-stage-event", &msg);
+                    let wake_body = serde_json::json!({
+                        "chord": current_voice_chord,
+                        "source": "global-hotkey",
+                    })
+                    .to_string();
+                    let _ = loopback_http_json(
+                        port,
+                        "POST",
+                        "/api/pets/voice/wake",
+                        &token,
+                        Some(&wake_body),
+                    );
                 } else if (1..=9).contains(&triggered) {
                     let msg = TauriToStageMsg::HotkeyDecision {
                         slot: triggered as u8,

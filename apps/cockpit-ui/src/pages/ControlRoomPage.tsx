@@ -17,6 +17,7 @@ export type NavTabId =
   | "overview"
   | "projects"
   | "sessions"
+  | "pets"
   | "agents"
   | "bots"
   | "capabilities"

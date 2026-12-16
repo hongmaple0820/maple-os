@@ -10,6 +10,7 @@ pub struct HotkeyPlan {
     pub chord: String,
     pub slots: Vec<String>,
     pub leader: Option<String>,
+    pub voice_wake: Option<String>,
     pub rejected_reason: Option<String>,
 }
 
@@ -63,9 +64,14 @@ pub fn compute_hotkey_plan(settings: &HotkeySettings, pending_ask_count: usize) 
             chord: settings.chord.clone(),
             slots: Vec::new(),
             leader: None,
+            voice_wake: None,
             rejected_reason: None,
         };
     }
+
+    let safe_voice_wake = (!settings.voice_wake.trim().is_empty()
+        && is_safe_chord(&settings.voice_wake))
+    .then(|| settings.voice_wake.trim().to_string());
 
     if !is_safe_chord(&settings.chord) {
         return HotkeyPlan {
@@ -73,6 +79,7 @@ pub fn compute_hotkey_plan(settings: &HotkeySettings, pending_ask_count: usize) 
             chord: settings.chord.clone(),
             slots: Vec::new(),
             leader: None,
+            voice_wake: safe_voice_wake,
             rejected_reason: Some(
                 "Unsafe single-modifier hotkey chord rejected (e.g. Alt+1..9)".to_string(),
             ),
@@ -85,6 +92,7 @@ pub fn compute_hotkey_plan(settings: &HotkeySettings, pending_ask_count: usize) 
             chord: settings.chord.clone(),
             slots: Vec::new(),
             leader: Some(settings.leader.clone()),
+            voice_wake: safe_voice_wake,
             rejected_reason: None,
         };
     }
@@ -98,6 +106,7 @@ pub fn compute_hotkey_plan(settings: &HotkeySettings, pending_ask_count: usize) 
         chord: settings.chord.clone(),
         slots,
         leader: Some(settings.leader.clone()),
+        voice_wake: safe_voice_wake,
         rejected_reason: None,
     }
 }
@@ -139,6 +148,20 @@ mod win32_hotkeys {
     const WM_HOTKEY: u32 = 0x0312;
     const PM_REMOVE: u32 = 0x0001;
     pub const LEADER_HOTKEY_ID: i32 = 100;
+    pub const VOICE_WAKE_HOTKEY_ID: i32 = 101;
+
+    fn parse_trailing_vk(chord: &str, fallback: u32) -> u32 {
+        let Some(last) = chord.split('+').next_back().map(str::trim) else {
+            return fallback;
+        };
+        if last.eq_ignore_ascii_case("space") {
+            return 0x20;
+        }
+        last.bytes()
+            .next()
+            .map(|b| b.to_ascii_uppercase() as u32)
+            .unwrap_or(fallback)
+    }
 
     /// Thread-affine Win32 hotkey manager (must be created and polled on the same Win32 thread).
     #[derive(Default)]
@@ -146,14 +169,19 @@ mod win32_hotkeys {
         registered_ids: HashSet<i32>,
         current_chord: String,
         current_leader: Option<String>,
+        current_voice_wake: Option<String>,
     }
 
     impl ActiveHotkeyManager {
         pub fn reconcile(&mut self, plan: &super::HotkeyPlan) {
-            if self.current_chord != plan.chord || self.current_leader != plan.leader {
+            if self.current_chord != plan.chord
+                || self.current_leader != plan.leader
+                || self.current_voice_wake != plan.voice_wake
+            {
                 self.unregister_all();
                 self.current_chord = plan.chord.clone();
                 self.current_leader = plan.leader.clone();
+                self.current_voice_wake = plan.voice_wake.clone();
             }
 
             let mut desired_ids: HashSet<i32> = HashSet::new();
@@ -171,6 +199,11 @@ mod win32_hotkeys {
             if let Some(ref leader) = plan.leader {
                 if parse_win32_modifiers(leader).is_some() {
                     desired_ids.insert(LEADER_HOTKEY_ID);
+                }
+            }
+            if let Some(ref voice_wake) = plan.voice_wake {
+                if parse_win32_modifiers(voice_wake).is_some() {
+                    desired_ids.insert(VOICE_WAKE_HOTKEY_ID);
                 }
             }
 
@@ -202,12 +235,22 @@ mod win32_hotkeys {
                     let leader_key = plan
                         .leader
                         .as_deref()
-                        .and_then(|s| s.split('+').next_back())
-                        .and_then(|k| k.trim().bytes().next())
-                        .map(|b| b.to_ascii_uppercase() as u32)
+                        .map(|s| parse_trailing_vk(s, b'M' as u32))
                         .unwrap_or(b'M' as u32);
                     leader_mods != 0
                         && unsafe { RegisterHotKey(0, id, leader_mods, leader_key) != 0 }
+                } else if id == VOICE_WAKE_HOTKEY_ID {
+                    let wake_mods = plan
+                        .voice_wake
+                        .as_deref()
+                        .and_then(parse_win32_modifiers)
+                        .unwrap_or(0);
+                    let wake_key = plan
+                        .voice_wake
+                        .as_deref()
+                        .map(|s| parse_trailing_vk(s, b'V' as u32))
+                        .unwrap_or(b'V' as u32);
+                    wake_mods != 0 && unsafe { RegisterHotKey(0, id, wake_mods, wake_key) != 0 }
                 } else if let Some(mods) = slot_mods {
                     // Virtual key '1'..'9' is 0x31..=0x39
                     let vk = 0x30_u32 + (id as u32);
@@ -256,10 +299,13 @@ mod win32_hotkeys {
 }
 
 #[cfg(windows)]
-pub use win32_hotkeys::{ActiveHotkeyManager, LEADER_HOTKEY_ID};
+pub use win32_hotkeys::{ActiveHotkeyManager, LEADER_HOTKEY_ID, VOICE_WAKE_HOTKEY_ID};
 
 #[cfg(not(windows))]
 pub const LEADER_HOTKEY_ID: i32 = 100;
+
+#[cfg(not(windows))]
+pub const VOICE_WAKE_HOTKEY_ID: i32 = 101;
 
 #[cfg(not(windows))]
 #[derive(Default)]
@@ -286,11 +332,13 @@ mod tests {
             enabled: true,
             chord: "Alt".to_string(),
             leader: "Alt+Shift+M".to_string(),
+            voice_wake: "Ctrl+Alt+V".to_string(),
             only_when_pending: false,
         };
         let rejected = compute_hotkey_plan(&unsafe_cfg, 2);
         assert!(!rejected.active);
         assert!(rejected.rejected_reason.is_some());
+        assert_eq!(rejected.voice_wake.as_deref(), Some("Ctrl+Alt+V"));
         assert_eq!(parse_win32_modifiers("Alt"), None);
 
         let safe_cfg = HotkeySettings::default();
@@ -302,6 +350,7 @@ mod tests {
         assert!(!idle.active);
         assert!(idle.slots.is_empty());
         assert_eq!(idle.leader.as_deref(), Some("Alt+Shift+M"));
+        assert_eq!(idle.voice_wake.as_deref(), Some("Ctrl+Alt+V"));
 
         let pending = compute_hotkey_plan(&safe_cfg, 3);
         assert!(pending.active);
