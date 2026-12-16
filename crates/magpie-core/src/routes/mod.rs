@@ -1,0 +1,370 @@
+pub mod agents;
+pub mod bots;
+pub mod capabilities;
+pub mod collab;
+pub mod im;
+pub mod llm;
+pub mod mesh;
+pub mod plugins;
+pub mod projects;
+pub mod sessions;
+pub mod system;
+pub mod usage;
+pub mod workbench;
+
+use axum::routing::{delete, get, post};
+use axum::Router;
+
+use crate::server::AppState;
+
+pub fn protected_router() -> Router<AppState> {
+    Router::new()
+        .route("/api/health", get(system::handle_health))
+        .route(
+            "/api/projects",
+            get(projects::handle_list_projects).post(projects::handle_create_project),
+        )
+        .route(
+            "/api/projects/{id}",
+            get(projects::handle_get_project).delete(projects::handle_delete_project),
+        )
+        .route(
+            "/api/agents/definitions",
+            get(agents::handle_list_definitions).post(agents::handle_upsert_definition),
+        )
+        .route(
+            "/api/agents/definitions/{id}",
+            delete(agents::handle_delete_definition),
+        )
+        .route("/api/agents/instances", get(agents::handle_list_instances))
+        .route(
+            "/api/agents/instances/spawn",
+            post(agents::handle_spawn_instance),
+        )
+        .route(
+            "/api/agents/instances/{id}/stop",
+            post(agents::handle_stop_instance),
+        )
+        .route(
+            "/api/agents/instances/{id}/logs",
+            get(agents::handle_instance_logs),
+        )
+        .route("/api/agents/runtimes", get(agents::handle_list_runtimes))
+        .route(
+            "/api/agents/instances/{id}/restart",
+            post(agents::handle_restart_instance),
+        )
+        .route(
+            "/api/agents/instances/{id}/send",
+            post(agents::handle_send_instance_followup),
+        )
+        .route(
+            "/api/llm/providers",
+            get(llm::handle_list_llm_providers).post(llm::handle_upsert_llm_provider),
+        )
+        .route(
+            "/api/llm/providers/{id}",
+            delete(llm::handle_delete_llm_provider),
+        )
+        .route(
+            "/api/llm/providers/{id}/test",
+            post(llm::handle_test_llm_provider),
+        )
+        .route("/api/models/catalog", get(llm::handle_models_catalog))
+        .route("/api/sessions/search", get(sessions::handle_search_sessions))
+        .route("/api/sessions/create", post(sessions::handle_create_session))
+        .route(
+            "/api/sessions/{id}/transcript",
+            get(sessions::handle_session_transcript),
+        )
+        .route(
+            "/api/sessions/{id}/chat",
+            post(sessions::handle_session_chat),
+        )
+        .route(
+            "/api/sessions/{id}/model",
+            post(sessions::handle_set_session_model),
+        )
+        .route(
+            "/api/sessions/{id}/pty",
+            post(sessions::handle_open_session_pty),
+        )
+        .route("/api/bridge/handshake", post(sessions::handle_handshake))
+        .route("/api/mcp/{tool}", post(sessions::handle_mcp_tool))
+        .route("/api/state", get(sessions::handle_state))
+        .route("/api/hud-snapshot", get(sessions::handle_hud_snapshot))
+        .route("/api/quotas", get(usage::handle_quotas))
+        .route("/api/tokens", get(usage::handle_tokens))
+        .route("/api/tokens/series", get(usage::handle_tokens_series))
+        .route("/api/recommendations", get(usage::handle_recommendations))
+        .route("/api/agents", get(agents::handle_agents))
+        .route(
+            "/api/settings",
+            get(system::handle_get_settings).post(system::handle_post_settings),
+        )
+        .route("/api/channel", get(sessions::handle_channel))
+        .route("/api/asks/answer", post(sessions::handle_legacy_ask_answer))
+        .route("/api/prompt", post(sessions::handle_prompt))
+        .route("/api/send", post(sessions::handle_send))
+        .route("/api/message", get(sessions::handle_get_message))
+        .route("/api/asks", get(sessions::handle_list_asks))
+        .route("/api/asks/decide", post(sessions::handle_decide_ask))
+        .route("/api/plugins", get(plugins::handle_list_plugins))
+        .route("/api/plugins/install", post(plugins::handle_install_plugin))
+        .route(
+            "/api/plugins/{id}/toggle",
+            post(plugins::handle_toggle_plugin),
+        )
+        .route("/api/plugins/{id}/rpc", post(plugins::handle_plugin_rpc))
+        .route(
+            "/api/plugins/{id}/ui-slot",
+            get(plugins::handle_plugin_ui_slot),
+        )
+        .route("/api/intel/resets", get(usage::handle_intel_resets))
+        .route("/api/intel/briefing", get(usage::handle_intel_briefing))
+        .route("/api/intel/deals", get(usage::handle_intel_deals))
+        .route("/api/intel/health", get(usage::handle_intel_health))
+        .route("/api/intel/refresh", post(usage::handle_intel_refresh))
+        .route("/api/pets/state", get(plugins::handle_pets_state))
+        .route("/api/pets/say", post(plugins::handle_pets_say))
+        .route("/api/pets/emote", post(plugins::handle_pets_emote))
+        .route("/api/pets/interact", post(plugins::handle_pets_interact))
+        .route("/api/pets/move", post(plugins::handle_pets_move))
+        .route(
+            "/api/pets/focus-shield",
+            post(plugins::handle_pets_focus_shield),
+        )
+        .route("/api/pets/packs", get(plugins::handle_list_petpacks))
+        .route(
+            "/api/pets/packs/import",
+            post(plugins::handle_import_petpack),
+        )
+        .route(
+            "/api/pets/packs/{id}",
+            delete(plugins::handle_delete_petpack),
+        )
+        .route(
+            "/api/pets/packs/{id}/asset/{*path}",
+            get(plugins::handle_petpack_asset),
+        )
+        .route("/api/mesh/status", get(mesh::handle_mesh_status))
+        .route("/api/mesh/pair-qr", post(mesh::handle_mesh_pair_qr))
+        .route("/api/mesh/pair", post(mesh::handle_mesh_pair))
+        .route(
+            "/api/mesh/peers/{env_id}",
+            delete(mesh::handle_mesh_delete_peer),
+        )
+        .route("/api/mesh/outbox", get(mesh::handle_mesh_list_outbox))
+        .route(
+            "/api/mesh/outbox/{id}",
+            delete(mesh::handle_mesh_delete_outbox),
+        )
+        .route("/api/wearable/frame", get(mesh::handle_wearable_frame))
+        .route("/api/wearable/decide", post(mesh::handle_wearable_decide))
+        .route("/api/im/status", get(im::handle_im_status))
+        .route("/api/im/config", post(im::handle_im_save_config))
+        .route("/api/im/bind-code", post(im::handle_im_bind_code))
+        .route("/api/im/bindings", get(im::handle_im_list_bindings))
+        .route(
+            "/api/im/bindings/{id}",
+            delete(im::handle_im_delete_binding),
+        )
+        .route(
+            "/api/im/workers/onebot/start",
+            post(im::handle_im_start_onebot),
+        )
+        .route(
+            "/api/im/workers/onebot/stop",
+            post(im::handle_im_stop_onebot),
+        )
+        .route(
+            "/api/im/workers/qq-official/start",
+            post(im::handle_im_start_qq_official),
+        )
+        .route(
+            "/api/im/workers/qq-official/stop",
+            post(im::handle_im_stop_qq_official),
+        )
+        .route(
+            "/api/im/wecom/push-ask",
+            post(im::handle_im_wecom_push_ask),
+        )
+        .route("/api/im/push-text", post(im::handle_im_push_text))
+        .route("/api/im/push-ask", post(im::handle_im_push_ask))
+        .route(
+            "/api/im/workers/bilibili-live/start",
+            post(im::handle_im_start_bilibili_live),
+        )
+        .route(
+            "/api/im/workers/bilibili-live/stop",
+            post(im::handle_im_stop_bilibili_live),
+        )
+        .route("/api/collab/templates", get(collab::handle_collab_templates))
+        .route(
+            "/api/collab/runs",
+            get(collab::handle_collab_list_runs).post(collab::handle_collab_create_run),
+        )
+        .route("/api/collab/runs/{id}", get(collab::handle_collab_get_run))
+        .route(
+            "/api/collab/runs/{id}/tasks",
+            post(collab::handle_collab_add_task),
+        )
+        .route(
+            "/api/collab/runs/{id}/dispatch",
+            post(collab::handle_collab_dispatch_run),
+        )
+        .route(
+            "/api/collab/runs/{id}/start",
+            post(collab::handle_collab_start_run),
+        )
+        .route(
+            "/api/collab/runs/{id}/pause",
+            post(collab::handle_collab_pause_run),
+        )
+        .route(
+            "/api/collab/runs/{id}/cancel",
+            post(collab::handle_collab_cancel_run),
+        )
+        .route(
+            "/api/collab/tasks/{id}/complete",
+            post(collab::handle_collab_complete_task),
+        )
+        .route(
+            "/api/collab/tasks/{id}/fail",
+            post(collab::handle_collab_fail_task),
+        )
+        .route(
+            "/api/collab/tasks/{id}/retry",
+            post(collab::handle_collab_retry_task),
+        )
+        .route(
+            "/api/collab/runs/{id}/messages",
+            post(collab::handle_collab_post_message),
+        )
+        .route(
+            "/api/collab/runs/{id}/gates",
+            post(collab::handle_collab_open_gate),
+        )
+        .route(
+            "/api/collab/gates/{id}/decide",
+            post(collab::handle_collab_decide_gate),
+        )
+        .route(
+            "/api/bots",
+            get(bots::handle_list_bots).post(bots::handle_save_bot),
+        )
+        .route(
+            "/api/bots/groups",
+            get(bots::handle_list_bot_groups).post(bots::handle_save_bot_group),
+        )
+        .route("/api/bots/groups/{id}", delete(bots::handle_delete_bot_group))
+        .route(
+            "/api/bots/groups/{id}/messages",
+            get(bots::handle_list_group_messages).delete(bots::handle_clear_group_messages),
+        )
+        .route("/api/bots/groups/{id}/chat", post(bots::handle_group_chat))
+        .route("/api/bots/dispatch", post(bots::handle_bot_dispatch))
+        .route("/api/bots/{id}", delete(bots::handle_delete_bot))
+        .route("/api/bots/{id}/history", get(bots::handle_bot_history))
+        .route(
+            "/api/bots/{id}/messages",
+            get(bots::handle_list_bot_messages).delete(bots::handle_clear_bot_messages),
+        )
+        .route("/api/bots/{id}/chat", post(bots::handle_bot_dm_chat))
+        .route(
+            "/api/bots/{id}/memory/append",
+            post(bots::handle_bot_append_memory),
+        )
+        .route(
+            "/api/automations",
+            get(bots::handle_list_automations).post(bots::handle_save_automation),
+        )
+        .route(
+            "/api/automations/{id}/run",
+            post(bots::handle_run_automation_now),
+        )
+        .route(
+            "/api/automations/{id}",
+            delete(bots::handle_delete_automation),
+        )
+        .route("/api/skills", get(capabilities::handle_list_skills))
+        .route("/api/skills/sync", post(capabilities::handle_sync_skill))
+        .route(
+            "/api/mcp/servers",
+            get(capabilities::handle_list_mcp_servers).post(capabilities::handle_add_mcp_server),
+        )
+        .route(
+            "/api/mcp/servers/{id}",
+            delete(capabilities::handle_delete_mcp_server),
+        )
+        .route(
+            "/api/plugins/audit",
+            get(capabilities::handle_plugin_audit_log),
+        )
+        .route("/api/workbench/status", get(workbench::handle_workbench_status))
+        .route(
+            "/api/workbench/activate",
+            post(workbench::handle_workbench_activate),
+        )
+        .route("/api/workbench/tree", get(workbench::handle_workbench_tree))
+        .route("/api/workbench/diff", get(workbench::handle_workbench_diff))
+        .route(
+            "/api/workbench/worktrees",
+            get(workbench::handle_workbench_worktrees)
+                .post(workbench::handle_workbench_create_worktree)
+                .delete(workbench::handle_workbench_delete_worktree),
+        )
+        .route(
+            "/api/workbench/checkpoints",
+            get(workbench::handle_workbench_checkpoints)
+                .post(workbench::handle_workbench_create_checkpoint),
+        )
+        .route(
+            "/api/workbench/checkpoints/restore",
+            post(workbench::handle_workbench_restore_checkpoint),
+        )
+        .route("/api/workbench/launch", post(workbench::handle_workbench_launch))
+        .route(
+            "/api/workbench/interrupt",
+            post(workbench::handle_workbench_interrupt),
+        )
+        .route("/api/workbench/pty", post(workbench::handle_workbench_spawn_pty))
+        .route(
+            "/api/workbench/pty/{id}/input",
+            post(workbench::handle_workbench_pty_input),
+        )
+        .route(
+            "/api/workbench/pty/{id}/resize",
+            post(workbench::handle_workbench_pty_resize),
+        )
+        .route(
+            "/api/workbench/pty/{id}",
+            delete(workbench::handle_workbench_pty_kill),
+        )
+        .route(
+            "/api/workbench/pty/{id}/ws",
+            get(workbench::handle_workbench_pty_ws),
+        )
+        .route("/api/events", get(system::handle_sse))
+}
+
+pub fn public_im_router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/webhook/wecom",
+            get(im::handle_wecom_verify).post(im::handle_wecom_inbound),
+        )
+        .route(
+            "/api/im/webhook/wecom",
+            get(im::handle_wecom_verify).post(im::handle_wecom_inbound),
+        )
+        .route(
+            "/webhook/wechat-kf",
+            get(im::handle_wecom_verify).post(im::handle_wechat_kf_inbound),
+        )
+        .route(
+            "/api/im/webhook/wechat-kf",
+            get(im::handle_wecom_verify).post(im::handle_wechat_kf_inbound),
+        )
+        .route("/api/im/onebot/ws", get(im::handle_im_onebot_reverse_ws))
+}

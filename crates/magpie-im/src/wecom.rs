@@ -287,15 +287,47 @@ pub fn build_wecom_template_card(to_user: &str, agent_id: i64, ask: &ApprovalAsk
     })
 }
 
+pub fn build_wecom_text_message(to_user: &str, agent_id: i64, text: &str) -> Value {
+    json!({
+        "touser": to_user,
+        "msgtype": "text",
+        "agentid": agent_id,
+        "text": {
+            "content": text
+        }
+    })
+}
+
 pub async fn push_wecom_message(
     http: &reqwest::Client,
     corp_id: &str,
     corp_secret: &str,
     payload: &Value,
 ) -> Result<Value, String> {
-    let token_url = format!(
-        "https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid={corp_id}&corpsecret={corp_secret}"
-    );
+    push_wecom_message_with_base(
+        http,
+        "https://qyapi.weixin.qq.com",
+        corp_id,
+        corp_secret,
+        payload,
+    )
+    .await
+}
+
+pub async fn push_wecom_message_with_base(
+    http: &reqwest::Client,
+    api_base: &str,
+    corp_id: &str,
+    corp_secret: &str,
+    payload: &Value,
+) -> Result<Value, String> {
+    let base = api_base.trim().trim_end_matches('/');
+    let base = if base.is_empty() {
+        "https://qyapi.weixin.qq.com"
+    } else {
+        base
+    };
+    let token_url = format!("{base}/cgi-bin/gettoken?corpid={corp_id}&corpsecret={corp_secret}");
     let token_text = http
         .get(&token_url)
         .send()
@@ -311,8 +343,7 @@ pub async fn push_wecom_message(
         .and_then(|v| v.as_str())
         .ok_or_else(|| format!("WeCom gettoken rejected: {token_resp}"))?;
 
-    let send_url =
-        format!("https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token={access_token}");
+    let send_url = format!("{base}/cgi-bin/message/send?access_token={access_token}");
     let payload_body = serde_json::to_string(payload)
         .map_err(|e| format!("WeCom payload serialize failed: {e}"))?;
     let send_text = http

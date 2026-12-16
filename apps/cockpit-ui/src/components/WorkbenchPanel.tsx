@@ -11,18 +11,22 @@ import type {
   WorktreeItem,
 } from "../lib/apiTypes";
 import { DeckClient } from "../lib/client";
+import type { Lang } from "../lib/i18n";
 
 interface WorkbenchPanelProps {
   client: DeckClient | null;
   defaultRepo: string;
+  lang?: Lang;
   onNotice: (msg: string) => void;
 }
 
 export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   client,
   defaultRepo,
+  lang = "zh",
   onNotice,
 }) => {
+  const zh = lang === "zh";
   const [wbStatus, setWbStatus] = useState<WorkbenchStatusPayload | null>(null);
   const [repoInput, setRepoInput] = useState(defaultRepo);
   const [tree, setTree] = useState<TreeEntryItem[]>([]);
@@ -38,6 +42,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const [activePtyId, setActivePtyId] = useState<string | null>(null);
 
   const termRef = useRef<HTMLDivElement | null>(null);
+  const byteOffsetsRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     if (!repoInput && defaultRepo) {
@@ -99,12 +104,17 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
     term.open(termRef.current);
     fit.fit();
 
-    const ws = new WebSocket(client.ptyWsUrl(activePtyId, 0));
+    const startOffset = byteOffsetsRef.current[activePtyId] ?? 0;
+    const ws = new WebSocket(client.ptyWsUrl(activePtyId, startOffset));
     ws.binaryType = "arraybuffer";
     ws.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) {
+        byteOffsetsRef.current[activePtyId] =
+          (byteOffsetsRef.current[activePtyId] ?? 0) + ev.data.byteLength;
         term.write(new Uint8Array(ev.data));
       } else if (typeof ev.data === "string") {
+        byteOffsetsRef.current[activePtyId] =
+          (byteOffsetsRef.current[activePtyId] ?? 0) + ev.data.length;
         term.write(ev.data);
       }
     };
@@ -117,9 +127,19 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "resize", cols, rows }));
       }
+      void client.resizePty(activePtyId, cols, rows).catch(() => {});
     });
+    const observer = new ResizeObserver(() => {
+      try {
+        fit.fit();
+      } catch {
+        // ignore resize jitter
+      }
+    });
+    observer.observe(termRef.current);
 
     return () => {
+      observer.disconnect();
       dispData.dispose();
       dispResize.dispose();
       ws.close();
@@ -306,9 +326,13 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                       className="md-btn sm"
                       onClick={async () => {
                         if (!client) return;
-                        await client.restoreCheckpoint(repoInput.trim(), cp.gitRef);
-                        await loadRepoArtifacts();
-                        onNotice(`Restored ${cp.gitRef}`);
+                        try {
+                          await client.restoreCheckpoint(repoInput.trim(), cp.gitRef);
+                          await loadRepoArtifacts();
+                          onNotice(zh ? `已恢复检查点 ${cp.gitRef}` : `Restored ${cp.gitRef}`);
+                        } catch (err) {
+                          onNotice(err instanceof Error ? err.message : String(err));
+                        }
                       }}
                     >
                       Restore
@@ -346,16 +370,35 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                     className="md-btn sm danger"
                     onClick={async () => {
                       if (!client || !activePtyId) return;
-                      await client.killPty(activePtyId);
-                      setActivePtyId(null);
-                      await loadStatus();
+                      try {
+                        await client.killPty(activePtyId);
+                        delete byteOffsetsRef.current[activePtyId];
+                        setActivePtyId(null);
+                        await loadStatus();
+                      } catch (err) {
+                        onNotice(err instanceof Error ? err.message : String(err));
+                      }
                     }}
                   >
-                    Close PTY
+                    {zh ? "关闭当前 PTY" : "Close PTY"}
                   </button>
                 )}
               </div>
             </div>
+            {(wbStatus?.ptys?.length ?? 0) > 0 && (
+              <div className="md-mode-tabs" style={{ marginBottom: 6 }}>
+                {wbStatus?.ptys.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`md-mode-tab${activePtyId === p.id ? " active" : ""}`}
+                    onClick={() => setActivePtyId(p.id)}
+                  >
+                    PTY {p.id.slice(0, 8)} {p.alive ? "●" : "×"}
+                  </button>
+                ))}
+              </div>
+            )}
             {activePtyId && (
               <div
                 ref={termRef}

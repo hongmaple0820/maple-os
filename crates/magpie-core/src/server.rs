@@ -1,83 +1,61 @@
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use axum::body::{Body, Bytes};
-use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path as AxumPath, Query, State};
+use axum::body::Body;
+use axum::extract::State;
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use futures_util::stream::Stream;
-use futures_util::SinkExt;
 use magpie_contracts::approvals::{
     ApprovalAsk, AskKind, AskStatus, DecisionAction, DecisionChannel, DecisionError,
     DecisionRequest,
 };
-use magpie_contracts::bridge::{
-    BridgeHandshakeRequest, BridgeHandshakeResponse, DaemonLock, ALL_10_MCP_TOOLS,
-    BRIDGE_PROTOCOL_VERSION,
-};
+use magpie_contracts::bridge::{DaemonLock, BRIDGE_PROTOCOL_VERSION};
 use magpie_contracts::honesty::SessionPhase;
-use magpie_contracts::plugin::{PetEmoteRequest, PetSayRequest, PluginPermission};
-use magpie_contracts::settings::HudSettings;
-use magpie_delivery::channel::{
-    answer_ask, beat, channel_root, channel_status, pending_asks, prompt_session,
-};
+use magpie_contracts::plugin::{PetSayRequest, PluginPermission};
+use magpie_delivery::channel::{answer_ask, channel_root, pending_asks};
 use magpie_delivery::DeliveryRouter;
 use magpie_im::{
-    decrypt_wecom_message, extract_xml_tag, im_plugin, parse_wecom_plaintext,
-    verify_wecom_signature, DanmakuPetEvent, ImBindingEntry, ImChannel, ImChannelConfig,
-    ImDelegate, ImHub,
+    im_plugin, BotCenter, DanmakuPetEvent, ImBindingEntry, ImChannel, ImChannelConfig, ImDelegate,
+    ImHub,
 };
 use magpie_intel::IntelEngine;
 use magpie_mesh::{
     mesh_plugin, MeshDelegate, MeshNode, MeshWireMessage, NodeSnapshotPayload, PromptRpcOutcome,
     PtySpawnRpcOutcome,
 };
-use magpie_pets::petpack::{
-    delete_pack, import_pack_from_dir, list_packs, resolve_pack_asset,
-};
+use magpie_orchestrator::OrchestratorStore;
 use magpie_pets::PetDirector;
-use magpie_plugin_host::{builtin_manifest, flag_backed_builtin, PluginRegistry};
-use magpie_scanners::{detect_all_agents, FlagshipScanner, ScanConfig, ScannedSession};
-use magpie_usage::ledger::summarize_tokens;
-use magpie_usage::quotas::{read_provider_quotas, recommend_quotas};
-use magpie_wearable::{
-    build_compact_frame, build_tier1_notification, parse_wearable_quick_reply,
-    tier_capabilities_summary, wearable_plugin,
-};
-use magpie_workbench::git_ops::{
-    compute_line_diff, create_hidden_checkpoint, create_worktree, list_checkpoints,
-    list_file_tree, list_worktrees, remove_worktree, restore_checkpoint,
-};
-use magpie_workbench::launcher::{build_launch_spec, interrupt_pid, spawn_cli_session};
+use magpie_plugin_host::{builtin_manifest, flag_backed_builtin, McpRegistry, PluginRegistry};
+use magpie_scanners::{detect_all_agents, DetectedAgent, FlagshipScanner, ScanConfig, ScannedSession};
+use magpie_usage::ledger::parse_ledger_incremental;
+use magpie_usage::quotas::read_provider_quotas;
+use magpie_wearable::wearable_plugin;
+use magpie_workbench::supervisor::AgentSupervisor;
 use magpie_workbench::{LazyWorkbenchPlugin, WorkbenchState};
 use rand::RngCore;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
-use tokio::sync::oneshot;
-use tokio_stream::wrappers::BroadcastStream;
-use tokio_stream::StreamExt;
+use tokio::sync::{oneshot, RwLock};
 
 use crate::event_bus::EventBus;
 use crate::migration::migrate_legacy_magpie_agents;
 use crate::risk::classify_command_risk;
+use crate::routes::{protected_router, public_im_router};
+use crate::secrets::unprotect_im_config;
 use crate::storage::{ImBindingRow, Storage, StoredMessage};
 
 pub const DEFAULT_DAEMON_PORT: u16 = 3478;
+const SCAN_CACHE_TTL_MS: u64 = 1500;
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -156,6 +134,13 @@ fn ensure_daemon_token(deck_home: &Path) -> Result<String, String> {
     Ok(token)
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct CachedScanSnapshot {
+    pub scanned_at_ms: u64,
+    pub sessions: Vec<ScannedSession>,
+    pub agents: Vec<DetectedAgent>,
+}
+
 struct CoreMeshDelegate {
     environment_id: String,
     host_name: String,
@@ -165,6 +150,15 @@ struct CoreMeshDelegate {
     workbench: Arc<Mutex<WorkbenchState>>,
     scan_config: ScanConfig,
     event_bus: EventBus,
+}
+
+pub fn snapshot_quotas_value(agents_home: &Path, now: u64) -> Value {
+    let q = read_provider_quotas(agents_home, now as i64);
+    json!({
+        "providers": q.providers,
+        "limitNotices": q.limit_notices,
+        "at": q.at
+    })
 }
 
 impl MeshDelegate for CoreMeshDelegate {
@@ -181,13 +175,15 @@ impl MeshDelegate for CoreMeshDelegate {
             })
             .unwrap_or_default();
         let asks = self.storage.list_pending_asks().unwrap_or_default();
+        let quotas = snapshot_quotas_value(&self.scan_config.home_dir, now);
         NodeSnapshotPayload {
             environment_id: self.environment_id.clone(),
             host_label: self.host_name.clone(),
             at: now,
             sessions,
             asks,
-            quotas: json!({}),
+            quotas,
+            ..Default::default()
         }
     }
 
@@ -245,7 +241,8 @@ impl MeshDelegate for CoreMeshDelegate {
                 reason: Some(format!("session `{session_id}` not found on {}", self.host_name)),
             };
         };
-        let project_path = (!s.session.project_path.is_empty()).then(|| PathBuf::from(&s.session.project_path));
+        let project_path =
+            (!s.session.project_path.is_empty()).then(|| PathBuf::from(&s.session.project_path));
         let outcome = self.delivery.send_to_session(
             &s.session.client,
             &session_id,
@@ -383,8 +380,10 @@ struct CoreImDelegate {
     delivery: DeliveryRouter,
     scan_config: ScanConfig,
     pets: Arc<Mutex<PetDirector>>,
+    pets_active: Arc<Mutex<bool>>,
     event_bus: EventBus,
     mesh: Arc<MeshNode>,
+    app_state: Arc<Mutex<Option<AppState>>>,
 }
 
 impl ImDelegate for CoreImDelegate {
@@ -455,7 +454,42 @@ impl ImDelegate for CoreImDelegate {
         );
         self.event_bus
             .publish("channel", json!({ "action": "answered", "id": resolved.ask_id }));
+        if let Some(gate_id) = resolved.ask_id.strip_prefix("gate_") {
+            if let Some(st) = self.app_state.lock().ok().and_then(|g| g.clone()) {
+                if let Ok(Some(gate)) = st.orchestrator.find_gate_by_id(gate_id) {
+                    let approved = !matches!(req.action, DecisionAction::Deny);
+                    if let Ok((resolved_gate, snapshot)) = st.orchestrator.resolve_decision_gate(
+                        gate_id,
+                        gate.fence_token,
+                        approved,
+                        req.answer_text.as_deref(),
+                    ) {
+                        self.event_bus.publish_with_meta(
+                            "collab",
+                            Some(&snapshot.run.id),
+                            json!({ "action": "gate-resolved", "runId": snapshot.run.id, "gate": resolved_gate }),
+                            None,
+                        );
+                        if approved && snapshot.run.status == "active" {
+                            crate::collab_runner::trigger_run_execution(st, snapshot.run.id);
+                        }
+                    }
+                }
+            }
+        }
         Ok(resolved)
+    }
+
+    fn chat_with_bot_from_im(
+        &self,
+        channel: ImChannel,
+        bot_hint: Option<String>,
+        text: String,
+    ) -> Result<String, String> {
+        let Some(st) = self.app_state.lock().ok().and_then(|g| g.clone()) else {
+            return Err("daemon state not initialized".to_string());
+        };
+        crate::bot_chat::reply_bot_im_blocking(Arc::new(st), channel, bot_hint, text)
     }
 
     fn prompt_latest_session(&self, text: String) -> Result<String, String> {
@@ -492,10 +526,12 @@ impl ImDelegate for CoreImDelegate {
         };
         let _ = self.storage.save_message(&stored);
         if matches!(stored.state.as_str(), "queued" | "started") {
-            if let Ok(mut pets) = self.pets.lock() {
-                let plane = pets.trigger_paper_plane("pip", &target.session.client, &text, now);
-                self.event_bus
-                    .publish("pets", json!({ "action": "paper-plane", "plane": plane }));
+            if self.pets_active.lock().map(|g| *g).unwrap_or(true) {
+                if let Ok(mut pets) = self.pets.lock() {
+                    let plane = pets.trigger_paper_plane("pip", &target.session.client, &text, now);
+                    self.event_bus
+                        .publish("pets", json!({ "action": "paper-plane", "plane": plane }));
+                }
             }
             self.event_bus
                 .publish("channel", json!({ "action": "prompt", "id": outcome.id }));
@@ -508,6 +544,9 @@ impl ImDelegate for CoreImDelegate {
     }
 
     fn emit_danmaku_to_pet_stage(&self, event: DanmakuPetEvent) {
+        if !self.pets_active.lock().map(|g| *g).unwrap_or(true) {
+            return;
+        }
         if let Ok(mut pets) = self.pets.lock() {
             let _ = pets.say(
                 &PetSayRequest {
@@ -537,6 +576,7 @@ pub struct AppState {
     pub storage: Arc<Storage>,
     pub event_bus: EventBus,
     pub scanner: Arc<Mutex<FlagshipScanner>>,
+    pub scan_cache: Arc<RwLock<CachedScanSnapshot>>,
     pub pets: Arc<Mutex<PetDirector>>,
     pub registry: Arc<Mutex<PluginRegistry>>,
     pub delivery: DeliveryRouter,
@@ -544,6 +584,10 @@ pub struct AppState {
     pub mesh: Arc<MeshNode>,
     pub im: Arc<ImHub>,
     pub workbench: Arc<Mutex<WorkbenchState>>,
+    pub supervisor: Arc<Mutex<AgentSupervisor>>,
+    pub orchestrator: Arc<OrchestratorStore>,
+    pub bots: Arc<Mutex<BotCenter>>,
+    pub mcp_registry: Arc<Mutex<McpRegistry>>,
     pub scan_config: ScanConfig,
     pub scanners_active: Arc<Mutex<bool>>,
     pub usage_active: Arc<Mutex<bool>>,
@@ -559,6 +603,7 @@ pub struct RunningDaemon {
     mesh: Option<Arc<MeshNode>>,
     im: Option<Arc<ImHub>>,
     workbench: Arc<Mutex<WorkbenchState>>,
+    supervisor: Arc<Mutex<AgentSupervisor>>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     join_handle: Option<tokio::task::JoinHandle<()>>,
 }
@@ -569,6 +614,9 @@ impl RunningDaemon {
     }
 
     pub async fn shutdown(mut self) {
+        if let Ok(mut sup) = self.supervisor.lock() {
+            sup.stop_all();
+        }
         if let Ok(mut wb) = self.workbench.lock() {
             wb.deactivate();
         }
@@ -590,6 +638,9 @@ impl RunningDaemon {
 
 impl Drop for RunningDaemon {
     fn drop(&mut self) {
+        if let Ok(mut sup) = self.supervisor.lock() {
+            sup.stop_all();
+        }
         if let Ok(mut wb) = self.workbench.lock() {
             wb.deactivate();
         }
@@ -697,13 +748,14 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         host_label: config.host_name.clone(),
     };
 
-    let event_bus = EventBus::new();
+    let event_bus = EventBus::with_storage(Arc::clone(&storage), config.environment_id.clone());
     let scanner = Arc::new(Mutex::new(FlagshipScanner::new()));
+    let scan_cache = Arc::new(RwLock::new(CachedScanSnapshot::default()));
     let delivery = DeliveryRouter::new(config.agents_home.clone(), channel_dir);
     let mesh_requested_port = std::env::var("MAGPIE_DECK_MESH_PORT")
         .ok()
         .and_then(|v| v.parse::<u16>().ok())
-        .unwrap_or_else(|| if config.http_port == 0 { 0 } else { 3479 });
+        .unwrap_or(if config.http_port == 0 { 0 } else { 3479 });
     let initial_peers = storage.list_mesh_peers().unwrap_or_default();
     let mesh_delegate = Arc::new(CoreMeshDelegate {
         environment_id: config.environment_id.clone(),
@@ -726,33 +778,45 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
     .await
     {
         Ok(m) => m,
-        Err(_) => MeshNode::start(
-            &config.deck_home,
-            config.environment_id.clone(),
-            config.host_name.clone(),
-            0,
-            initial_peers,
-            mesh_delegate,
-        )
-        .await?,
+        Err(_) => {
+            MeshNode::start(
+                &config.deck_home,
+                config.environment_id.clone(),
+                config.host_name.clone(),
+                0,
+                initial_peers,
+                mesh_delegate,
+            )
+            .await?
+        }
     };
     let mesh_port = mesh.mesh_port;
     let pets = Arc::new(Mutex::new(PetDirector::new(960.0)));
+    let im_delegate_cell: Arc<Mutex<Option<AppState>>> = Arc::new(Mutex::new(None));
     let im_delegate = Arc::new(CoreImDelegate {
         storage: Arc::clone(&storage),
         scanner: Arc::clone(&scanner),
         delivery: delivery.clone(),
         scan_config: scan_config.clone(),
         pets: Arc::clone(&pets),
+        pets_active: Arc::clone(&pets_active),
         event_bus: event_bus.clone(),
         mesh: Arc::clone(&mesh),
+        app_state: Arc::clone(&im_delegate_cell),
     });
     let im = ImHub::new(im_delegate);
     if let Ok(Some(saved_im)) = storage.load_kv_json("im_config") {
-        if let Ok(parsed_cfg) = serde_json::from_str::<ImChannelConfig>(&saved_im) {
+        if let Ok(mut parsed_cfg) = serde_json::from_str::<ImChannelConfig>(&saved_im) {
+            let _ = unprotect_im_config(&mut parsed_cfg);
             im.update_config(parsed_cfg);
         }
     }
+    let supervisor = Arc::new(Mutex::new(AgentSupervisor::with_log_dir(
+        config.deck_home.join("logs").join("instances"),
+    )));
+    let orchestrator = Arc::new(OrchestratorStore::open(&config.deck_home.join("orchestrator.sqlite"))?);
+    let bots = Arc::new(Mutex::new(BotCenter::open(&config.deck_home)?));
+    let mcp_registry = Arc::new(Mutex::new(McpRegistry::open(&config.deck_home)?));
 
     let state = AppState {
         config: config.clone(),
@@ -760,6 +824,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         storage,
         event_bus,
         scanner,
+        scan_cache,
         pets,
         registry: Arc::new(Mutex::new(registry)),
         delivery,
@@ -767,12 +832,19 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         mesh: Arc::clone(&mesh),
         im: Arc::clone(&im),
         workbench: Arc::clone(&workbench),
+        supervisor: Arc::clone(&supervisor),
+        orchestrator,
+        bots,
+        mcp_registry,
         scan_config,
         scanners_active,
         usage_active,
         pets_active,
         intel_active,
     };
+    if let Ok(mut guard) = im_delegate_cell.lock() {
+        *guard = Some(state.clone());
+    }
 
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], config.http_port)))
         .await
@@ -798,6 +870,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
             "external-rpc-v2".to_string(),
             "mesh-wss-v1".to_string(),
             "wearable-tier1".to_string(),
+            "workbench-t3".to_string(),
             "im-bus-v1".to_string(),
         ],
         started_at: now_ms(),
@@ -806,89 +879,14 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
     fs::write(config.deck_home.join("daemon.lock"), lock_json)
         .map_err(|e| format!("write daemon.lock failed: {e}"))?;
 
-    let protected = Router::new()
-        .route("/api/bridge/handshake", post(handle_handshake))
-        .route("/api/mcp/{tool}", post(handle_mcp_tool))
-        .route("/api/state", get(handle_state))
-        .route("/api/hud-snapshot", get(handle_hud_snapshot))
-        .route("/api/quotas", get(handle_quotas))
-        .route("/api/tokens", get(handle_tokens))
-        .route("/api/recommendations", get(handle_recommendations))
-        .route("/api/agents", get(handle_agents))
-        .route("/api/settings", get(handle_get_settings).post(handle_post_settings))
-        .route("/api/channel", get(handle_channel))
-        .route("/api/asks/answer", post(handle_legacy_ask_answer))
-        .route("/api/prompt", post(handle_prompt))
-        .route("/api/send", post(handle_send))
-        .route("/api/message", get(handle_get_message))
-        .route("/api/asks", get(handle_list_asks))
-        .route("/api/asks/decide", post(handle_decide_ask))
-        .route("/api/plugins", get(handle_list_plugins))
-        .route("/api/plugins/install", post(handle_install_plugin))
-        .route("/api/plugins/{id}/toggle", post(handle_toggle_plugin))
-        .route("/api/plugins/{id}/rpc", post(handle_plugin_rpc))
-        .route("/api/plugins/{id}/ui-slot", get(handle_plugin_ui_slot))
-        .route("/api/intel/resets", get(handle_intel_resets))
-        .route("/api/intel/briefing", get(handle_intel_briefing))
-        .route("/api/intel/deals", get(handle_intel_deals))
-        .route("/api/intel/health", get(handle_intel_health))
-        .route("/api/intel/refresh", post(handle_intel_refresh))
-        .route("/api/pets/state", get(handle_pets_state))
-        .route("/api/pets/say", post(handle_pets_say))
-        .route("/api/pets/emote", post(handle_pets_emote))
-        .route("/api/pets/focus-shield", post(handle_pets_focus_shield))
-        .route("/api/pets/packs", get(handle_list_petpacks))
-        .route("/api/pets/packs/import", post(handle_import_petpack))
-        .route("/api/pets/packs/{id}", delete(handle_delete_petpack))
-        .route("/api/pets/packs/{id}/asset/{*path}", get(handle_petpack_asset))
-        .route("/api/mesh/status", get(handle_mesh_status))
-        .route("/api/mesh/pair-qr", post(handle_mesh_pair_qr))
-        .route("/api/mesh/pair", post(handle_mesh_pair))
-        .route("/api/mesh/peers/{env_id}", delete(handle_mesh_delete_peer))
-        .route("/api/wearable/frame", get(handle_wearable_frame))
-        .route("/api/wearable/decide", post(handle_wearable_decide))
-        .route("/api/im/status", get(handle_im_status))
-        .route("/api/im/config", post(handle_im_save_config))
-        .route("/api/im/bind-code", post(handle_im_bind_code))
-        .route("/api/im/bindings", get(handle_im_list_bindings))
-        .route("/api/im/bindings/{id}", delete(handle_im_delete_binding))
-        .route("/api/im/workers/onebot/start", post(handle_im_start_onebot))
-        .route("/api/im/workers/onebot/stop", post(handle_im_stop_onebot))
-        .route("/api/im/workers/bilibili-live/start", post(handle_im_start_bilibili_live))
-        .route("/api/im/workers/bilibili-live/stop", post(handle_im_stop_bilibili_live))
-        .route("/api/workbench/status", get(handle_workbench_status))
-        .route("/api/workbench/activate", post(handle_workbench_activate))
-        .route("/api/workbench/tree", get(handle_workbench_tree))
-        .route("/api/workbench/diff", get(handle_workbench_diff))
-        .route(
-            "/api/workbench/worktrees",
-            get(handle_workbench_worktrees)
-                .post(handle_workbench_create_worktree)
-                .delete(handle_workbench_delete_worktree),
-        )
-        .route(
-            "/api/workbench/checkpoints",
-            get(handle_workbench_checkpoints).post(handle_workbench_create_checkpoint),
-        )
-        .route("/api/workbench/checkpoints/restore", post(handle_workbench_restore_checkpoint))
-        .route("/api/workbench/launch", post(handle_workbench_launch))
-        .route("/api/workbench/interrupt", post(handle_workbench_interrupt))
-        .route("/api/workbench/pty", post(handle_workbench_spawn_pty))
-        .route("/api/workbench/pty/{id}/input", post(handle_workbench_pty_input))
-        .route("/api/workbench/pty/{id}/resize", post(handle_workbench_pty_resize))
-        .route("/api/workbench/pty/{id}", delete(handle_workbench_pty_kill))
-        .route("/api/workbench/pty/{id}/ws", get(handle_workbench_pty_ws))
-        .route("/api/events", get(handle_sse))
+    let protected = protected_router()
         .layer(middleware::from_fn_with_state(
             state.clone(),
             require_bearer_auth,
         ))
         .with_state(state.clone());
 
-    let wecom_public = Router::new()
-        .route("/webhook/wecom", get(handle_wecom_verify).post(handle_wecom_inbound))
-        .with_state(state.clone());
-
+    let wecom_public = public_im_router().with_state(state.clone());
     let app = Router::new().merge(protected).merge(wecom_public);
 
     let (tx, mut rx) = oneshot::channel::<()>();
@@ -898,11 +896,120 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         let sync_loop = async {
             let mut ticker = tokio::time::interval(Duration::from_secs(2));
             ticker.tick().await;
+            let mut tick_count: u64 = 0;
+            let mut last_sessions_digest = String::new();
+            let mut last_agents_digest = String::new();
             loop {
                 ticker.tick().await;
-                let changed = sync_channel_asks(&bg_state);
-                if changed || !bg_state.mesh.list_peer_statuses().is_empty() {
-                    broadcast_local_snapshot(&bg_state);
+                tick_count = tick_count.wrapping_add(1);
+                let (snap, asks_changed, usage_inserted) =
+                    refresh_scan_cache_with_delta(&bg_state).await;
+
+                let sessions_digest = snap
+                    .sessions
+                    .iter()
+                    .map(|s| {
+                        format!(
+                            "{}:{}:{:?}:{}:{}",
+                            s.session.id,
+                            s.session.updated_at,
+                            s.session.phase,
+                            s.session.last_seq,
+                            s.session.title
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("|");
+                if sessions_digest != last_sessions_digest {
+                    let emit = !last_sessions_digest.is_empty();
+                    last_sessions_digest = sessions_digest;
+                    if emit {
+                        bg_state.event_bus.publish(
+                            "sessions",
+                            json!({ "action": "sync", "count": snap.sessions.len() }),
+                        );
+                    }
+                }
+
+                if usage_inserted > 0 {
+                    bg_state.event_bus.publish(
+                        "usage",
+                        json!({ "action": "ledger-sync", "inserted": usage_inserted }),
+                    );
+                }
+
+                if let Ok(sup) = bg_state.supervisor.lock() {
+                    let instances = sup.list();
+                    for inst in &instances {
+                        let _ = bg_state.storage.upsert_agent_instance(inst);
+                    }
+                    let agents_digest = instances
+                        .iter()
+                        .map(|inst| {
+                            format!(
+                                "{}:{}:{}:{}",
+                                inst.id,
+                                inst.status,
+                                inst.updated_at,
+                                inst.exit_code.map(|c| c.to_string()).unwrap_or_default()
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("|");
+                    if agents_digest != last_agents_digest {
+                        let emit = !last_agents_digest.is_empty();
+                        last_agents_digest = agents_digest;
+                        if emit {
+                            bg_state.event_bus.publish(
+                                "agents",
+                                json!({ "action": "sync", "count": instances.len() }),
+                            );
+                        }
+                    }
+                }
+                if bg_state.pets_active.lock().map(|g| *g).unwrap_or(false) {
+                    let lang = bg_state
+                        .storage
+                        .load_settings()
+                        .ok()
+                        .flatten()
+                        .map(|s| s.language)
+                        .unwrap_or_else(|| "zh".to_string());
+                    let now = now_ms();
+                    if let Ok(mut pets) = bg_state.pets.lock() {
+                        let ticked = pets.tick_physics(0.25, now);
+                        let social = pets.maybe_social_encounter(&lang, now);
+                        if ticked || social {
+                            let stage = pets.stage_state();
+                            bg_state.event_bus.publish(
+                                "pets",
+                                json!({ "action": if social { "social" } else { "tick" }, "stage": stage }),
+                            );
+                        }
+                    }
+                }
+                if tick_count.is_multiple_of(30) {
+                    let _ = bg_state.storage.prune_events_keep_latest(10_000);
+                    let bots_arc = Arc::clone(&bg_state.bots);
+                    let bus = bg_state.event_bus.clone();
+                    let now = now_ms();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        if let Ok(mut center) = bots_arc.lock() {
+                            let logs = center.tick_due_automations(now);
+                            for log in logs {
+                                bus.publish_with_meta(
+                                    "bots",
+                                    Some(&log.rule_id),
+                                    json!({ "action": "automation-run", "run": log }),
+                                    None,
+                                );
+                            }
+                        }
+                    })
+                    .await;
+                }
+                if asks_changed || !bg_state.mesh.list_peer_statuses().is_empty() {
+                    broadcast_local_snapshot_from(&bg_state, &snap.sessions);
                 }
             }
         };
@@ -921,6 +1028,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         mesh: Some(mesh),
         im: Some(im),
         workbench,
+        supervisor,
         shutdown_tx: Some(tx),
         join_handle: Some(join_handle),
     })
@@ -947,9 +1055,7 @@ pub fn is_allowed_local_origin(origin: &str) -> bool {
 }
 
 fn attach_cors_headers(headers: &mut HeaderMap, origin: &str) {
-    use axum::http::header::{
-        HeaderValue, ACCESS_CONTROL_ALLOW_ORIGIN, VARY,
-    };
+    use axum::http::header::{HeaderValue, ACCESS_CONTROL_ALLOW_ORIGIN, VARY};
     if let Ok(val) = HeaderValue::from_str(origin) {
         headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, val);
     }
@@ -1039,13 +1145,31 @@ async fn require_bearer_auth(
     res
 }
 
-fn scan_and_sync(state: &AppState) -> Vec<ScannedSession> {
+pub fn sync_usage_ledger_blocking(state: &AppState) -> usize {
+    if !state.usage_active.lock().map(|g| *g).unwrap_or(true) {
+        return 0;
+    }
+    let offset = state
+        .storage
+        .get_meta_counter("usage_jsonl_offset")
+        .ok()
+        .flatten()
+        .unwrap_or(0);
+    let (entries, new_offset) = parse_ledger_incremental(&state.config.agents_home, offset);
+    let inserted = if !entries.is_empty() {
+        state.storage.insert_usage_entries(&entries).unwrap_or(0)
+    } else {
+        0
+    };
+    if new_offset != offset {
+        let _ = state.storage.set_meta_counter("usage_jsonl_offset", new_offset);
+    }
+    inserted
+}
+
+fn scan_and_sync_blocking(state: &AppState) -> (CachedScanSnapshot, bool, usize) {
     let now = now_ms();
-    let scanners_on = state
-        .scanners_active
-        .lock()
-        .map(|g| *g)
-        .unwrap_or(true);
+    let scanners_on = state.scanners_active.lock().map(|g| *g).unwrap_or(true);
     let sessions = if scanners_on {
         state
             .scanner
@@ -1060,42 +1184,148 @@ fn scan_and_sync(state: &AppState) -> Vec<ScannedSession> {
         let _ = state.storage.upsert_session(&s.session);
     }
 
-    sync_channel_asks(state);
+    let agents = detect_all_agents(&state.scan_config, now);
+    let asks_changed = sync_channel_asks_internal(state, false);
+    let usage_inserted = sync_usage_ledger_blocking(state);
 
-    let pending = state.storage.list_pending_asks().unwrap_or_default();
-    let settings = state.storage.load_settings().ok().flatten().unwrap_or_default();
-    let unified: Vec<_> = sessions.iter().map(|s| s.session.clone()).collect();
-    if let Ok(mut pets) = state.pets.lock() {
-        pets.sync_from_state(&unified, &pending, &settings.language, now);
+    if state.pets_active.lock().map(|g| *g).unwrap_or(true) {
+        let pending = state.storage.list_pending_asks().unwrap_or_default();
+        let settings = state
+            .storage
+            .load_settings()
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let unified: Vec<_> = sessions.iter().map(|s| s.session.clone()).collect();
+        if let Ok(mut pets) = state.pets.lock() {
+            if pets.sync_from_state(&unified, &pending, &settings.language, now) {
+                let stage = pets.stage_state();
+                state
+                    .event_bus
+                    .publish("pets", json!({ "action": "sync", "stage": stage }));
+            }
+        }
     }
 
+    (
+        CachedScanSnapshot {
+            scanned_at_ms: now,
+            sessions,
+            agents,
+        },
+        asks_changed,
+        usage_inserted,
+    )
+}
+
+async fn refresh_scan_cache_with_delta(state: &AppState) -> (CachedScanSnapshot, bool, usize) {
+    let st = state.clone();
+    let (snap, asks_changed, usage_inserted) =
+        tokio::task::spawn_blocking(move || scan_and_sync_blocking(&st))
+            .await
+            .unwrap_or_else(|_| (CachedScanSnapshot::default(), false, 0));
+    {
+        let mut guard = state.scan_cache.write().await;
+        *guard = snap.clone();
+    }
+    (snap, asks_changed, usage_inserted)
+}
+
+fn merge_managed_sessions(
+    state: &AppState,
+    mut sessions: Vec<ScannedSession>,
+) -> Vec<ScannedSession> {
+    if let Ok(managed) = state.storage.list_managed_sessions(&state.config.host_name) {
+        for u in managed {
+            if sessions.iter().any(|s| s.session.id == u.id) {
+                continue;
+            }
+            sessions.push(ScannedSession {
+                file: None,
+                reachable: true,
+                reason: "managed-deck".to_string(),
+                rule: None,
+                waiting: None,
+                mtime_ms: u.updated_at,
+                session: u,
+            });
+        }
+    }
+    sessions.sort_by(|a, b| b.session.updated_at.cmp(&a.session.updated_at));
     sessions
 }
 
-fn broadcast_local_snapshot(state: &AppState) {
+pub async fn get_cached_or_fresh_sessions(
+    state: &AppState,
+    force_refresh: bool,
+) -> Vec<ScannedSession> {
+    if !force_refresh {
+        let guard = state.scan_cache.read().await;
+        if guard.scanned_at_ms > 0
+            && now_ms().saturating_sub(guard.scanned_at_ms) <= SCAN_CACHE_TTL_MS
+        {
+            return merge_managed_sessions(state, guard.sessions.clone());
+        }
+    }
+    let scanned = refresh_scan_cache_with_delta(state).await.0.sessions;
+    merge_managed_sessions(state, scanned)
+}
+
+pub async fn get_cached_or_fresh_sessions_with_remote(
+    state: &AppState,
+    force_refresh: bool,
+) -> Vec<ScannedSession> {
+    let mut all = get_cached_or_fresh_sessions(state, force_refresh).await;
+    let remote = state.mesh.aggregated_remote_sessions();
+    for u in remote {
+        if u.environment_id == state.config.environment_id {
+            continue;
+        }
+        all.push(ScannedSession {
+            file: None,
+            reachable: true,
+            reason: "remote-mesh-sync".to_string(),
+            rule: None,
+            waiting: None,
+            mtime_ms: u.updated_at,
+            session: u,
+        });
+    }
+    all
+}
+
+pub async fn get_cached_or_fresh_agents(
+    state: &AppState,
+    force_refresh: bool,
+) -> Vec<DetectedAgent> {
+    if !force_refresh {
+        let guard = state.scan_cache.read().await;
+        if guard.scanned_at_ms > 0
+            && now_ms().saturating_sub(guard.scanned_at_ms) <= SCAN_CACHE_TTL_MS
+        {
+            return guard.agents.clone();
+        }
+    }
+    refresh_scan_cache_with_delta(state).await.0.agents
+}
+
+pub fn broadcast_local_snapshot_from(state: &AppState, sessions: &[ScannedSession]) {
     let now = now_ms();
-    let sessions = state
-        .scanner
-        .lock()
-        .map(|mut s| {
-            s.scan_all(&state.scan_config, now)
-                .into_iter()
-                .map(|x| x.session)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let unified: Vec<_> = sessions.iter().map(|x| x.session.clone()).collect();
     let asks = state.storage.list_pending_asks().unwrap_or_default();
+    let quotas = snapshot_quotas_value(&state.config.agents_home, now);
     state.mesh.broadcast_snapshot(NodeSnapshotPayload {
         environment_id: state.config.environment_id.clone(),
         host_label: state.config.host_name.clone(),
         at: now,
-        sessions,
+        sessions: unified,
         asks,
-        quotas: json!({}),
+        quotas,
+        ..Default::default()
     });
 }
 
-fn sync_channel_asks(state: &AppState) -> bool {
+fn sync_channel_asks_internal(state: &AppState, broadcast_on_change: bool) -> bool {
     let root = &state.scan_config.channel_dir;
     let now = now_ms();
     let _ = state.storage.expire_stale_asks(now);
@@ -1148,10 +1378,28 @@ fn sync_channel_asks(state: &AppState) -> bool {
         }
     }
     if inserted_any {
-        state.event_bus.publish("asks", json!({ "action": "synced", "at": now }));
-        broadcast_local_snapshot(state);
+        state
+            .event_bus
+            .publish("asks", json!({ "action": "synced", "at": now }));
+        if broadcast_on_change {
+            let asks = state.storage.list_pending_asks().unwrap_or_default();
+            let quotas = snapshot_quotas_value(&state.config.agents_home, now);
+            state.mesh.broadcast_snapshot(NodeSnapshotPayload {
+                environment_id: state.config.environment_id.clone(),
+                host_label: state.config.host_name.clone(),
+                at: now,
+                sessions: Vec::new(),
+                asks,
+                quotas,
+                ..Default::default()
+            });
+        }
     }
     inserted_any
+}
+
+pub fn sync_channel_asks(state: &AppState) -> bool {
+    sync_channel_asks_internal(state, true)
 }
 
 fn build_start_folders(sessions: &[ScannedSession]) -> Value {
@@ -1189,27 +1437,7 @@ fn decision_to_channel_value(req: &DecisionRequest) -> Option<Value> {
     }
 }
 
-fn scan_local_and_remote(state: &AppState) -> Vec<ScannedSession> {
-    let mut all = scan_and_sync(state);
-    let remote = state.mesh.aggregated_remote_sessions();
-    for u in remote {
-        if u.environment_id == state.config.environment_id {
-            continue;
-        }
-        all.push(ScannedSession {
-            file: None,
-            reachable: true,
-            reason: "remote-mesh-sync".to_string(),
-            rule: None,
-            waiting: None,
-            mtime_ms: u.updated_at,
-            session: u,
-        });
-    }
-    all
-}
-
-fn build_state_payload(state: &AppState, sessions: &[ScannedSession]) -> Value {
+pub fn build_state_payload(state: &AppState, sessions: &[ScannedSession]) -> Value {
     let running = sessions
         .iter()
         .filter(|s| matches!(s.session.phase, SessionPhase::Running | SessionPhase::Waiting))
@@ -1232,7 +1460,7 @@ fn build_state_payload(state: &AppState, sessions: &[ScannedSession]) -> Value {
     })
 }
 
-async fn perform_send_message(
+pub async fn perform_send_message(
     state: &AppState,
     to: &str,
     text: &str,
@@ -1247,7 +1475,11 @@ async fn perform_send_message(
             }),
         ));
     }
-    let sessions = scan_and_sync(state);
+
+    let mut sessions = get_cached_or_fresh_sessions(state, false).await;
+    if !sessions.iter().any(|s| s.session.id == to) {
+        sessions = get_cached_or_fresh_sessions(state, true).await;
+    }
     let target = sessions.iter().find(|s| s.session.id == to);
     let (mut client, project_path) = match target {
         Some(s) => (
@@ -1258,9 +1490,22 @@ async fn perform_send_message(
     };
 
     let outcome = if target.is_some() {
-        state
-            .delivery
-            .send_to_session(&client, to, text, project_path.as_ref())
+        let delivery = state.delivery.clone();
+        let client_owned = client.clone();
+        let to_owned = to.to_string();
+        let text_owned = text.to_string();
+        let proj_owned = project_path.clone();
+        tokio::task::spawn_blocking(move || {
+            delivery.send_to_session(&client_owned, &to_owned, &text_owned, proj_owned.as_ref())
+        })
+        .await
+        .unwrap_or_else(|e| magpie_delivery::DeliveryOutcome {
+            id: format!("msg_{}", uuid::Uuid::new_v4().simple()),
+            state: "refused".to_string(),
+            session_id: Some(to.to_string()),
+            reason: Some(format!("delivery task error: {e}")),
+            response_text: None,
+        })
     } else if let Some(remote_sess) = state
         .mesh
         .aggregated_remote_sessions()
@@ -1284,12 +1529,14 @@ async fn perform_send_message(
                 state: out.state,
                 session_id: Some(to.to_string()),
                 reason: out.reason,
+                response_text: None,
             },
             Err(err) => magpie_delivery::DeliveryOutcome {
                 id: format!("msg_{}", uuid::Uuid::new_v4().simple()),
                 state: "refused".to_string(),
                 session_id: Some(to.to_string()),
                 reason: Some(err),
+                response_text: None,
             },
         }
     } else {
@@ -1298,6 +1545,7 @@ async fn perform_send_message(
             state: "refused".to_string(),
             session_id: Some(to.to_string()),
             reason: Some(format!("session `{to}` not found on this host")),
+            response_text: None,
         }
     };
 
@@ -1311,8 +1559,16 @@ async fn perform_send_message(
         created_at: now_ms(),
     };
     let _ = state.storage.save_message(&stored);
+    state.event_bus.publish_with_meta(
+        "channel",
+        Some(&stored.id),
+        json!({ "action": "send", "id": stored.id, "sessionId": to, "state": stored.state }),
+        None,
+    );
 
-    if matches!(stored.state.as_str(), "queued" | "started") {
+    if matches!(stored.state.as_str(), "queued" | "started")
+        && state.pets_active.lock().map(|g| *g).unwrap_or(true)
+    {
         if let Ok(mut pets) = state.pets.lock() {
             let plane = pets.trigger_paper_plane("pip", &client, text, now_ms());
             state
@@ -1324,441 +1580,7 @@ async fn perform_send_message(
     Ok(stored)
 }
 
-async fn handle_handshake(
-    State(state): State<AppState>,
-    Json(req): Json<BridgeHandshakeRequest>,
-) -> impl IntoResponse {
-    if req.protocol_version != BRIDGE_PROTOCOL_VERSION {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({
-                "ok": false,
-                "code": "PROTOCOL_MISMATCH",
-                "error": format!("Unsupported bridge protocolVersion {}", req.protocol_version)
-            })),
-        )
-            .into_response();
-    }
-    Json(BridgeHandshakeResponse {
-        ok: true,
-        protocol_version: BRIDGE_PROTOCOL_VERSION,
-        daemon_version: env!("CARGO_PKG_VERSION").to_string(),
-        environment_id: state.config.environment_id,
-        host_name: state.config.host_name,
-        capabilities: vec![
-            "truth-v2".to_string(),
-            "mcp-proxy-10".to_string(),
-            "scanners-27".to_string(),
-            "intel-radar".to_string(),
-            "petpack-v1".to_string(),
-            "external-rpc-v2".to_string(),
-            "mesh-wss-v1".to_string(),
-            "wearable-tier1".to_string(),
-            "im-bus-v1".to_string(),
-        ],
-        mcp_tools: ALL_10_MCP_TOOLS.iter().map(|s| (*s).to_string()).collect(),
-    })
-    .into_response()
-}
-
-async fn handle_mcp_tool(
-    State(state): State<AppState>,
-    AxumPath(tool): AxumPath<String>,
-    Json(args): Json<Value>,
-) -> impl IntoResponse {
-    match tool.as_str() {
-        "list_sessions" => {
-            let sessions = scan_local_and_remote(&state);
-            Json(build_state_payload(&state, &sessions)).into_response()
-        }
-        "send_message" => {
-            let text = args.get("text").and_then(|v| v.as_str()).unwrap_or_default();
-            let to = args.get("to").and_then(|v| v.as_str()).unwrap_or_default();
-            match perform_send_message(&state, to, text).await {
-                Ok(msg) => Json(json!(msg)).into_response(),
-                Err((code, body)) => (code, Json(body)).into_response(),
-            }
-        }
-        "start_session" => {
-            let client = args
-                .get("client")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            if client.is_empty() {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({
-                        "ok": false,
-                        "code": "INVALID_MCP_ARGS",
-                        "error": "Missing required field: client"
-                    })),
-                )
-                    .into_response();
-            }
-            let text = args.get("text").and_then(|v| v.as_str()).unwrap_or_default();
-            let folder = args
-                .get("folder")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from);
-            let out = state.delivery.start_session(client, folder.as_ref(), text);
-            let msg = StoredMessage {
-                id: out.id.clone(),
-                session_id: out.session_id.clone().unwrap_or_default(),
-                client: client.to_string(),
-                text: text.to_string(),
-                state: out.state.clone(),
-                reason: out.reason.clone(),
-                created_at: now_ms(),
-            };
-            let _ = state.storage.save_message(&msg);
-            Json(json!(out)).into_response()
-        }
-        "get_message" => {
-            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            if id.is_empty() {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({ "ok": false, "code": "INVALID_MCP_ARGS", "error": "Missing required field: id" })),
-                )
-                    .into_response();
-            }
-            match state.storage.get_message(id) {
-                Ok(Some(msg)) => Json(json!(msg)).into_response(),
-                _ => Json(json!({ "id": id, "state": "unknown" })).into_response(),
-            }
-        }
-        "list_quotas" => {
-            let q = read_provider_quotas(&state.config.agents_home, now_ms() as i64);
-            Json(json!({
-                "clients": [],
-                "providers": q.providers,
-                "limitNotices": q.limit_notices,
-                "path": q.path,
-                "at": q.at
-            }))
-            .into_response()
-        }
-        "get_usage_summary" => {
-            let period = args.get("period").and_then(|v| v.as_str()).unwrap_or("24h");
-            let usage = summarize_tokens(&state.config.agents_home, period, now_ms() as i64);
-            let q = read_provider_quotas(&state.config.agents_home, now_ms() as i64);
-            let recs = recommend_quotas(&q);
-            let top_models: Vec<_> = usage.by_model.iter().take(6).cloned().collect();
-            Json(json!({
-                "period": usage.period,
-                "source": usage.source,
-                "totals": usage.totals,
-                "cost": usage.cost,
-                "health": usage.health,
-                "byProvider": usage.by_provider,
-                "topModels": top_models,
-                "recommendations": recs
-            }))
-            .into_response()
-        }
-        "update_hud_settings" => {
-            let current = state
-                .storage
-                .load_settings()
-                .ok()
-                .flatten()
-                .unwrap_or_default();
-            let merged = merge_settings(current, &args);
-            let has_patch = args.as_object().is_some_and(|m| !m.is_empty());
-            if has_patch {
-                let _ = state.storage.save_settings(&merged);
-                state
-                    .event_bus
-                    .publish("settings", json!({ "settings": merged }));
-            }
-            Json(json!({ "updated": has_patch, "settings": merged })).into_response()
-        }
-        "get_reset_radar" => {
-            let settings = state.storage.load_settings().ok().flatten().unwrap_or_default();
-            if !state.intel_active.lock().map(|g| *g).unwrap_or(true) {
-                return Json(json!({ "at": now_ms(), "enabled": false, "providers": [], "pendingCount": 0, "agreedCount": 0 })).into_response();
-            }
-            let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
-            Json(state.intel.get_resets(&settings.intel, force).await).into_response()
-        }
-        "get_ai_briefing" => {
-            let settings = state.storage.load_settings().ok().flatten().unwrap_or_default();
-            if !state.intel_active.lock().map(|g| *g).unwrap_or(true) {
-                return Json(json!({ "at": now_ms(), "enabled": false, "hotTopics": [], "hn": [], "hf": [] })).into_response();
-            }
-            let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
-            Json(state.intel.get_briefing(&settings.intel, force).await).into_response()
-        }
-        "get_free_token_deals" => {
-            let settings = state.storage.load_settings().ok().flatten().unwrap_or_default();
-            if !state.intel_active.lock().map(|g| *g).unwrap_or(true) {
-                return Json(json!({ "at": now_ms(), "enabled": false, "freeCount": 0, "freeModels": [], "localChannels": [] })).into_response();
-            }
-            let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
-            let local = local_free_channels(&state.config.agents_home);
-            Json(state.intel.get_deals(&settings.intel, local, force).await).into_response()
-        }
-        _ => (
-            StatusCode::NOT_FOUND,
-            Json(json!({
-                "ok": false,
-                "code": "UNKNOWN_MCP_TOOL",
-                "error": format!("Unknown MCP tool: {tool}")
-            })),
-        )
-            .into_response(),
-    }
-}
-
-fn merge_settings(current: HudSettings, patch: &Value) -> HudSettings {
-    let Ok(mut base) = serde_json::to_value(current) else {
-        return HudSettings::default();
-    };
-    if let (Some(base_obj), Some(patch_obj)) = (base.as_object_mut(), patch.as_object()) {
-        for (k, v) in patch_obj {
-            if let (Some(existing_sub), Some(patch_sub)) = (
-                base_obj.get_mut(k).and_then(|x| x.as_object_mut()),
-                v.as_object(),
-            ) {
-                for (sk, sv) in patch_sub {
-                    existing_sub.insert(sk.clone(), sv.clone());
-                }
-            } else {
-                base_obj.insert(k.clone(), v.clone());
-            }
-        }
-    }
-    serde_json::from_value(base).unwrap_or_default()
-}
-
-async fn handle_state(State(state): State<AppState>) -> impl IntoResponse {
-    let sessions = scan_local_and_remote(&state);
-    Json(build_state_payload(&state, &sessions))
-}
-
-#[derive(Deserialize)]
-struct PeriodQuery {
-    #[serde(default)]
-    period: Option<String>,
-}
-
-async fn handle_hud_snapshot(
-    State(state): State<AppState>,
-    Query(q): Query<PeriodQuery>,
-) -> impl IntoResponse {
-    let now = now_ms();
-    beat(&state.scan_config.channel_dir);
-    let sessions = scan_local_and_remote(&state);
-    let state_payload = build_state_payload(&state, &sessions);
-    let quotas = read_provider_quotas(&state.config.agents_home, now as i64);
-    let recs = recommend_quotas(&quotas);
-    let period = q.period.as_deref().unwrap_or("24h");
-    let tokens = summarize_tokens(&state.config.agents_home, period, now as i64);
-    let settings = state
-        .storage
-        .load_settings()
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let mut asks = state.storage.list_pending_asks().unwrap_or_default();
-    for r_ask in state.mesh.aggregated_remote_asks() {
-        if !asks.iter().any(|a| a.ask_id == r_ask.ask_id) {
-            asks.push(r_ask);
-        }
-    }
-    let ch_status = channel_status(&state.scan_config.channel_dir);
-    let agents = detect_all_agents(&state.scan_config, now);
-    let pets_state = state.pets.lock().map(|p| p.stage_state()).ok();
-    let peers = state.mesh.list_peer_statuses();
-
-    Json(json!({
-        "at": now,
-        "state": state_payload,
-        "quotas": { "clients": [], "providers": quotas.providers, "limitNotices": quotas.limit_notices, "at": quotas.at },
-        "tokens": tokens,
-        "channel": { "channel": ch_status, "asks": pending_asks(&state.scan_config.channel_dir) },
-        "settings": settings,
-        "recommendations": { "recommendations": recs },
-        "agents": { "at": now, "agents": agents },
-        "asks": asks,
-        "pets": pets_state,
-        "meshPeers": peers,
-    }))
-}
-
-async fn handle_quotas(State(state): State<AppState>) -> impl IntoResponse {
-    let q = read_provider_quotas(&state.config.agents_home, now_ms() as i64);
-    Json(json!({
-        "at": q.at,
-        "clients": [],
-        "providers": q.providers,
-        "limitNotices": q.limit_notices,
-        "path": q.path
-    }))
-}
-
-async fn handle_tokens(
-    State(state): State<AppState>,
-    Query(q): Query<PeriodQuery>,
-) -> impl IntoResponse {
-    let period = q.period.as_deref().unwrap_or("24h");
-    Json(summarize_tokens(
-        &state.config.agents_home,
-        period,
-        now_ms() as i64,
-    ))
-}
-
-async fn handle_recommendations(State(state): State<AppState>) -> impl IntoResponse {
-    let q = read_provider_quotas(&state.config.agents_home, now_ms() as i64);
-    Json(json!({
-        "at": now_ms(),
-        "recommendations": recommend_quotas(&q)
-    }))
-}
-
-async fn handle_agents(State(state): State<AppState>) -> impl IntoResponse {
-    let now = now_ms();
-    Json(json!({
-        "at": now,
-        "agents": detect_all_agents(&state.scan_config, now)
-    }))
-}
-
-async fn handle_get_settings(State(state): State<AppState>) -> impl IntoResponse {
-    let settings = state
-        .storage
-        .load_settings()
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    Json(settings)
-}
-
-async fn handle_post_settings(
-    State(state): State<AppState>,
-    Json(patch): Json<Value>,
-) -> impl IntoResponse {
-    let current = state
-        .storage
-        .load_settings()
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let saved = merge_settings(current, &patch);
-    let _ = state.storage.save_settings(&saved);
-    state
-        .event_bus
-        .publish("settings", json!({ "settings": saved }));
-    Json(saved)
-}
-
-async fn handle_channel(State(state): State<AppState>) -> impl IntoResponse {
-    beat(&state.scan_config.channel_dir);
-    sync_channel_asks(&state);
-    Json(json!({
-        "at": now_ms(),
-        "channel": channel_status(&state.scan_config.channel_dir),
-        "asks": pending_asks(&state.scan_config.channel_dir),
-    }))
-}
-
-#[derive(Deserialize)]
-struct LegacyAnswerBody {
-    id: String,
-    value: Value,
-}
-
-async fn handle_legacy_ask_answer(
-    State(state): State<AppState>,
-    Json(body): Json<LegacyAnswerBody>,
-) -> impl IntoResponse {
-    match answer_ask(&body.id, &body.value, &state.scan_config.channel_dir) {
-        Ok(()) => {
-            state
-                .event_bus
-                .publish("channel", json!({ "action": "answered", "id": body.id }));
-            Json(json!({ "ok": true })).into_response()
-        }
-        Err(err) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-struct PromptBody {
-    session: String,
-    text: String,
-}
-
-async fn handle_prompt(
-    State(state): State<AppState>,
-    Json(body): Json<PromptBody>,
-) -> impl IntoResponse {
-    match prompt_session(&body.session, &body.text, &state.scan_config.channel_dir) {
-        Ok(id) => {
-            state
-                .event_bus
-                .publish("channel", json!({ "action": "prompt", "id": id }));
-            Json(json!({ "ok": true, "id": id })).into_response()
-        }
-        Err(err) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-struct SendBody {
-    #[serde(default)]
-    to: String,
-    #[serde(default)]
-    text: String,
-}
-
-async fn handle_send(
-    State(state): State<AppState>,
-    Json(body): Json<SendBody>,
-) -> impl IntoResponse {
-    match perform_send_message(&state, &body.to, &body.text).await {
-        Ok(msg) => Json(json!(msg)).into_response(),
-        Err((code, err)) => (code, Json(err)).into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-struct IdQuery {
-    id: String,
-}
-
-async fn handle_get_message(
-    State(state): State<AppState>,
-    Query(q): Query<IdQuery>,
-) -> impl IntoResponse {
-    match state.storage.get_message(&q.id) {
-        Ok(Some(msg)) => Json(json!(msg)).into_response(),
-        _ => Json(json!({ "id": q.id, "state": "unknown" })).into_response(),
-    }
-}
-
-async fn handle_list_asks(State(state): State<AppState>) -> impl IntoResponse {
-    sync_channel_asks(&state);
-    let mut asks = state.storage.list_pending_asks().unwrap_or_default();
-    for r_ask in state.mesh.aggregated_remote_asks() {
-        if !asks.iter().any(|a| a.ask_id == r_ask.ask_id) {
-            asks.push(r_ask);
-        }
-    }
-    Json(json!({ "at": now_ms(), "asks": asks }))
-}
-
-async fn execute_decision(state: &AppState, req: &DecisionRequest) -> Response {
+pub async fn execute_decision(state: &AppState, req: &DecisionRequest) -> Response {
     sync_channel_asks(state);
     let now = now_ms();
 
@@ -1829,6 +1651,38 @@ async fn execute_decision(state: &AppState, req: &DecisionRequest) -> Response {
                 let _ = answer_ask(&resolved.ask_id, &val, &state.scan_config.channel_dir);
             }
 
+            if let Some(gate_id) = resolved.ask_id.strip_prefix("gate_") {
+                if let Ok(Some(gate)) = state.orchestrator.find_gate_by_id(gate_id) {
+                    let approved = !matches!(
+                        req.action,
+                        magpie_contracts::approvals::DecisionAction::Deny
+                    );
+                    if let Ok((resolved_gate, snapshot)) = state.orchestrator.resolve_decision_gate(
+                        gate_id,
+                        gate.fence_token,
+                        approved,
+                        req.answer_text.as_deref(),
+                    ) {
+                        state.event_bus.publish_with_meta(
+                            "collab",
+                            Some(&snapshot.run.id),
+                            json!({
+                                "action": "gate-resolved",
+                                "runId": snapshot.run.id,
+                                "gate": resolved_gate
+                            }),
+                            None,
+                        );
+                        if approved && snapshot.run.status == "active" {
+                            crate::collab_runner::trigger_run_execution(
+                                state.clone(),
+                                snapshot.run.id.clone(),
+                            );
+                        }
+                    }
+                }
+            }
+
             state.mesh.broadcast_ask_resolved(
                 resolved.ask_id.clone(),
                 resolved.status,
@@ -1857,1395 +1711,4 @@ async fn execute_decision(state: &AppState, req: &DecisionRequest) -> Response {
                 .into_response()
         }
     }
-}
-
-async fn handle_decide_ask(
-    State(state): State<AppState>,
-    Json(req): Json<DecisionRequest>,
-) -> impl IntoResponse {
-    execute_decision(&state, &req).await
-}
-
-async fn handle_list_plugins(State(state): State<AppState>) -> impl IntoResponse {
-    let list = state
-        .registry
-        .lock()
-        .map(|r| r.list())
-        .unwrap_or_default();
-    Json(json!({ "at": now_ms(), "plugins": list }))
-}
-
-#[derive(Deserialize)]
-struct ToggleBody {
-    enabled: bool,
-}
-
-async fn handle_toggle_plugin(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-    Json(body): Json<ToggleBody>,
-) -> impl IntoResponse {
-    let res = state
-        .registry
-        .lock()
-        .map_err(|_| "registry lock poisoned".to_string())
-        .and_then(|mut r| r.toggle(&id, body.enabled));
-    match res {
-        Ok(health) => {
-            let _ = state.storage.set_plugin_enabled(&id, body.enabled);
-            state
-                .event_bus
-                .publish("plugins", json!({ "id": id, "enabled": body.enabled }));
-            Json(json!({ "ok": true, "plugin": health })).into_response()
-        }
-        Err(err) => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-async fn handle_pets_state(State(state): State<AppState>) -> impl IntoResponse {
-    let stage = state
-        .pets
-        .lock()
-        .map(|p| p.stage_state())
-        .unwrap_or_else(|_| PetDirector::new(960.0).stage_state());
-    Json(stage)
-}
-
-async fn handle_pets_say(
-    State(state): State<AppState>,
-    Json(req): Json<PetSayRequest>,
-) -> impl IntoResponse {
-    let res = state
-        .pets
-        .lock()
-        .map_err(|_| "pets lock poisoned".to_string())
-        .and_then(|mut p| p.say(&req, now_ms()));
-    match res {
-        Ok(()) => {
-            let stage = state.pets.lock().map(|p| p.stage_state()).ok();
-            state
-                .event_bus
-                .publish("pets", json!({ "action": "say", "stage": stage }));
-            Json(json!({ "ok": true })).into_response()
-        }
-        Err(err) => (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-async fn handle_pets_emote(
-    State(state): State<AppState>,
-    Json(req): Json<PetEmoteRequest>,
-) -> impl IntoResponse {
-    let res = state
-        .pets
-        .lock()
-        .map_err(|_| "pets lock poisoned".to_string())
-        .and_then(|mut p| p.emote(&req, now_ms()));
-    match res {
-        Ok(()) => {
-            let stage = state.pets.lock().map(|p| p.stage_state()).ok();
-            state
-                .event_bus
-                .publish("pets", json!({ "action": "emote", "stage": stage }));
-            Json(json!({ "ok": true })).into_response()
-        }
-        Err(err) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-struct FocusShieldBody {
-    active: bool,
-}
-
-async fn handle_pets_focus_shield(
-    State(state): State<AppState>,
-    Json(body): Json<FocusShieldBody>,
-) -> impl IntoResponse {
-    if let Ok(mut pets) = state.pets.lock() {
-        pets.set_focus_shield(body.active);
-    }
-    let stage = state.pets.lock().map(|p| p.stage_state()).ok();
-    state.event_bus.publish(
-        "pets",
-        json!({ "action": "focus-shield", "active": body.active, "stage": stage }),
-    );
-    Json(json!({ "ok": true, "focusShield": body.active, "stage": stage }))
-}
-
-async fn handle_sse(
-    State(state): State<AppState>,
-) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
-    let hello = tokio_stream::once(Ok(SseEvent::default()
-        .event("hello")
-        .data(json!({ "ok": true, "at": now_ms() }).to_string())));
-
-    let live = BroadcastStream::new(state.event_bus.subscribe()).filter_map(|msg| match msg {
-        Ok(ev) => Some(Ok(SseEvent::default()
-            .event(ev.event)
-            .data(ev.data.to_string()))),
-        Err(_) => None,
-    });
-
-    Sse::new(hello.chain(live)).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
-}
-
-fn local_free_channels(agents_home: &Path) -> Vec<Value> {
-    let snap = read_provider_quotas(agents_home, now_ms() as i64);
-    let mut rows = Vec::new();
-    for p in snap.providers {
-        if p.drift.is_some() {
-            continue;
-        }
-        let best = p.windows.iter().find(|w| !w.aside).or_else(|| p.windows.first());
-        let Some(w) = best else {
-            continue;
-        };
-        if w.percent.is_none_or(|pct| pct < 95.0) || w.left.is_some() {
-            rows.push(json!({
-                "provider": p.provider,
-                "name": p.name,
-                "window": w.name,
-                "usedPct": w.percent,
-                "left": w.left,
-                "resetsAt": w.resets_at,
-                "display": w.display,
-            }));
-        }
-    }
-    rows.truncate(12);
-    rows
-}
-
-#[derive(Deserialize)]
-struct ForceQuery {
-    #[serde(default)]
-    force: bool,
-}
-
-async fn handle_intel_resets(
-    State(state): State<AppState>,
-    Query(q): Query<ForceQuery>,
-) -> impl IntoResponse {
-    let settings = state.storage.load_settings().ok().flatten().unwrap_or_default();
-    Json(state.intel.get_resets(&settings.intel, q.force).await)
-}
-
-async fn handle_intel_briefing(
-    State(state): State<AppState>,
-    Query(q): Query<ForceQuery>,
-) -> impl IntoResponse {
-    let settings = state.storage.load_settings().ok().flatten().unwrap_or_default();
-    Json(state.intel.get_briefing(&settings.intel, q.force).await)
-}
-
-async fn handle_intel_deals(
-    State(state): State<AppState>,
-    Query(q): Query<ForceQuery>,
-) -> impl IntoResponse {
-    let settings = state.storage.load_settings().ok().flatten().unwrap_or_default();
-    let local = local_free_channels(&state.config.agents_home);
-    Json(state.intel.get_deals(&settings.intel, local, q.force).await)
-}
-
-async fn handle_intel_health(State(state): State<AppState>) -> impl IntoResponse {
-    let settings = state.storage.load_settings().ok().flatten().unwrap_or_default();
-    Json(json!({
-        "at": now_ms(),
-        "providers": state.intel.health_snapshot(&settings.intel),
-    }))
-}
-
-async fn handle_intel_refresh(State(state): State<AppState>) -> impl IntoResponse {
-    let settings = state.storage.load_settings().ok().flatten().unwrap_or_default();
-    let local = local_free_channels(&state.config.agents_home);
-    let (resets, briefing, deals) = tokio::join!(
-        state.intel.get_resets(&settings.intel, true),
-        state.intel.get_briefing(&settings.intel, true),
-        state.intel.get_deals(&settings.intel, local, true),
-    );
-    state.event_bus.publish("intel", json!({ "action": "refreshed" }));
-    Json(json!({
-        "ok": true,
-        "resets": resets,
-        "briefing": briefing,
-        "deals": deals,
-    }))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SourceDirBody {
-    source_dir: String,
-}
-
-async fn handle_install_plugin(
-    State(state): State<AppState>,
-    Json(body): Json<SourceDirBody>,
-) -> impl IntoResponse {
-    let res = state
-        .registry
-        .lock()
-        .map_err(|_| "registry lock poisoned".to_string())
-        .and_then(|mut r| r.install_external_plugin(&state.config.deck_home, Path::new(&body.source_dir)));
-    match res {
-        Ok(health) => {
-            state
-                .event_bus
-                .publish("plugins", json!({ "action": "installed", "id": health.id }));
-            Json(json!({ "ok": true, "plugin": health })).into_response()
-        }
-        Err(err) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-struct PluginRpcBody {
-    method: String,
-    #[serde(default)]
-    params: Value,
-}
-
-async fn handle_plugin_rpc(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-    Json(body): Json<PluginRpcBody>,
-) -> impl IntoResponse {
-    let res = state
-        .registry
-        .lock()
-        .map_err(|_| "registry lock poisoned".to_string())
-        .and_then(|mut r| r.call_plugin_rpc(&id, &body.method, body.params));
-    match res {
-        Ok(result) => Json(json!({ "ok": true, "result": result })).into_response(),
-        Err(err) => (
-            StatusCode::BAD_GATEWAY,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-async fn handle_plugin_ui_slot(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-) -> impl IntoResponse {
-    use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
-    use axum::http::HeaderValue;
-
-    let res = state
-        .registry
-        .lock()
-        .map_err(|_| "registry lock poisoned".to_string())
-        .and_then(|r| r.read_ui_slot_html(&id));
-    match res {
-        Ok(html) => {
-            let mut resp = Response::new(Body::from(html));
-            resp.headers_mut().insert(
-                CONTENT_TYPE,
-                HeaderValue::from_static("text/html; charset=utf-8"),
-            );
-            resp.headers_mut().insert(
-                CONTENT_SECURITY_POLICY,
-                HeaderValue::from_static(
-                    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'",
-                ),
-            );
-            resp
-        }
-        Err(err) => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-async fn handle_list_petpacks(State(state): State<AppState>) -> impl IntoResponse {
-    let packs = list_packs(&state.config.deck_home);
-    Json(json!({ "at": now_ms(), "packs": packs }))
-}
-
-async fn handle_import_petpack(
-    State(state): State<AppState>,
-    Json(body): Json<SourceDirBody>,
-) -> impl IntoResponse {
-    match import_pack_from_dir(&state.config.deck_home, Path::new(&body.source_dir)) {
-        Ok(pack) => {
-            state
-                .event_bus
-                .publish("pets", json!({ "action": "pack-imported", "id": pack.manifest.id }));
-            Json(json!({ "ok": true, "pack": pack })).into_response()
-        }
-        Err(err) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-async fn handle_delete_petpack(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-) -> impl IntoResponse {
-    match delete_pack(&state.config.deck_home, &id) {
-        Ok(()) => {
-            state
-                .event_bus
-                .publish("pets", json!({ "action": "pack-deleted", "id": id }));
-            Json(json!({ "ok": true })).into_response()
-        }
-        Err(err) => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-async fn handle_petpack_asset(
-    State(state): State<AppState>,
-    AxumPath((id, path)): AxumPath<(String, String)>,
-) -> impl IntoResponse {
-    use axum::http::header::CONTENT_TYPE;
-    use axum::http::HeaderValue;
-
-    let Ok((resolved, mime)) = resolve_pack_asset(&state.config.deck_home, &id, &path) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let Ok(bytes) = fs::read(resolved) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let mut resp = Response::new(Body::from(bytes));
-    resp.headers_mut()
-        .insert(CONTENT_TYPE, HeaderValue::from_static(mime));
-    resp
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-struct PairQrBody {
-    #[serde(default)]
-    ttl_secs: Option<u64>,
-    #[serde(default)]
-    include_loopback: Option<bool>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PairUriBody {
-    uri: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WearableDecideBody {
-    ask_id: String,
-    fence_token: u64,
-    reply_text: String,
-}
-
-async fn handle_mesh_status(State(state): State<AppState>) -> impl IntoResponse {
-    let discovery = state.mesh.discovery_report(false);
-    let peers = state.mesh.list_peer_statuses();
-    Json(json!({
-        "at": now_ms(),
-        "environmentId": state.mesh.identity.environment_id,
-        "hostLabel": state.mesh.host_label,
-        "publicKeyHex": state.mesh.identity.public_key_hex,
-        "tlsPinSha256": state.mesh.identity.tls_pin_sha256,
-        "meshPort": state.mesh.mesh_port,
-        "discovery": discovery,
-        "peers": peers,
-    }))
-}
-
-async fn handle_mesh_pair_qr(
-    State(state): State<AppState>,
-    body: Option<Json<PairQrBody>>,
-) -> impl IntoResponse {
-    let opts = body.map(|b| b.0).unwrap_or_default();
-    let ttl = opts.ttl_secs.unwrap_or(300);
-    let include_loopback = opts.include_loopback.unwrap_or(false);
-    match state.mesh.generate_pairing_bundle(ttl, include_loopback) {
-        Ok(bundle) => Json(json!({
-            "ok": true,
-            "uri": bundle.uri,
-            "qrSvg": bundle.qr_svg,
-            "payload": bundle.payload,
-        }))
-        .into_response(),
-        Err(err) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-async fn handle_mesh_pair(
-    State(state): State<AppState>,
-    Json(body): Json<PairUriBody>,
-) -> impl IntoResponse {
-    match state.mesh.pair_with_uri(&body.uri).await {
-        Ok(status) => {
-            let _ = state.storage.upsert_mesh_peer(&status.peer);
-            state.event_bus.publish(
-                "mesh",
-                json!({ "action": "paired", "environmentId": status.peer.environment_id }),
-            );
-            Json(json!({ "ok": true, "peer": status })).into_response()
-        }
-        Err(err) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-async fn handle_mesh_delete_peer(
-    State(state): State<AppState>,
-    AxumPath(env_id): AxumPath<String>,
-) -> impl IntoResponse {
-    state.mesh.remove_peer(&env_id);
-    let _ = state.storage.delete_mesh_peer(&env_id);
-    state
-        .event_bus
-        .publish("mesh", json!({ "action": "unpaired", "environmentId": env_id }));
-    Json(json!({ "ok": true }))
-}
-
-async fn handle_wearable_frame(State(state): State<AppState>) -> impl IntoResponse {
-    sync_channel_asks(&state);
-    let now = now_ms();
-    let sessions = scan_local_and_remote(&state);
-    let busy = sessions
-        .iter()
-        .filter(|s| matches!(s.session.phase, SessionPhase::Running | SessionPhase::Waiting))
-        .count()
-        .min(u16::MAX as usize) as u16;
-
-    let quotas = read_provider_quotas(&state.config.agents_home, now as i64);
-    let q_min_known: Option<u8> = quotas
-        .providers
-        .iter()
-        .flat_map(|p| p.windows.iter())
-        .filter_map(|w| {
-            let used = w.percent?;
-            if used.is_finite() {
-                Some((100.0 - used).clamp(0.0, 100.0).round() as u8)
-            } else {
-                None
-            }
-        })
-        .min();
-    // 255 marks honest unknown quota percentage in compact binary/512B frame without fabricating 0%
-    let q_min_wire = q_min_known.unwrap_or(255);
-
-    let mut asks = state.storage.list_pending_asks().unwrap_or_default();
-    for r_ask in state.mesh.aggregated_remote_asks() {
-        if !asks.iter().any(|a| a.ask_id == r_ask.ask_id) {
-            asks.push(r_ask);
-        }
-    }
-    let top = asks.first();
-    let top_tuple = top.map(|a| (a, state.config.host_name.as_str(), a.tool_name.as_str()));
-    let frame_res = build_compact_frame(now / 1000, busy, q_min_wire, top_tuple);
-    let tier1_notifications: Vec<_> = asks
-        .iter()
-        .take(5)
-        .map(|a| build_tier1_notification(a, &state.config.host_name, &a.tool_name))
-        .collect();
-
-    match frame_res {
-        Ok((frame, frame_json)) => Json(json!({
-            "at": now,
-            "qMinKnown": q_min_known,
-            "bytes": frame_json.len(),
-            "frameJson": frame_json,
-            "frame": frame,
-            "tier1Notifications": tier1_notifications,
-            "capabilities": tier_capabilities_summary(),
-        }))
-        .into_response(),
-        Err(err) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-async fn handle_wearable_decide(
-    State(state): State<AppState>,
-    Json(body): Json<WearableDecideBody>,
-) -> impl IntoResponse {
-    sync_channel_asks(&state);
-    let ask_opt = state
-        .storage
-        .get_ask(&body.ask_id)
-        .ok()
-        .flatten()
-        .or_else(|| {
-            state
-                .mesh
-                .aggregated_remote_asks()
-                .into_iter()
-                .find(|a| a.ask_id == body.ask_id)
-        });
-    let Some(ask) = ask_opt else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({
-                "ok": false,
-                "code": "ASK_NOT_FOUND",
-                "error": format!("approval ask `{}` not found", body.ask_id),
-            })),
-        )
-            .into_response();
-    };
-
-    match parse_wearable_quick_reply(&body.reply_text, &ask) {
-        Ok(action) => {
-            let req = DecisionRequest {
-                ask_id: body.ask_id,
-                fence_token: body.fence_token,
-                action,
-                channel: DecisionChannel::Wearable,
-                answer_text: None,
-                biometric_verified: false,
-            };
-            execute_decision(&state, &req).await
-        }
-        Err(err) => {
-            let status = StatusCode::from_u16(err.http_status())
-                .unwrap_or(StatusCode::BAD_REQUEST);
-            (
-                status,
-                Json(json!({
-                    "ok": false,
-                    "code": err.error_code(),
-                    "error": err.to_string(),
-                })),
-            )
-                .into_response()
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RepoQuery {
-    repo: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WorktreeDeleteQuery {
-    repo: String,
-    slug: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ActivateWorkbenchBody {
-    enabled: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CreateWorktreeBody {
-    repo: String,
-    slug: String,
-    #[serde(default)]
-    branch: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CreateCheckpointBody {
-    repo: String,
-    session_id: String,
-    seq: u64,
-    #[serde(default)]
-    summary: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RestoreCheckpointBody {
-    repo: String,
-    git_ref: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LaunchCliBody {
-    client: String,
-    repo: String,
-    prompt: String,
-    #[serde(default)]
-    resume_session_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct InterruptPidBody {
-    pid: u32,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SpawnPtyBody {
-    cwd: String,
-    #[serde(default)]
-    cols: Option<u16>,
-    #[serde(default)]
-    rows: Option<u16>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyInputBody {
-    text: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyResizeBody {
-    cols: u16,
-    rows: u16,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyWsQuery {
-    #[serde(default)]
-    offset: Option<u64>,
-}
-
-async fn handle_workbench_status(State(state): State<AppState>) -> impl IntoResponse {
-    let wb = state.workbench.lock().ok();
-    let active = wb.as_ref().is_some_and(|w| w.is_active());
-    let mem = wb.as_ref().map(|w| w.memory_bytes()).unwrap_or(0);
-    let ptys = wb
-        .as_ref()
-        .and_then(|w| w.runtime().ok().map(|r| r.list()))
-        .unwrap_or_default();
-    Json(json!({
-        "at": now_ms(),
-        "active": active,
-        "memoryBytes": mem,
-        "ptys": ptys,
-    }))
-}
-
-async fn handle_workbench_activate(
-    State(state): State<AppState>,
-    Json(body): Json<ActivateWorkbenchBody>,
-) -> impl IntoResponse {
-    let res = state
-        .registry
-        .lock()
-        .map_err(|_| "registry lock poisoned".to_string())
-        .and_then(|mut r| r.toggle("builtin.workbench", body.enabled));
-    match res {
-        Ok(health) => {
-            state
-                .event_bus
-                .publish("plugins", json!({ "id": "builtin.workbench", "enabled": body.enabled }));
-            state
-                .event_bus
-                .publish("workbench", json!({ "active": body.enabled }));
-            Json(json!({ "ok": true, "plugin": health })).into_response()
-        }
-        Err(err) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "ok": false, "error": err })),
-        )
-            .into_response(),
-    }
-}
-
-fn ensure_workbench_active(state: &AppState) -> Result<(), (StatusCode, Value)> {
-    let active = state
-        .workbench
-        .lock()
-        .map(|w| w.is_active())
-        .unwrap_or(false);
-    if !active {
-        return Err((
-            StatusCode::PRECONDITION_REQUIRED,
-            json!({
-                "ok": false,
-                "code": "WORKBENCH_INACTIVE",
-                "error": "T3 Workbench is lazy/inactive — activate it first"
-            }),
-        ));
-    }
-    Ok(())
-}
-
-async fn handle_workbench_tree(
-    State(state): State<AppState>,
-    Query(q): Query<RepoQuery>,
-) -> impl IntoResponse {
-    if let Err((code, body)) = ensure_workbench_active(&state) {
-        return (code, Json(body)).into_response();
-    }
-    match list_file_tree(Path::new(&q.repo), 250) {
-        Ok(entries) => Json(json!({ "ok": true, "entries": entries })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_diff(
-    State(state): State<AppState>,
-    Query(q): Query<RepoQuery>,
-) -> impl IntoResponse {
-    if let Err((code, body)) = ensure_workbench_active(&state) {
-        return (code, Json(body)).into_response();
-    }
-    match compute_line_diff(Path::new(&q.repo)) {
-        Ok(files) => Json(json!({ "ok": true, "files": files })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_worktrees(
-    State(state): State<AppState>,
-    Query(q): Query<RepoQuery>,
-) -> impl IntoResponse {
-    if let Err((code, body)) = ensure_workbench_active(&state) {
-        return (code, Json(body)).into_response();
-    }
-    match list_worktrees(Path::new(&q.repo)) {
-        Ok(worktrees) => Json(json!({ "ok": true, "worktrees": worktrees })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_create_worktree(
-    State(state): State<AppState>,
-    Json(body): Json<CreateWorktreeBody>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    match create_worktree(Path::new(&body.repo), &body.slug, body.branch.as_deref()) {
-        Ok(wt) => Json(json!({ "ok": true, "worktree": wt })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_delete_worktree(
-    State(state): State<AppState>,
-    Query(q): Query<WorktreeDeleteQuery>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    match remove_worktree(Path::new(&q.repo), &q.slug) {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_checkpoints(
-    State(state): State<AppState>,
-    Query(q): Query<RepoQuery>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    match list_checkpoints(Path::new(&q.repo)) {
-        Ok(checkpoints) => Json(json!({ "ok": true, "checkpoints": checkpoints })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_create_checkpoint(
-    State(state): State<AppState>,
-    Json(body): Json<CreateCheckpointBody>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    match create_hidden_checkpoint(
-        Path::new(&body.repo),
-        &body.session_id,
-        body.seq,
-        &body.summary,
-    ) {
-        Ok(cp) => Json(json!({ "ok": true, "checkpoint": cp })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_restore_checkpoint(
-    State(state): State<AppState>,
-    Json(body): Json<RestoreCheckpointBody>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    match restore_checkpoint(Path::new(&body.repo), &body.git_ref) {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_launch(
-    State(state): State<AppState>,
-    Json(body): Json<LaunchCliBody>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    let spec = match build_launch_spec(
-        &body.client,
-        Path::new(&body.repo),
-        &body.prompt,
-        body.resume_session_id.as_deref(),
-    ) {
-        Ok(s) => s,
-        Err(err) => {
-            return (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response();
-        }
-    };
-    match spawn_cli_session(&spec) {
-        Ok(proc_info) => Json(json!({ "ok": true, "process": proc_info })).into_response(),
-        Err(err) => (StatusCode::BAD_GATEWAY, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_interrupt(
-    State(state): State<AppState>,
-    Json(body): Json<InterruptPidBody>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    match interrupt_pid(body.pid) {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_spawn_pty(
-    State(state): State<AppState>,
-    Json(body): Json<SpawnPtyBody>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    let res = state
-        .workbench
-        .lock()
-        .map_err(|_| "workbench lock poisoned".to_string())
-        .and_then(|mut w| {
-            w.runtime_mut()?
-                .spawn_pty(Path::new(&body.cwd), body.cols.unwrap_or(96), body.rows.unwrap_or(26), None)
-        });
-    match res {
-        Ok(info) => Json(json!({ "ok": true, "pty": info })).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_pty_input(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-    Json(body): Json<PtyInputBody>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    let res = state
-        .workbench
-        .lock()
-        .map_err(|_| "workbench lock poisoned".to_string())
-        .and_then(|mut w| w.runtime_mut()?.write_input(&id, body.text.as_bytes()));
-    match res {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(err) => (StatusCode::NOT_FOUND, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_pty_resize(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-    Json(body): Json<PtyResizeBody>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    let res = state
-        .workbench
-        .lock()
-        .map_err(|_| "workbench lock poisoned".to_string())
-        .and_then(|mut w| w.runtime_mut()?.resize(&id, body.cols, body.rows));
-    match res {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(err) => (StatusCode::NOT_FOUND, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_pty_kill(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    let res = state
-        .workbench
-        .lock()
-        .map_err(|_| "workbench lock poisoned".to_string())
-        .and_then(|mut w| w.runtime_mut()?.kill(&id));
-    match res {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(err) => (StatusCode::NOT_FOUND, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn handle_workbench_pty_ws(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-    Query(q): Query<PtyWsQuery>,
-    ws: WebSocketUpgrade,
-) -> impl IntoResponse {
-    if let Err((code, err)) = ensure_workbench_active(&state) {
-        return (code, Json(err)).into_response();
-    }
-    let init = state
-        .workbench
-        .lock()
-        .map_err(|_| "workbench lock poisoned".to_string())
-        .and_then(|w| {
-            let rt = w.runtime()?;
-            let (backlog, _, _) = rt.read_buffer(&id, q.offset.unwrap_or(0))?;
-            let rx = rt.subscribe(&id)?;
-            Ok((backlog, rx))
-        });
-
-    match init {
-        Ok((backlog, rx)) => ws.on_upgrade(move |socket| serve_pty_ws(socket, state, id, backlog, rx)),
-        Err(err) => (StatusCode::NOT_FOUND, Json(json!({ "ok": false, "error": err }))).into_response(),
-    }
-}
-
-async fn serve_pty_ws(
-    socket: WebSocket,
-    state: AppState,
-    id: String,
-    backlog: Vec<u8>,
-    mut rx: tokio::sync::broadcast::Receiver<Vec<u8>>,
-) {
-    let (mut sink, mut stream) = futures_util::StreamExt::split(socket);
-    if !backlog.is_empty()
-        && sink
-            .send(WsMessage::Binary(Bytes::from(backlog)))
-            .await
-            .is_err()
-    {
-        return;
-    }
-    loop {
-        tokio::select! {
-            chunk = rx.recv() => {
-                match chunk {
-                    Ok(bytes) => {
-                        if sink.send(WsMessage::Binary(Bytes::from(bytes))).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
-            inbound = futures_util::StreamExt::next(&mut stream) => {
-                match inbound {
-                    Some(Ok(WsMessage::Text(txt))) => {
-                        if let Ok(val) = serde_json::from_str::<Value>(&txt) {
-                            if val.get("type").and_then(|v| v.as_str()) == Some("resize") {
-                                let cols = val.get("cols").and_then(|v| v.as_u64()).unwrap_or(96) as u16;
-                                let rows = val.get("rows").and_then(|v| v.as_u64()).unwrap_or(26) as u16;
-                                if let Ok(mut w) = state.workbench.lock() {
-                                    if let Ok(rt) = w.runtime_mut() {
-                                        let _ = rt.resize(&id, cols, rows);
-                                    }
-                                }
-                                continue;
-                            }
-                        }
-                        if let Ok(mut w) = state.workbench.lock() {
-                            if let Ok(rt) = w.runtime_mut() {
-                                let _ = rt.write_input(&id, txt.as_bytes());
-                            }
-                        }
-                    }
-                    Some(Ok(WsMessage::Binary(bytes))) => {
-                        if let Ok(mut w) = state.workbench.lock() {
-                            if let Ok(rt) = w.runtime_mut() {
-                                let _ = rt.write_input(&id, &bytes);
-                            }
-                        }
-                    }
-                    Some(Ok(WsMessage::Close(_))) | None => break,
-                    _ => {}
-                }
-            }
-        }
-    }
-}
-
-fn im_config_public_view(cfg: &ImChannelConfig) -> Value {
-    json!({
-        "wecomCorpId": cfg.wecom_corp_id,
-        "wecomAgentId": cfg.wecom_agent_id,
-        "wecomTokenConfigured": !cfg.wecom_token.trim().is_empty(),
-        "wecomEncodingAesKeyConfigured": !cfg.wecom_encoding_aes_key.trim().is_empty(),
-        "wecomCorpSecretConfigured": !cfg.wecom_corp_secret.trim().is_empty(),
-        "onebotWsUrl": cfg.onebot_ws_url,
-        "onebotTokenConfigured": !cfg.onebot_access_token.trim().is_empty(),
-        "qqOfficialTokenConfigured": !cfg.qq_official_token.trim().is_empty(),
-        "bilibiliRoomId": cfg.bilibili_room_id,
-        "bilibiliDmEnabled": cfg.bilibili_dm_enabled,
-        "wecomWebhookPath": "/webhook/wecom",
-    })
-}
-
-async fn handle_im_status(State(state): State<AppState>) -> impl IntoResponse {
-    let status = state.im.status();
-    let cfg = state.im.config();
-    let bindings = state.storage.list_im_bindings().unwrap_or_default();
-    Json(json!({
-        "at": now_ms(),
-        "status": status,
-        "config": im_config_public_view(&cfg),
-        "bindings": bindings,
-    }))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ImConfigUpdateBody {
-    wecom_token: Option<String>,
-    wecom_encoding_aes_key: Option<String>,
-    wecom_corp_id: Option<String>,
-    wecom_corp_secret: Option<String>,
-    wecom_agent_id: Option<i64>,
-    onebot_ws_url: Option<String>,
-    onebot_access_token: Option<String>,
-    qq_official_token: Option<String>,
-    bilibili_room_id: Option<u64>,
-    bilibili_dm_enabled: Option<bool>,
-}
-
-async fn handle_im_save_config(
-    State(state): State<AppState>,
-    Json(body): Json<ImConfigUpdateBody>,
-) -> impl IntoResponse {
-    let mut cfg = state.im.config();
-    if let Some(v) = body.wecom_token.filter(|s| !s.trim().is_empty()) {
-        cfg.wecom_token = v.trim().to_string();
-    }
-    if let Some(v) = body.wecom_encoding_aes_key.filter(|s| !s.trim().is_empty()) {
-        cfg.wecom_encoding_aes_key = v.trim().to_string();
-    }
-    if let Some(v) = body.wecom_corp_id {
-        cfg.wecom_corp_id = v.trim().to_string();
-    }
-    if let Some(v) = body.wecom_corp_secret.filter(|s| !s.trim().is_empty()) {
-        cfg.wecom_corp_secret = v.trim().to_string();
-    }
-    if let Some(v) = body.wecom_agent_id {
-        cfg.wecom_agent_id = v;
-    }
-    if let Some(v) = body.onebot_ws_url {
-        cfg.onebot_ws_url = v.trim().to_string();
-    }
-    if let Some(v) = body.onebot_access_token.filter(|s| !s.trim().is_empty()) {
-        cfg.onebot_access_token = v.trim().to_string();
-    }
-    if let Some(v) = body.qq_official_token.filter(|s| !s.trim().is_empty()) {
-        cfg.qq_official_token = v.trim().to_string();
-    }
-    if let Some(v) = body.bilibili_room_id {
-        cfg.bilibili_room_id = v;
-    }
-    if let Some(v) = body.bilibili_dm_enabled {
-        cfg.bilibili_dm_enabled = v;
-    }
-
-    if let Ok(serialized) = serde_json::to_string(&cfg) {
-        let _ = state.storage.save_kv_json("im_config", &serialized);
-    }
-    state.im.update_config(cfg.clone());
-    state
-        .event_bus
-        .publish("im", json!({ "kind": "config-updated", "at": now_ms() }));
-    Json(json!({
-        "ok": true,
-        "status": state.im.status(),
-        "config": im_config_public_view(&cfg),
-    }))
-}
-
-#[derive(Deserialize)]
-struct BindCodeBody {
-    #[serde(default)]
-    channel: Option<String>,
-}
-
-async fn handle_im_bind_code(
-    State(state): State<AppState>,
-    Json(body): Json<BindCodeBody>,
-) -> impl IntoResponse {
-    let ch = body.channel.as_deref().and_then(ImChannel::parse_str);
-    let challenge = state.im.issue_bind_code(ch);
-    Json(json!({ "ok": true, "challenge": challenge }))
-}
-
-async fn handle_im_list_bindings(State(state): State<AppState>) -> impl IntoResponse {
-    let bindings = state.storage.list_im_bindings().unwrap_or_default();
-    Json(json!({ "at": now_ms(), "bindings": bindings }))
-}
-
-async fn handle_im_delete_binding(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-) -> impl IntoResponse {
-    let deleted = state.storage.delete_im_binding(&id).unwrap_or(false);
-    state
-        .event_bus
-        .publish("im", json!({ "kind": "binding-removed", "id": id, "at": now_ms() }));
-    Json(json!({ "ok": true, "deleted": deleted }))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StartOneBotBody {
-    ws_url: Option<String>,
-    access_token: Option<String>,
-}
-
-async fn handle_im_start_onebot(
-    State(state): State<AppState>,
-    Json(body): Json<StartOneBotBody>,
-) -> impl IntoResponse {
-    let mut cfg = state.im.config();
-    let url = body
-        .ws_url
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| cfg.onebot_ws_url.clone());
-    if url.is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": "onebotWsUrl is required" })),
-        )
-            .into_response();
-    }
-    let tok = body
-        .access_token
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| (!cfg.onebot_access_token.trim().is_empty()).then(|| cfg.onebot_access_token.clone()));
-    cfg.onebot_ws_url = url.clone();
-    if let Some(ref t) = tok {
-        cfg.onebot_access_token = t.clone();
-    }
-    if let Ok(s) = serde_json::to_string(&cfg) {
-        let _ = state.storage.save_kv_json("im_config", &s);
-    }
-    state.im.update_config(cfg);
-    state.im.start_onebot_worker(url, tok);
-    Json(json!({ "ok": true, "status": state.im.status() })).into_response()
-}
-
-async fn handle_im_stop_onebot(State(state): State<AppState>) -> impl IntoResponse {
-    state.im.stop_worker("qq-onebot");
-    Json(json!({ "ok": true, "status": state.im.status() }))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StartBiliLiveBody {
-    ws_url: Option<String>,
-    room_id: Option<u64>,
-}
-
-async fn handle_im_start_bilibili_live(
-    State(state): State<AppState>,
-    Json(body): Json<StartBiliLiveBody>,
-) -> impl IntoResponse {
-    let mut cfg = state.im.config();
-    let room_id = body.room_id.unwrap_or(cfg.bilibili_room_id);
-    if room_id == 0 {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": "bilibiliRoomId must be > 0" })),
-        )
-            .into_response();
-    }
-    let ws_url = body
-        .ws_url
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "wss://broadcastlv.chat.bilibili.com:443/sub".to_string());
-    cfg.bilibili_room_id = room_id;
-    if let Ok(s) = serde_json::to_string(&cfg) {
-        let _ = state.storage.save_kv_json("im_config", &s);
-    }
-    state.im.update_config(cfg);
-    state.im.start_bilibili_live_worker(ws_url, room_id);
-    Json(json!({ "ok": true, "status": state.im.status() })).into_response()
-}
-
-async fn handle_im_stop_bilibili_live(State(state): State<AppState>) -> impl IntoResponse {
-    state.im.stop_worker("bilibili-live");
-    Json(json!({ "ok": true, "status": state.im.status() }))
-}
-
-#[derive(Deserialize)]
-struct WecomVerifyQuery {
-    msg_signature: String,
-    timestamp: String,
-    nonce: String,
-    echostr: String,
-}
-
-async fn handle_wecom_verify(
-    State(state): State<AppState>,
-    Query(q): Query<WecomVerifyQuery>,
-) -> Response {
-    let cfg = state.im.config();
-    if cfg.wecom_token.trim().is_empty() || cfg.wecom_encoding_aes_key.trim().is_empty() {
-        return (StatusCode::SERVICE_UNAVAILABLE, "WeCom channel not configured").into_response();
-    }
-    if !verify_wecom_signature(
-        &cfg.wecom_token,
-        &q.timestamp,
-        &q.nonce,
-        &q.echostr,
-        &q.msg_signature,
-    ) {
-        return (StatusCode::FORBIDDEN, "INVALID_SIGNATURE").into_response();
-    }
-    let recv_id = (!cfg.wecom_corp_id.trim().is_empty()).then_some(cfg.wecom_corp_id.as_str());
-    match decrypt_wecom_message(&cfg.wecom_encoding_aes_key, &q.echostr, recv_id) {
-        Ok(plain) => (StatusCode::OK, plain).into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, err).into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-struct WecomPostQuery {
-    msg_signature: String,
-    timestamp: String,
-    nonce: String,
-}
-
-async fn handle_wecom_inbound(
-    State(state): State<AppState>,
-    Query(q): Query<WecomPostQuery>,
-    body: String,
-) -> Response {
-    let cfg = state.im.config();
-    if cfg.wecom_token.trim().is_empty() || cfg.wecom_encoding_aes_key.trim().is_empty() {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "ok": false, "error": "WeCom channel not configured" })),
-        )
-            .into_response();
-    }
-    let encrypt = extract_xml_tag(&body, "Encrypt").or_else(|| {
-        serde_json::from_str::<Value>(&body)
-            .ok()
-            .and_then(|v| {
-                v.get("encrypt")
-                    .or_else(|| v.get("Encrypt"))
-                    .and_then(|s| s.as_str())
-                    .map(str::to_string)
-            })
-    });
-    let Some(cipher) = encrypt else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": "Missing Encrypt payload" })),
-        )
-            .into_response();
-    };
-    if !verify_wecom_signature(
-        &cfg.wecom_token,
-        &q.timestamp,
-        &q.nonce,
-        &cipher,
-        &q.msg_signature,
-    ) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "ok": false, "code": "INVALID_SIGNATURE" })),
-        )
-            .into_response();
-    }
-    let recv_id = (!cfg.wecom_corp_id.trim().is_empty()).then_some(cfg.wecom_corp_id.as_str());
-    let plain = match decrypt_wecom_message(&cfg.wecom_encoding_aes_key, &cipher, recv_id) {
-        Ok(p) => p,
-        Err(err) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "ok": false, "error": err })),
-            )
-                .into_response();
-        }
-    };
-    let ev = match parse_wecom_plaintext(&plain) {
-        Ok(e) => e,
-        Err(err) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "ok": false, "error": err })),
-            )
-                .into_response();
-        }
-    };
-    let cmd_text = if !ev.content.trim().is_empty() {
-        ev.content.clone()
-    } else {
-        ev.event_key.clone()
-    };
-    let reply = state.im.process_inbound(
-        ImChannel::Wecom,
-        &ev.from_user,
-        &ev.from_user,
-        ev.is_group,
-        &cmd_text,
-    );
-    Json(json!({
-        "ok": true,
-        "fromUser": ev.from_user,
-        "reply": reply,
-    }))
-    .into_response()
 }

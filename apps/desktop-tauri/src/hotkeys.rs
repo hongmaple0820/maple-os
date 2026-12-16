@@ -145,30 +145,38 @@ mod win32_hotkeys {
     pub struct ActiveHotkeyManager {
         registered_ids: HashSet<i32>,
         current_chord: String,
+        current_leader: Option<String>,
     }
 
     impl ActiveHotkeyManager {
         pub fn reconcile(&mut self, plan: &super::HotkeyPlan) {
-            if !plan.active {
-                self.unregister_all();
-                return;
-            }
-            if self.current_chord != plan.chord {
+            if self.current_chord != plan.chord || self.current_leader != plan.leader {
                 self.unregister_all();
                 self.current_chord = plan.chord.clone();
+                self.current_leader = plan.leader.clone();
             }
 
-            let Some(mods) = parse_win32_modifiers(&plan.chord) else {
-                self.unregister_all();
-                return;
+            let mut desired_ids: HashSet<i32> = HashSet::new();
+            let slot_mods = if plan.active {
+                parse_win32_modifiers(&plan.chord)
+            } else {
+                None
             };
-
-            let desired_slots = plan.slots.len().min(9) as i32;
-            let mut desired_ids: HashSet<i32> = (1..=desired_slots).collect();
+            if slot_mods.is_some() {
+                let desired_slots = plan.slots.len().min(9) as i32;
+                for id in 1..=desired_slots {
+                    desired_ids.insert(id);
+                }
+            }
             if let Some(ref leader) = plan.leader {
                 if parse_win32_modifiers(leader).is_some() {
                     desired_ids.insert(LEADER_HOTKEY_ID);
                 }
+            }
+
+            if desired_ids.is_empty() {
+                self.unregister_all();
+                return;
             }
 
             let existing: Vec<i32> = self.registered_ids.iter().copied().collect();
@@ -200,10 +208,12 @@ mod win32_hotkeys {
                         .unwrap_or(b'M' as u32);
                     leader_mods != 0
                         && unsafe { RegisterHotKey(0, id, leader_mods, leader_key) != 0 }
-                } else {
+                } else if let Some(mods) = slot_mods {
                     // Virtual key '1'..'9' is 0x31..=0x39
                     let vk = 0x30_u32 + (id as u32);
                     unsafe { RegisterHotKey(0, id, mods, vk) != 0 }
+                } else {
+                    false
                 };
                 if ok {
                     self.registered_ids.insert(id);
@@ -291,6 +301,7 @@ mod tests {
         let idle = compute_hotkey_plan(&safe_cfg, 0);
         assert!(!idle.active);
         assert!(idle.slots.is_empty());
+        assert_eq!(idle.leader.as_deref(), Some("Alt+Shift+M"));
 
         let pending = compute_hotkey_plan(&safe_cfg, 3);
         assert!(pending.active);

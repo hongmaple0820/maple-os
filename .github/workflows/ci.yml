@@ -38,6 +38,11 @@ jobs:
       - name: Run honesty invariant gate
         run: node scripts/check-honesty.mjs
 
+      - name: Run Node plugin-sdk and wear-vela unit tests
+        run: |
+          node --test packages/plugin-sdk/test/sdk.test.mjs
+          node --test apps/wear-vela/test/protocol.test.mjs
+
       - name: Build cockpit-ui TypeScript & Vite bundle
         run: npm --prefix apps/cockpit-ui ci && npm --prefix apps/cockpit-ui run build
 

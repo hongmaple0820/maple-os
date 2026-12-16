@@ -13,6 +13,7 @@ path = "src/bin/magpie-deckd.rs"
 
 [dependencies]
 magpie-contracts = { path = "../magpie-contracts" }
+magpie-orchestrator = { path = "../magpie-orchestrator" }
 magpie-plugin-host = { path = "../magpie-plugin-host" }
 magpie-scanners = { path = "../magpie-scanners" }
 magpie-delivery = { path = "../magpie-delivery" }
@@ -35,6 +36,7 @@ dirs.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 tokio-stream.workspace = true
+reqwest = { workspace = true, features = ["stream"] }
 thiserror.workspace = true
 base64.workspace = true
 

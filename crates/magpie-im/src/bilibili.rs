@@ -219,3 +219,80 @@ impl BilibiliDmPollerState {
         self.backoff_seconds = 8;
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BilibiliDmSessionItem {
+    pub talker_id: u64,
+    pub last_msg: String,
+    pub timestamp: u64,
+}
+
+/// Polls Bilibili experimental DM sessions with explicit `SESSDATA` expiry and `-412`/429 backoff.
+pub async fn poll_bilibili_dm_sessions(
+    http: &reqwest::Client,
+    api_url: &str,
+    sessdata: &str,
+    state: &mut BilibiliDmPollerState,
+) -> Result<Vec<BilibiliDmSessionItem>, String> {
+    if sessdata.trim().is_empty() {
+        return Err("missing SESSDATA cookie".to_string());
+    }
+    let resp = http
+        .get(api_url)
+        .header("Cookie", format!("SESSDATA={}", sessdata.trim()))
+        .send()
+        .await
+        .map_err(|e| format!("Bilibili DM request failed: {e}"))?;
+    let status_code = resp.status().as_u16();
+    if status_code == 401 {
+        state.credential_expiring = true;
+        return Err("Bilibili DM 401 Unauthorized — SESSDATA expired".to_string());
+    }
+    if status_code == 412 || status_code == 429 {
+        state.record_rate_limit();
+        return Err(format!("Bilibili DM rate limited ({status_code}), backoff {}s", state.backoff_seconds));
+    }
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("Bilibili DM read failed: {e}"))?;
+    let v: Value = serde_json::from_str(&body)
+        .map_err(|e| format!("Bilibili DM JSON parse failed: {e}"))?;
+    let code = v.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
+    if code == -101 {
+        state.credential_expiring = true;
+        return Err("Bilibili DM code -101 — SESSDATA expired".to_string());
+    }
+    if code == -412 {
+        state.record_rate_limit();
+        return Err(format!("Bilibili DM code -412 risk control, backoff {}s", state.backoff_seconds));
+    }
+    if code != 0 {
+        return Err(format!("Bilibili DM API error code {code}"));
+    }
+    state.record_ok();
+    let mut items = Vec::new();
+    if let Some(list) = v.pointer("/data/session_list").and_then(|x| x.as_array()) {
+        for row in list {
+            let talker_id = row.get("talker_id").and_then(|x| x.as_u64()).unwrap_or(0);
+            let last_msg = row
+                .pointer("/last_msg/content")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let timestamp = row
+                .pointer("/last_msg/timestamp")
+                .and_then(|x| x.as_u64())
+                .unwrap_or(0);
+            if talker_id > 0 && !last_msg.trim().is_empty() {
+                items.push(BilibiliDmSessionItem {
+                    talker_id,
+                    last_msg,
+                    timestamp,
+                });
+            }
+        }
+    }
+    Ok(items)
+}

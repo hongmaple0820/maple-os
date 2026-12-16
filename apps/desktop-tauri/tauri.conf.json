@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "cockpit",
+        "create": false,
         "title": "Magpie Deck · 鹊枢",
         "url": "index.html",
         "width": 1160,
@@ -24,6 +25,7 @@
       },
       {
         "label": "hud",
+        "create": false,
         "title": "Magpie HUD",
         "url": "index.html#/hud",
         "width": 480,
@@ -38,6 +40,7 @@
       },
       {
         "label": "pet-strip",
+        "create": false,
         "title": "Magpie Pet Stage",
         "url": "index.html#/pet-strip",
         "width": 960,
@@ -52,7 +55,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' http://127.0.0.1:* ws://127.0.0.1:*; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* ipc: http://ipc.localhost; font-src 'self' data:"
     }
   },
   "bundle": {
@@ -72,13 +75,6 @@
         "displayLanguageSelector": true,
         "installerHooks": "nsis/hooks.nsh"
       }
-    }
-  },
-  "plugins": {
-    "updater": {
-      "endpoints": [
-        "https://github.com/hongmaple0820/magpie-deck/releases/latest/download/latest.json"
-      ]
     }
   }
 }

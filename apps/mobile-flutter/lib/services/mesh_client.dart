@@ -7,6 +7,9 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/contracts.dart';
+import 'local_store.dart';
+
+typedef MeshWsConnector = Future<WebSocket> Function(String wssUrl, String expectedPinSha256);
 
 class ConnectedPeerState {
   final PairingPayloadModel peer;
@@ -15,6 +18,10 @@ class ConnectedPeerState {
   List<UnifiedSessionModel> sessions;
   List<ApprovalAskModel> asks;
   String? lastError;
+  String authorityRole;
+  Map<String, dynamic> quotas;
+  int epoch;
+  int seq;
 
   ConnectedPeerState({
     required this.peer,
@@ -23,6 +30,10 @@ class ConnectedPeerState {
     this.sessions = const [],
     this.asks = const [],
     this.lastError,
+    this.authorityRole = 'execution-host',
+    this.quotas = const {},
+    this.epoch = 0,
+    this.seq = 0,
   });
 }
 
@@ -30,11 +41,22 @@ class MeshClient extends ChangeNotifier {
   static final _ed25519 = Ed25519();
 
   final String mobileEnvId;
+  final MobileLocalStore _store;
+  final MeshWsConnector? _wsConnector;
+
   SimpleKeyPair? _keyPair;
   String _publicKeyHex = '';
+  int _idSeq = 0;
+
+  bool _disposed = false;
 
   final Map<String, ConnectedPeerState> _peers = {};
   final Map<String, WebSocket> _sockets = {};
+  final Map<String, StreamSubscription<dynamic>> _socketSubs = {};
+  final Map<String, SyncCursor> _syncState = {};
+  final List<OutboxItem> _outbox = [];
+  final Set<String> _flushingPeers = {};
+
   final Map<String, Completer<Map<String, dynamic>>> _pendingDecides = {};
   final Map<String, Completer<Map<String, dynamic>>> _pendingPrompts = {};
   final Map<String, Completer<Map<String, dynamic>>> _pendingPtySpawns = {};
@@ -43,9 +65,18 @@ class MeshClient extends ChangeNotifier {
 
   Stream<Map<String, dynamic>> get ptyOutputs => _ptyOutputs.stream;
 
-  MeshClient({this.mobileEnvId = 'env_mobile_flutter'});
+  MeshClient({
+    this.mobileEnvId = 'env_mobile_flutter',
+    MobileLocalStore? store,
+    MeshWsConnector? wsConnector,
+  })  : _store = store ?? MobileLocalStore(),
+        _wsConnector = wsConnector;
 
+  String get publicKeyHex => _publicKeyHex;
+  MobileLocalStore get store => _store;
   List<ConnectedPeerState> get peers => _peers.values.toList(growable: false);
+  List<OutboxItem> get outbox => List.unmodifiable(_outbox);
+  Map<String, SyncCursor> get syncState => Map.unmodifiable(_syncState);
 
   List<UnifiedSessionModel> get allSessions =>
       _peers.values.expand((p) => p.sessions).toList(growable: false);
@@ -53,12 +84,88 @@ class MeshClient extends ChangeNotifier {
   List<ApprovalAskModel> get allAsks =>
       _peers.values.expand((p) => p.asks).toList(growable: false);
 
+  static String _toHex(List<int> bytes) =>
+      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+  static List<int>? _fromHex(String hex) {
+    final cleaned = hex.trim();
+    if (cleaned.length != 64) return null;
+    final out = <int>[];
+    for (var i = 0; i < cleaned.length; i += 2) {
+      final parsed = int.tryParse(cleaned.substring(i, i + 2), radix: 16);
+      if (parsed == null) return null;
+      out.add(parsed);
+    }
+    return out;
+  }
+
+  String _nextUniqueId(String prefix) {
+    _idSeq += 1;
+    return '${prefix}_${DateTime.now().microsecondsSinceEpoch}_$_idSeq';
+  }
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
   Future<void> ensureIdentity() async {
     if (_keyPair != null) return;
+    await _store.ensureInitialized();
+    final saved = await _store.loadIdentity();
+    if (saved != null) {
+      final seedBytes = _fromHex(saved.seedHex);
+      if (seedBytes != null) {
+        final kp = await _ed25519.newKeyPairFromSeed(seedBytes);
+        final pub = await kp.extractPublicKey();
+        _keyPair = kp;
+        _publicKeyHex = _toHex(pub.bytes);
+        return;
+      }
+    }
     final kp = await _ed25519.newKeyPair();
+    final seedBytes = await kp.extractPrivateKeyBytes();
     final pub = await kp.extractPublicKey();
     _keyPair = kp;
-    _publicKeyHex = pub.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    _publicKeyHex = _toHex(pub.bytes);
+    await _store.saveIdentity(
+      StoredIdentity(seedHex: _toHex(seedBytes), publicKeyHex: _publicKeyHex),
+    );
+  }
+
+  Future<void> restorePersistedState() async {
+    await ensureIdentity();
+    final savedPeers = await _store.loadPeers();
+    final savedSync = await _store.loadSyncState();
+    final savedOutbox = await _store.loadOutbox();
+
+    _syncState
+      ..clear()
+      ..addAll(savedSync);
+
+    for (final p in savedPeers) {
+      final existing = _peers[p.environmentId];
+      final cursor = _syncState[p.environmentId];
+      if (existing == null) {
+        _peers[p.environmentId] = ConnectedPeerState(
+          peer: p,
+          connected: false,
+          epoch: cursor?.epoch ?? 0,
+          seq: cursor?.seq ?? 0,
+        );
+      }
+    }
+
+    _outbox
+      ..clear()
+      ..addAll(savedOutbox);
+
+    notifyListeners();
+  }
+
+  Future<void> _persistPeers() async {
+    await _store.savePeers(_peers.values.map((e) => e.peer).toList(growable: false));
   }
 
   /// Strictly parses `#pair=<base64url>` from URL fragment; rejects query strings,
@@ -87,7 +194,8 @@ class MeshClient extends ChangeNotifier {
     if (payload.environmentId.isEmpty || payload.publicKeyHex.isEmpty || payload.tlsPinSha256.isEmpty) {
       throw ArgumentError('Pairing payload missing host identity or TLS pin');
     }
-    if (payload.environmentId == mobileEnvId || payload.publicKeyHex == _publicKeyHex) {
+    if (payload.environmentId == mobileEnvId ||
+        (_publicKeyHex.isNotEmpty && payload.publicKeyHex == _publicKeyHex)) {
       throw ArgumentError('Anti-loopback violation: remote node matches local identity');
     }
     if (payload.routes.isEmpty) {
@@ -105,14 +213,55 @@ class MeshClient extends ChangeNotifier {
   Future<void> pairAndConnect(String rawUri) async {
     await ensureIdentity();
     final payload = parsePairingUri(rawUri);
-    final peerState = ConnectedPeerState(peer: payload);
+    final existingCursor = _syncState[payload.environmentId];
+    final peerState = ConnectedPeerState(
+      peer: payload,
+      epoch: existingCursor?.epoch ?? 0,
+      seq: existingCursor?.seq ?? 0,
+    );
     _peers[payload.environmentId] = peerState;
+    await _persistPeers();
     notifyListeners();
 
-    String? lastErr;
-    for (final route in payload.routes) {
+    await _connectPeerRoutes(peerState);
+  }
+
+  Future<void> reconnectPeer(String envId) async {
+    await ensureIdentity();
+    final peerState = _peers[envId];
+    if (peerState == null) {
+      throw StateError('Unknown paired peer $envId');
+    }
+    await _socketSubs.remove(envId)?.cancel();
+    final existingWs = _sockets.remove(envId);
+    if (existingWs != null) {
       try {
-        await _connectSingleRoute(payload, route.url, peerState);
+        await existingWs.close();
+      } catch (_) {}
+    }
+    await _connectPeerRoutes(peerState);
+  }
+
+  Future<void> unpairPeer(String envId) async {
+    await _socketSubs.remove(envId)?.cancel();
+    final ws = _sockets.remove(envId);
+    if (ws != null) {
+      try {
+        await ws.close();
+      } catch (_) {}
+    }
+    _peers.remove(envId);
+    _syncState.remove(envId);
+    await _store.saveSyncState(_syncState);
+    await _persistPeers();
+    notifyListeners();
+  }
+
+  Future<void> _connectPeerRoutes(ConnectedPeerState peerState) async {
+    String? lastErr;
+    for (final route in peerState.peer.routes) {
+      try {
+        await _connectSingleRoute(peerState.peer, route.url, peerState);
         return;
       } catch (e) {
         lastErr = e.toString();
@@ -130,25 +279,30 @@ class MeshClient extends ChangeNotifier {
     ConnectedPeerState state,
   ) async {
     final expectedPin = payload.tlsPinSha256.toLowerCase();
-    // Force every server certificate (even CA-signed) through explicit TOFU SHA-256 leaf pinning
-    final httpClient = HttpClient(context: SecurityContext(withTrustedRoots: false))
-      ..connectionTimeout = const Duration(seconds: 5)
-      ..badCertificateCallback = (X509Certificate cert, String host, int port) {
-        final actualPin = sha256.convert(cert.der).toString().toLowerCase();
-        return actualPin == expectedPin;
-      };
-
-    final ws = await WebSocket.connect(wssUrl, customClient: httpClient);
+    final WebSocket ws;
+    if (_wsConnector != null) {
+      ws = await _wsConnector(wssUrl, expectedPin);
+    } else {
+      // Force every server certificate (even CA-signed) through explicit TOFU SHA-256 leaf pinning
+      final httpClient = HttpClient(context: SecurityContext(withTrustedRoots: false))
+        ..connectionTimeout = const Duration(seconds: 5)
+        ..badCertificateCallback = (X509Certificate cert, String host, int port) {
+          final actualPin = sha256.convert(cert.der).toString().toLowerCase();
+          return actualPin == expectedPin;
+        };
+      ws = await WebSocket.connect(wssUrl, customClient: httpClient);
+    }
     _sockets[payload.environmentId] = ws;
 
     final completer = Completer<void>();
-    ws.listen(
+    await _socketSubs.remove(payload.environmentId)?.cancel();
+    _socketSubs[payload.environmentId] = ws.listen(
       (dynamic raw) async {
         final msg = jsonDecode(raw as String) as Map<String, dynamic>;
         final type = msg['type']?.toString();
         if (type == 'challenge') {
           if (msg['serverEnvId'] != payload.environmentId || msg['serverPubHex'] != payload.publicKeyHex) {
-            ws.close();
+            await ws.close();
             if (!completer.isCompleted) completer.completeError(StateError('Peer identity mismatch'));
             return;
           }
@@ -173,14 +327,21 @@ class MeshClient extends ChangeNotifier {
         } else if (type == 'auth-ok') {
           state.connected = true;
           state.lastError = null;
-          _applySnapshot(state, msg['snapshot'] as Map<String, dynamic>?);
+          final cursor = _syncState[payload.environmentId] ?? const SyncCursor(epoch: 0, seq: 0);
+          _applySnapshot(state, msg['snapshot'] as Map<String, dynamic>?, topLevelMsg: msg);
+          ws.add(jsonEncode({
+            'type': 'request-sync',
+            'lastEpoch': cursor.epoch,
+            'lastSeq': cursor.seq,
+          }));
           if (!completer.isCompleted) completer.complete();
+          unawaited(_flushOutboxSafe(payload.environmentId));
         } else if (type == 'auth-error') {
           if (!completer.isCompleted) {
             completer.completeError(StateError('${msg['code']}: ${msg['message']}'));
           }
         } else if (type == 'snapshot-sync') {
-          _applySnapshot(state, msg['snapshot'] as Map<String, dynamic>?);
+          _applySnapshot(state, msg['snapshot'] as Map<String, dynamic>?, topLevelMsg: msg);
         } else if (type == 'ask-resolved') {
           final resolvedId = msg['askId']?.toString();
           state.asks = state.asks.where((a) => a.askId != resolvedId).toList();
@@ -208,11 +369,14 @@ class MeshClient extends ChangeNotifier {
         }
       },
       onDone: () {
-        state.connected = false;
+        _socketSubs.remove(payload.environmentId);
         _sockets.remove(payload.environmentId);
+        if (_disposed) return;
+        state.connected = false;
         notifyListeners();
       },
       onError: (Object err) {
+        if (_disposed) return;
         state.connected = false;
         state.lastError = err.toString();
         if (!completer.isCompleted) completer.completeError(err);
@@ -223,7 +387,19 @@ class MeshClient extends ChangeNotifier {
     return completer.future.timeout(const Duration(seconds: 6));
   }
 
-  void _applySnapshot(ConnectedPeerState state, Map<String, dynamic>? snap) {
+  Future<void> _flushOutboxSafe(String envId) async {
+    try {
+      await flushOutboxForPeer(envId);
+    } catch (_) {
+      // Keep remaining outbox entries persisted for retry
+    }
+  }
+
+  void _applySnapshot(
+    ConnectedPeerState state,
+    Map<String, dynamic>? snap, {
+    Map<String, dynamic>? topLevelMsg,
+  }) {
     if (snap == null) return;
     final hostLabel = (snap['hostLabel'] ?? state.peer.hostLabel).toString();
     final rawSess = snap['sessions'] as List<dynamic>? ?? const [];
@@ -234,7 +410,189 @@ class MeshClient extends ChangeNotifier {
     state.asks = rawAsks
         .map((e) => ApprovalAskModel.fromJson(Map<String, dynamic>.from(e as Map), fallbackHost: hostLabel))
         .toList();
+
+    final role = (snap['authorityRole'] ?? topLevelMsg?['authorityRole'])?.toString();
+    if (role != null && role.isNotEmpty) {
+      state.authorityRole = role;
+    }
+
+    final rawQuotas = snap['quotas'];
+    if (rawQuotas is Map) {
+      state.quotas = Map<String, dynamic>.from(rawQuotas);
+    }
+
+    final nextEpoch = (snap['epoch'] as num?)?.toInt() ?? (topLevelMsg?['epoch'] as num?)?.toInt();
+    final nextSeq = (snap['seq'] as num?)?.toInt() ?? (topLevelMsg?['seq'] as num?)?.toInt();
+    if (nextEpoch != null || nextSeq != null) {
+      state.epoch = nextEpoch ?? state.epoch;
+      state.seq = nextSeq ?? state.seq;
+      _syncState[state.peer.environmentId] = SyncCursor(epoch: state.epoch, seq: state.seq);
+      _store.saveSyncStateSync(_syncState);
+    }
+
     notifyListeners();
+  }
+
+  Future<OutboxItem> enqueueOfflineAction({
+    required String targetEnvId,
+    required String kind,
+    int? fenceToken,
+    String? idempotencyKey,
+    required Map<String, dynamic> payload,
+  }) async {
+    final item = OutboxItem(
+      id: _nextUniqueId('obx'),
+      targetEnvId: targetEnvId,
+      kind: kind,
+      fenceToken: fenceToken,
+      idempotencyKey: idempotencyKey ?? _nextUniqueId('idem'),
+      payload: Map<String, dynamic>.from(payload),
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      attempts: 0,
+    );
+    _outbox.add(item);
+    await _store.saveOutbox(_outbox);
+    notifyListeners();
+    return item;
+  }
+
+  Future<void> removeOutboxItem(String id) async {
+    _outbox.removeWhere((item) => item.id == id);
+    await _store.saveOutbox(_outbox);
+    notifyListeners();
+  }
+
+  Future<void> flushOutboxForPeer(String envId) async {
+    if (_flushingPeers.contains(envId)) return;
+    _flushingPeers.add(envId);
+    try {
+      await ensureIdentity();
+      final pending = _outbox.where((i) => i.targetEnvId == envId).toList(growable: false);
+      for (final item in pending) {
+        final ws = _sockets[envId];
+        final peer = _peers[envId];
+        if (ws == null || !(peer?.connected ?? false)) {
+          break;
+        }
+        final idx = _outbox.indexWhere((e) => e.id == item.id);
+        if (idx < 0) continue;
+        final updatedAttempt = _outbox[idx].copyWith(attempts: _outbox[idx].attempts + 1);
+        _outbox[idx] = updatedAttempt;
+        await _store.saveOutbox(_outbox);
+
+        try {
+          Map<String, dynamic> res;
+          if (item.kind == 'decide') {
+            res = await _sendDecideOverWs(
+              ws: ws,
+              askId: (item.payload['askId'] ?? '').toString(),
+              fenceToken: (item.payload['fenceToken'] as num?)?.toInt() ?? item.fenceToken ?? 0,
+              action: (item.payload['action'] ?? 'deny').toString(),
+              channel: (item.payload['channel'] ?? 'mobile').toString(),
+              answerText: item.payload['answerText']?.toString(),
+              biometricVerified: item.payload['biometricVerified'] == true,
+              idempotencyKey: item.idempotencyKey,
+            );
+          } else if (item.kind == 'prompt') {
+            res = await _sendPromptOverWs(
+              ws: ws,
+              sessionId: (item.payload['sessionId'] ?? '').toString(),
+              text: (item.payload['text'] ?? '').toString(),
+              idempotencyKey: item.idempotencyKey,
+            );
+          } else {
+            await removeOutboxItem(item.id);
+            continue;
+          }
+
+          final status = (res['status'] as num?)?.toInt();
+          final code = res['code']?.toString();
+          if (res['ok'] == true || status == 409 || code == 'FENCE_CONFLICT') {
+            await removeOutboxItem(item.id);
+          } else {
+            final curIdx = _outbox.indexWhere((e) => e.id == item.id);
+            if (curIdx >= 0) {
+              _outbox[curIdx] = _outbox[curIdx].copyWith(
+                lastError: (res['error'] ?? code ?? 'Dispatch failed').toString(),
+              );
+              await _store.saveOutbox(_outbox);
+              notifyListeners();
+            }
+          }
+        } catch (e) {
+          final curIdx = _outbox.indexWhere((e2) => e2.id == item.id);
+          if (curIdx >= 0) {
+            _outbox[curIdx] = _outbox[curIdx].copyWith(lastError: e.toString());
+            await _store.saveOutbox(_outbox);
+            notifyListeners();
+          }
+        }
+      }
+    } finally {
+      _flushingPeers.remove(envId);
+    }
+  }
+
+  Future<Map<String, dynamic>> _sendDecideOverWs({
+    required WebSocket ws,
+    required String askId,
+    required int fenceToken,
+    required String action,
+    required String channel,
+    String? answerText,
+    bool biometricVerified = false,
+    String? idempotencyKey,
+  }) async {
+    final reqId = _nextUniqueId('mob');
+    final actionPascal = switch (action) {
+      'allow-once' => 'AllowOnce',
+      'allow-always' => 'AllowAlways',
+      'deny' => 'Deny',
+      _ => 'Answer',
+    };
+    final signPayload = utf8.encode('$reqId:$askId:$fenceToken:$actionPascal');
+    final sig = await _ed25519.sign(signPayload, keyPair: _keyPair!);
+    final waiter = Completer<Map<String, dynamic>>();
+    _pendingDecides[reqId] = waiter;
+
+    ws.add(jsonEncode({
+      'type': 'decide-ask',
+      'requestId': reqId,
+      'askId': askId,
+      'fenceToken': fenceToken,
+      'action': action,
+      'channel': channel,
+      if (answerText != null) 'answerText': answerText,
+      'biometricVerified': biometricVerified,
+      if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
+      'signerEnvId': mobileEnvId,
+      'signatureB64': base64Encode(sig.bytes),
+    }));
+    return waiter.future.timeout(const Duration(seconds: 6));
+  }
+
+  Future<Map<String, dynamic>> _sendPromptOverWs({
+    required WebSocket ws,
+    required String sessionId,
+    required String text,
+    String? idempotencyKey,
+  }) async {
+    final reqId = _nextUniqueId('pmt');
+    final signPayload = utf8.encode('$reqId:$sessionId:$text');
+    final sig = await _ed25519.sign(signPayload, keyPair: _keyPair!);
+    final waiter = Completer<Map<String, dynamic>>();
+    _pendingPrompts[reqId] = waiter;
+
+    ws.add(jsonEncode({
+      'type': 'send-prompt',
+      'requestId': reqId,
+      'sessionId': sessionId,
+      'text': text,
+      if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
+      'signerEnvId': mobileEnvId,
+      'signatureB64': base64Encode(sig.bytes),
+    }));
+    return waiter.future.timeout(const Duration(seconds: 6));
   }
 
   Future<Map<String, dynamic>> decideRemoteAsk({
@@ -248,62 +606,88 @@ class MeshClient extends ChangeNotifier {
       throw StateError('403 HIGH_RISK_CIRCUIT_BREAKER: high/critical ask blocked on wearable');
     }
     await ensureIdentity();
+    final peer = _peers[ask.environmentId];
     final ws = _sockets[ask.environmentId];
-    if (ws == null) {
-      throw StateError('Peer ${ask.environmentId} is not connected');
+    if (ws == null || !(peer?.connected ?? false)) {
+      final item = await enqueueOfflineAction(
+        targetEnvId: ask.environmentId,
+        kind: 'decide',
+        fenceToken: ask.fenceToken,
+        payload: {
+          'askId': ask.askId,
+          'fenceToken': ask.fenceToken,
+          'action': action,
+          'channel': channel,
+          if (answerText != null) 'answerText': answerText,
+          'biometricVerified': biometricVerified,
+        },
+      );
+      return {
+        'ok': false,
+        'queued': true,
+        'offline': true,
+        'outboxId': item.id,
+      };
     }
-    final reqId = 'mob_${DateTime.now().microsecondsSinceEpoch}';
-    final actionPascal = switch (action) {
-      'allow-once' => 'AllowOnce',
-      'allow-always' => 'AllowAlways',
-      'deny' => 'Deny',
-      _ => 'Answer',
-    };
-    final signPayload = utf8.encode('$reqId:${ask.askId}:${ask.fenceToken}:$actionPascal');
-    final sig = await _ed25519.sign(signPayload, keyPair: _keyPair!);
-    final waiter = Completer<Map<String, dynamic>>();
-    _pendingDecides[reqId] = waiter;
-
-    ws.add(jsonEncode({
-      'type': 'decide-ask',
-      'requestId': reqId,
-      'askId': ask.askId,
-      'fenceToken': ask.fenceToken,
-      'action': action,
-      'channel': channel,
-      if (answerText != null) 'answerText': answerText,
-      'biometricVerified': biometricVerified,
-      'signerEnvId': mobileEnvId,
-      'signatureB64': base64Encode(sig.bytes),
-    }));
-    return waiter.future.timeout(const Duration(seconds: 6));
+    return _sendDecideOverWs(
+      ws: ws,
+      askId: ask.askId,
+      fenceToken: ask.fenceToken,
+      action: action,
+      channel: channel,
+      answerText: answerText,
+      biometricVerified: biometricVerified,
+    );
   }
+
+  Future<Map<String, dynamic>> decideAsk({
+    required ApprovalAskModel ask,
+    required String action,
+    String channel = 'mobile',
+    String? answerText,
+    bool biometricVerified = false,
+  }) =>
+      decideRemoteAsk(
+        ask: ask,
+        action: action,
+        channel: channel,
+        answerText: answerText,
+        biometricVerified: biometricVerified,
+      );
 
   Future<Map<String, dynamic>> sendSessionReply({
     required UnifiedSessionModel session,
     required String text,
   }) async {
     await ensureIdentity();
+    final peer = _peers[session.environmentId];
     final ws = _sockets[session.environmentId];
-    if (ws == null) {
-      throw StateError('Peer ${session.environmentId} is not connected');
+    if (ws == null || !(peer?.connected ?? false)) {
+      final item = await enqueueOfflineAction(
+        targetEnvId: session.environmentId,
+        kind: 'prompt',
+        payload: {
+          'sessionId': session.id,
+          'text': text,
+        },
+      );
+      return {
+        'ok': false,
+        'queued': true,
+        'offline': true,
+        'state': 'queued-offline',
+        'reason': 'offline-outbox',
+        'outboxId': item.id,
+      };
     }
-    final reqId = 'pmt_${DateTime.now().microsecondsSinceEpoch}';
-    final signPayload = utf8.encode('$reqId:${session.id}:$text');
-    final sig = await _ed25519.sign(signPayload, keyPair: _keyPair!);
-    final waiter = Completer<Map<String, dynamic>>();
-    _pendingPrompts[reqId] = waiter;
-
-    ws.add(jsonEncode({
-      'type': 'send-prompt',
-      'requestId': reqId,
-      'sessionId': session.id,
-      'text': text,
-      'signerEnvId': mobileEnvId,
-      'signatureB64': base64Encode(sig.bytes),
-    }));
-    return waiter.future.timeout(const Duration(seconds: 6));
+    return _sendPromptOverWs(ws: ws, sessionId: session.id, text: text);
   }
+
+  Future<Map<String, dynamic>> sendPrompt({
+    required UnifiedSessionModel session,
+    required String text,
+  }) =>
+      sendSessionReply(session: session, text: text);
 
   String buildPtySpawnSignPayload(String requestId, String cwd, int cols, int rows) =>
       '$requestId:$cwd:$cols:$rows';
@@ -319,7 +703,7 @@ class MeshClient extends ChangeNotifier {
     if (ws == null) {
       throw StateError('Peer $environmentId is not connected');
     }
-    final reqId = 'pty_${DateTime.now().microsecondsSinceEpoch}';
+    final reqId = _nextUniqueId('pty');
     final signPayload = utf8.encode(buildPtySpawnSignPayload(reqId, cwd, cols, rows));
     final sig = await _ed25519.sign(signPayload, keyPair: _keyPair!);
     final waiter = Completer<Map<String, dynamic>>();
@@ -381,9 +765,15 @@ class MeshClient extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    for (final sub in _socketSubs.values) {
+      sub.cancel();
+    }
+    _socketSubs.clear();
     for (final ws in _sockets.values) {
       ws.close();
     }
+    _sockets.clear();
     _ptyOutputs.close();
     super.dispose();
   }

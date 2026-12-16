@@ -228,6 +228,8 @@ pub fn remove_worktree(repo_root: &Path, slug: &str) -> Result<(), String> {
     let wt_dir = root.join(".magpie-worktrees").join(slug);
     let wt_str = wt_dir.to_string_lossy().into_owned();
     git_cmd(&root, &["worktree", "remove", "--force", &wt_str], &[])?;
+    let branch = format!("magpie-wt-{slug}");
+    let _ = git_cmd(&root, &["branch", "-D", &branch], &[]);
     Ok(())
 }
 

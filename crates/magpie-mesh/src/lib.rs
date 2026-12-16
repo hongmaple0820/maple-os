@@ -1,6 +1,7 @@
 pub mod discovery;
 pub mod identity;
 pub mod node;
+pub mod outbox;
 pub mod protocol;
 pub mod tls;
 
@@ -10,6 +11,7 @@ pub use node::{
     mesh_plugin, DecideRpcOutcome, MeshDelegate, MeshNode, PairingBundle, PromptRpcOutcome,
     PtySpawnRpcOutcome, RemotePeerStatus,
 };
+pub use outbox::{OutboxEntry, OutboxKind, SyncOutbox};
 pub use protocol::{
     encode_pairing_uri, parse_pairing_uri, render_pairing_qr_svg, validate_pairing_against_local,
     MeshWireMessage, NodeSnapshotPayload,

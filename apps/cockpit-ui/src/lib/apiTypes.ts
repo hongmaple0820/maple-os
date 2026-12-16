@@ -1,9 +1,39 @@
 import type {
+  AgentDefinitionRecord,
+  AgentInstanceRecord,
   ApprovalAsk,
+  AutomationRule,
+  AutomationRunLog,
+  BotChatMessageRecord,
+  BotGroupRecord,
+  BotProfile,
+  ChatToolCall,
+  ChatTurnRecord,
+  CollabAssignment,
+  CollabMessage,
+  CollabMode,
+  CollabTask,
+  ConvergenceStats,
+  DecisionGate,
   HudSettings,
+  LlmProviderKind,
+  LlmProviderRecord,
+  McpScope,
+  McpServerEntry,
+  McpTransport,
+  MemoryRevision,
+  ModeTemplate,
+  NewTaskInput,
+  OutboxEntry,
   PetPackManifest,
+  PluginAuditEntry,
   PluginManifest,
+  ProjectRecord,
+  RunSnapshot,
+  SessionTranscriptPayload,
+  SkillEntry,
   UnifiedSession,
+  WorkflowRun,
 } from "../contracts/types";
 
 export interface PluginHealth {
@@ -135,6 +165,22 @@ export interface UsageSummaryPayload {
   }[];
 }
 
+export interface UsageSeriesBucket {
+  tsMs: number;
+  label: string;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costUsd: number | null;
+}
+
+export interface UsageSeriesPayload {
+  at?: number;
+  period: string;
+  buckets: UsageSeriesBucket[];
+}
+
 export interface DetectedAgentItem {
   id: string;
   name: string;
@@ -203,6 +249,7 @@ export interface PaperPlaneFlight {
   summary: string;
   startedAt: number;
   durationMs: number;
+  delivered?: boolean;
 }
 
 export interface PetActor {
@@ -211,14 +258,40 @@ export interface PetActor {
   displayName: string;
   accentHex: string;
   mood: string;
-  emote?: string;
+  emote?: string | null;
+  emoteUntil?: number;
   x: number;
   y: number;
   vx: number;
-  bubble?: string;
+  vy?: number;
+  facing?: number;
+  sleepManual?: boolean;
+  energy?: number;
+  happiness?: number;
+  affection?: number;
+  activeSessionId?: string | null;
+  activeProjectPath?: string | null;
+  socialPartner?: string | null;
+  bubble?: string | null;
   bubbleX: number;
   bubbleUntil: number;
   lastSayAt: number;
+}
+
+export interface PetInteractPayload {
+  petId?: string;
+  action: "pet" | "feed" | "sleep" | "wake" | "play" | "summon" | "dismiss";
+  targetPetId?: string;
+  client?: string;
+  lang?: string;
+}
+
+export interface PetMovePayload {
+  petId: string;
+  x: number;
+  y: number;
+  vx?: number;
+  vy?: number;
 }
 
 export interface PetStageState {
@@ -244,10 +317,21 @@ export interface MeshPeerRecord {
   createdAt: number;
 }
 
+export interface PeerNodeSnapshotSummary {
+  environmentId: string;
+  hostLabel: string;
+  at: number;
+  quotas?: unknown;
+  epoch?: number;
+  seq?: number;
+  authorityRole?: string;
+}
+
 export interface RemotePeerStatusItem {
   peer: MeshPeerRecord;
   connected: boolean;
   latencyMs?: number;
+  snapshot?: PeerNodeSnapshotSummary;
   lastError?: string;
 }
 
@@ -264,6 +348,7 @@ export interface MeshStatusPayload {
     tailscaleSelfIps: string[];
     tailscaleDnsName?: string;
     localLanIps: string[];
+    mdnsDiscoveredPeers?: string[];
     routes: MeshRouteItem[];
   };
   peers: RemotePeerStatusItem[];
@@ -408,9 +493,11 @@ export interface ImPublicConfigView {
   wecomTokenConfigured: boolean;
   wecomEncodingAesKeyConfigured: boolean;
   wecomCorpSecretConfigured: boolean;
+  wecomApiBase?: string;
   onebotWsUrl: string;
   onebotTokenConfigured: boolean;
   qqOfficialTokenConfigured: boolean;
+  qqOfficialApiBase?: string;
   bilibiliRoomId: number;
   bilibiliDmEnabled: boolean;
   wecomWebhookPath: string;
@@ -448,11 +535,298 @@ export interface ImConfigUpdate {
   wecomToken?: string;
   wecomEncodingAesKey?: string;
   wecomCorpSecret?: string;
+  wecomApiBase?: string;
   onebotWsUrl?: string;
   onebotAccessToken?: string;
   qqOfficialToken?: string;
+  qqOfficialApiBase?: string;
   bilibiliRoomId?: number;
   bilibiliDmEnabled?: boolean;
 }
 
-export type { ApprovalAsk, HudSettings };
+export interface HealthPayload {
+  ok: boolean;
+  version: string;
+  environmentId: string;
+  hostLabel: string;
+  at: number;
+}
+
+export interface ProjectCreatePayload {
+  name: string;
+  rootPath: string;
+  repoKind?: string;
+  defaultBranch?: string;
+  rulesPath?: string;
+  budgetUsd?: number | null;
+}
+
+export interface AgentDefinitionCreatePayload {
+  id?: string;
+  projectId?: string;
+  name: string;
+  role: string;
+  runtimeId: string;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  systemNotes?: string;
+  petSkin?: string;
+  toolPolicyJson?: string;
+  isTemplate?: boolean;
+}
+
+export interface AgentInstanceSpawnPayload {
+  definitionId?: string;
+  projectId?: string;
+  client: string;
+  cwd: string;
+  prompt: string;
+  resumeSessionId?: string;
+  model?: string | null;
+  reasoningEffort?: string | null;
+}
+
+export interface InstalledRuntimeInfo {
+  id: string;
+  label: string;
+  kind: "cli" | "llm";
+  installed: boolean;
+  binaryPath?: string | null;
+  defaultModel?: string | null;
+  models: string[];
+}
+
+export interface LlmProviderUpsertPayload {
+  id?: string;
+  name: string;
+  kind: LlmProviderKind | string;
+  baseUrl: string;
+  apiKey?: string;
+  defaultModel: string;
+  models?: string[];
+  enabled?: boolean;
+}
+
+export interface ModelCatalogGroup {
+  runtime: string;
+  label: string;
+  kind: "cli" | "llm";
+  providerId?: string | null;
+  installed: boolean;
+  models: string[];
+}
+
+export interface CreateSessionPayload {
+  title?: string;
+  projectPath?: string;
+  worktreePath?: string;
+  runtime: string;
+  providerId?: string;
+  model?: string;
+  reasoningEffort?: string;
+  initialPrompt?: string;
+}
+
+export interface SessionChatPayload {
+  text: string;
+  model?: string;
+  reasoningEffort?: string;
+  providerId?: string;
+  attachments?: string[];
+}
+
+export interface SessionModelPayload {
+  model?: string | null;
+  reasoningEffort?: string | null;
+  providerId?: string | null;
+}
+
+export interface SupervisedLogResponse {
+  ok: boolean;
+  instanceId: string;
+  status: string;
+  exitCode?: number | null;
+  offset: number;
+  nextOffset: number;
+  truncated: boolean;
+  chunk: string;
+}
+
+export interface SessionSearchResponse {
+  at: number;
+  total: number;
+  activeCount: number;
+  sessions: ScannedSessionItem[];
+}
+
+export interface SessionSearchParams {
+  q?: string;
+  projectPath?: string;
+  activeOnly?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface CreateCollabRunPayload {
+  projectId: string;
+  objective: string;
+  mode: CollabMode;
+  maxConcurrency?: number;
+  maxDepth?: number;
+  useWorktree?: boolean;
+  defaultRuntime?: string;
+  defaultProviderId?: string;
+  defaultModel?: string;
+  maxRounds?: number;
+  tasks?: NewTaskInput[];
+}
+
+export interface CreateCollabTaskPayload {
+  title: string;
+  specMd: string;
+  role: string;
+  deps?: string[];
+  parentTaskId?: string;
+  runtimeId?: string;
+  providerId?: string;
+  model?: string;
+  requiresGate?: boolean;
+}
+
+export interface DispatchCollabPayload {
+  instanceId?: string;
+  worktreePath?: string;
+}
+
+export interface PostCollabMessagePayload {
+  fromActor: string;
+  toTarget: string;
+  kind?: string;
+  body: string;
+}
+
+export interface OpenCollabGatePayload {
+  taskId: string;
+  title: string;
+  summary: string;
+  riskLevel?: string;
+}
+
+export interface DecideCollabGatePayload {
+  fenceToken: number;
+  approved: boolean;
+  note?: string;
+}
+
+export interface UpsertBotPayload {
+  id?: string;
+  name: string;
+  role: string;
+  defaultProjectId?: string | null;
+  defaultAgentDefId?: string | null;
+  providerId?: string | null;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  avatarSkin?: string | null;
+  autoMemory?: boolean;
+  channels?: string[];
+  enabled?: boolean;
+  soulMd?: string;
+  memoryMd?: string;
+}
+
+export interface UpsertBotGroupPayload {
+  id?: string;
+  name: string;
+  topic?: string;
+  memberBotIds: string[];
+  defaultProjectId?: string | null;
+  maxRounds?: number;
+  routingMode?: string;
+}
+
+export interface BotChatSendPayload {
+  text: string;
+  providerId?: string;
+  model?: string;
+}
+
+export interface BotDispatchPayload {
+  targetKind: "session" | "collab";
+  title?: string;
+  prompt: string;
+  projectId?: string;
+  runtime?: string;
+  providerId?: string;
+  model?: string;
+  mode?: string;
+  autoStart?: boolean;
+  messageId?: string;
+}
+
+export interface ImPushTextPayload {
+  channel: "wecom" | "qq-onebot" | "qq-official" | string;
+  toUser: string;
+  text: string;
+}
+
+export interface ImPushAskPayload {
+  channel: "wecom" | "qq-onebot" | "qq-official" | string;
+  toUser: string;
+  askId: string;
+}
+
+export interface CreateAutomationPayload {
+  id?: string;
+  botId: string;
+  name: string;
+  schedule: string;
+  precheckCmd?: string | null;
+  actionKind: string;
+  targetProjectId?: string | null;
+  enabled?: boolean;
+}
+
+export interface CreateMcpServerPayload {
+  name: string;
+  transport: McpTransport;
+  commandOrUrl: string;
+  secret?: string;
+  scope?: McpScope;
+  syncedClients?: string[];
+}
+
+export type {
+  AgentDefinitionRecord,
+  AgentInstanceRecord,
+  ApprovalAsk,
+  AutomationRule,
+  AutomationRunLog,
+  BotChatMessageRecord,
+  BotGroupRecord,
+  BotProfile,
+  ChatToolCall,
+  ChatTurnRecord,
+  CollabAssignment,
+  CollabMessage,
+  CollabMode,
+  CollabTask,
+  ConvergenceStats,
+  DecisionGate,
+  HudSettings,
+  LlmProviderKind,
+  LlmProviderRecord,
+  McpScope,
+  McpServerEntry,
+  McpTransport,
+  MemoryRevision,
+  ModeTemplate,
+  NewTaskInput,
+  OutboxEntry,
+  PluginAuditEntry,
+  ProjectRecord,
+  RunSnapshot,
+  SessionTranscriptPayload,
+  SkillEntry,
+  WorkflowRun,
+};

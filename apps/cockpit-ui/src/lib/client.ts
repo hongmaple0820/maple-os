@@ -1,22 +1,76 @@
-import type { DecisionRequest, HudSettings } from "../contracts/types";
 import type {
+  AgentDefinitionRecord,
+  AgentInstanceRecord,
+  DecisionRequest,
+  HudSettings,
+  LlmProviderRecord,
+  ProjectRecord,
+  SessionTranscriptPayload,
+  UnifiedSession,
+} from "../contracts/types";
+import type {
+  AgentDefinitionCreatePayload,
+  AgentInstanceSpawnPayload,
+  AutomationRule,
+  AutomationRunLog,
+  BotChatMessageRecord,
+  BotChatSendPayload,
+  BotDispatchPayload,
+  BotGroupRecord,
+  BotProfile,
   CheckpointItem,
+  CollabMessage,
+  CollabTask,
+  CreateAutomationPayload,
+  CreateCollabRunPayload,
+  CreateCollabTaskPayload,
+  CreateMcpServerPayload,
+  CreateSessionPayload,
+  DecideCollabGatePayload,
+  DecisionGate,
   DiffFileItem,
+  DispatchCollabPayload,
+  HealthPayload,
   HudSnapshotPayload,
   ImBindCodePayload,
   ImConfigUpdate,
+  ImPushAskPayload,
+  ImPushTextPayload,
   ImStatusPayload,
   InstalledPetPack,
+  InstalledRuntimeInfo,
   IntelBriefingPayload,
   IntelDealsPayload,
   IntelResetsPayload,
   LaunchedCliProcessItem,
+  LlmProviderUpsertPayload,
+  McpServerEntry,
+  MemoryRevision,
   MeshPairQrPayload,
   MeshStatusPayload,
+  ModelCatalogGroup,
+  ModeTemplate,
+  OpenCollabGatePayload,
+  OutboxEntry,
+  PetInteractPayload,
+  PetMovePayload,
   PetStageState,
+  PluginAuditEntry,
   PluginHealth,
+  PostCollabMessagePayload,
+  ProjectCreatePayload,
   PtySessionItem,
+  RunSnapshot,
+  SessionChatPayload,
+  SessionModelPayload,
+  SessionSearchParams,
+  SessionSearchResponse,
+  SkillEntry,
+  SupervisedLogResponse,
   TreeEntryItem,
+  UpsertBotGroupPayload,
+  UpsertBotPayload,
+  UsageSeriesPayload,
   WearableFramePayload,
   WorkbenchStatusPayload,
   WorktreeItem,
@@ -60,10 +114,231 @@ export class DeckClient {
     return parsed as T;
   }
 
+  getHealth(): Promise<HealthPayload> {
+    return this.request<HealthPayload>("/api/health");
+  }
+
   getSnapshot(period = "24h"): Promise<HudSnapshotPayload> {
     return this.request<HudSnapshotPayload>(
       `/api/hud-snapshot?period=${encodeURIComponent(period)}`
     );
+  }
+
+  getTokenSeries(period: "24h" | "7d" | "30d" = "24h"): Promise<UsageSeriesPayload> {
+    return this.request<UsageSeriesPayload>(
+      `/api/tokens/series?period=${encodeURIComponent(period)}`
+    );
+  }
+
+  listProjects(): Promise<{ at: number; projects: ProjectRecord[] }> {
+    return this.request<{ at: number; projects: ProjectRecord[] }>("/api/projects");
+  }
+
+  createProject(body: ProjectCreatePayload): Promise<{ ok: boolean; project: ProjectRecord }> {
+    return this.request<{ ok: boolean; project: ProjectRecord }>("/api/projects", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  deleteProject(id: string): Promise<{ ok: boolean; deleted: boolean }> {
+    return this.request<{ ok: boolean; deleted: boolean }>(
+      `/api/projects/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  listAgentDefinitions(): Promise<{ at: number; definitions: AgentDefinitionRecord[] }> {
+    return this.request<{ at: number; definitions: AgentDefinitionRecord[] }>(
+      "/api/agents/definitions"
+    );
+  }
+
+  createAgentDefinition(
+    body: AgentDefinitionCreatePayload
+  ): Promise<{ ok: boolean; definition: AgentDefinitionRecord }> {
+    return this.request<{ ok: boolean; definition: AgentDefinitionRecord }>(
+      "/api/agents/definitions",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  deleteAgentDefinition(id: string): Promise<{ ok: boolean; deleted: boolean }> {
+    return this.request<{ ok: boolean; deleted: boolean }>(
+      `/api/agents/definitions/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  listAgentInstances(): Promise<{ at: number; instances: AgentInstanceRecord[] }> {
+    return this.request<{ at: number; instances: AgentInstanceRecord[] }>(
+      "/api/agents/instances"
+    );
+  }
+
+  spawnAgentInstance(
+    body: AgentInstanceSpawnPayload
+  ): Promise<{ ok: boolean; instance: AgentInstanceRecord }> {
+    return this.request<{ ok: boolean; instance: AgentInstanceRecord }>(
+      "/api/agents/instances/spawn",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  stopAgentInstance(id: string): Promise<{ ok: boolean; instance: AgentInstanceRecord }> {
+    return this.request<{ ok: boolean; instance: AgentInstanceRecord }>(
+      `/api/agents/instances/${encodeURIComponent(id)}/stop`,
+      { method: "POST" }
+    );
+  }
+
+  getAgentInstanceLogs(id: string, offset = 0): Promise<SupervisedLogResponse> {
+    return this.request<SupervisedLogResponse>(
+      `/api/agents/instances/${encodeURIComponent(id)}/logs?offset=${encodeURIComponent(
+        String(offset)
+      )}`
+    );
+  }
+
+  listAgentRuntimes(): Promise<{ at: number; runtimes: InstalledRuntimeInfo[] }> {
+    return this.request<{ at: number; runtimes: InstalledRuntimeInfo[] }>("/api/agents/runtimes");
+  }
+
+  restartAgentInstance(
+    id: string,
+    body?: { model?: string; prompt?: string }
+  ): Promise<{ ok: boolean; instance: AgentInstanceRecord }> {
+    return this.request<{ ok: boolean; instance: AgentInstanceRecord }>(
+      `/api/agents/instances/${encodeURIComponent(id)}/restart`,
+      {
+        method: "POST",
+        body: JSON.stringify(body ?? {}),
+      }
+    );
+  }
+
+  sendAgentInstanceFollowup(
+    id: string,
+    body: { prompt: string; model?: string }
+  ): Promise<{ ok: boolean; instance: AgentInstanceRecord }> {
+    return this.request<{ ok: boolean; instance: AgentInstanceRecord }>(
+      `/api/agents/instances/${encodeURIComponent(id)}/send`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  listLlmProviders(): Promise<{ at: number; providers: LlmProviderRecord[] }> {
+    return this.request<{ at: number; providers: LlmProviderRecord[] }>("/api/llm/providers");
+  }
+
+  upsertLlmProvider(
+    body: LlmProviderUpsertPayload
+  ): Promise<{ ok: boolean; provider: LlmProviderRecord }> {
+    return this.request<{ ok: boolean; provider: LlmProviderRecord }>("/api/llm/providers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  deleteLlmProvider(id: string): Promise<{ ok: boolean; deleted?: boolean }> {
+    return this.request<{ ok: boolean; deleted?: boolean }>(
+      `/api/llm/providers/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  testLlmProvider(id: string): Promise<{ ok: boolean; message?: string; error?: string }> {
+    return this.request<{ ok: boolean; message?: string; error?: string }>(
+      `/api/llm/providers/${encodeURIComponent(id)}/test`,
+      { method: "POST" }
+    );
+  }
+
+  getModelsCatalog(): Promise<{ at: number; groups: ModelCatalogGroup[] }> {
+    return this.request<{ at: number; groups: ModelCatalogGroup[] }>("/api/models/catalog");
+  }
+
+  createSession(
+    body: CreateSessionPayload
+  ): Promise<{ ok: boolean; session: UnifiedSession; turnId?: string | null }> {
+    return this.request<{ ok: boolean; session: UnifiedSession; turnId?: string | null }>(
+      "/api/sessions/create",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  getSessionTranscript(
+    id: string
+  ): Promise<{ ok: boolean; transcript: SessionTranscriptPayload }> {
+    return this.request<{ ok: boolean; transcript: SessionTranscriptPayload }>(
+      `/api/sessions/${encodeURIComponent(id)}/transcript`
+    );
+  }
+
+  sendSessionChat(
+    id: string,
+    body: SessionChatPayload
+  ): Promise<{ ok: boolean; sessionId: string; turnId: string }> {
+    return this.request<{ ok: boolean; sessionId: string; turnId: string }>(
+      `/api/sessions/${encodeURIComponent(id)}/chat`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  setSessionModel(
+    id: string,
+    body: SessionModelPayload
+  ): Promise<{
+    ok: boolean;
+    sessionId: string;
+    model?: string | null;
+    reasoningEffort?: string | null;
+    providerId?: string | null;
+  }> {
+    return this.request<{
+      ok: boolean;
+      sessionId: string;
+      model?: string | null;
+      reasoningEffort?: string | null;
+      providerId?: string | null;
+    }>(`/api/sessions/${encodeURIComponent(id)}/model`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  openSessionPty(
+    id: string
+  ): Promise<{ ok: boolean; sessionId: string; ptyId: string; cwd: string }> {
+    return this.request<{ ok: boolean; sessionId: string; ptyId: string; cwd: string }>(
+      `/api/sessions/${encodeURIComponent(id)}/pty`,
+      { method: "POST" }
+    );
+  }
+
+  searchSessions(params: SessionSearchParams = {}): Promise<SessionSearchResponse> {
+    const qs = new URLSearchParams();
+    qs.set("q", params.q ?? "");
+    qs.set("projectPath", params.projectPath ?? "");
+    qs.set("activeOnly", String(Boolean(params.activeOnly)));
+    qs.set("limit", String(params.limit ?? 50));
+    qs.set("offset", String(params.offset ?? 0));
+    return this.request<SessionSearchResponse>(`/api/sessions/search?${qs.toString()}`);
   }
 
   listPlugins(): Promise<{ at: number; plugins: PluginHealth[] }> {
@@ -105,10 +380,36 @@ export class DeckClient {
     return this.request<PetStageState>("/api/pets/state");
   }
 
-  sayPet(petId: string, text: string): Promise<{ ok: boolean }> {
-    return this.request<{ ok: boolean }>("/api/pets/say", {
+  sayPet(petId: string, text: string, durationMs = 4200): Promise<{ ok: boolean; stage?: PetStageState }> {
+    return this.request<{ ok: boolean; stage?: PetStageState }>("/api/pets/say", {
       method: "POST",
-      body: JSON.stringify({ petId, text, ttlMs: 4200 }),
+      body: JSON.stringify({ petId, text, durationMs }),
+    });
+  }
+
+  emotePet(petId: string, emote: string): Promise<{ ok: boolean; stage?: PetStageState }> {
+    return this.request<{ ok: boolean; stage?: PetStageState }>("/api/pets/emote", {
+      method: "POST",
+      body: JSON.stringify({ petId, emote }),
+    });
+  }
+
+  interactPet(
+    body: PetInteractPayload
+  ): Promise<{ ok: boolean; message?: string; stage?: PetStageState }> {
+    return this.request<{ ok: boolean; message?: string; stage?: PetStageState }>(
+      "/api/pets/interact",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  movePet(body: PetMovePayload): Promise<{ ok: boolean; stage?: PetStageState }> {
+    return this.request<{ ok: boolean; stage?: PetStageState }>("/api/pets/move", {
+      method: "POST",
+      body: JSON.stringify(body),
     });
   }
 
@@ -279,6 +580,16 @@ export class DeckClient {
     });
   }
 
+  resizePty(id: string, cols: number, rows: number): Promise<{ ok: boolean }> {
+    return this.request<{ ok: boolean }>(
+      `/api/workbench/pty/${encodeURIComponent(id)}/resize`,
+      {
+        method: "POST",
+        body: JSON.stringify({ cols, rows }),
+      }
+    );
+  }
+
   launchCli(
     clientName: string,
     repo: string,
@@ -355,6 +666,396 @@ export class DeckClient {
     return this.request<{ ok: boolean }>("/api/im/workers/bilibili-live/stop", {
       method: "POST",
     });
+  }
+
+  startQqOfficialWorker(gatewayUrl: string, botToken?: string): Promise<{ ok: boolean }> {
+    return this.request<{ ok: boolean }>("/api/im/workers/qq-official/start", {
+      method: "POST",
+      body: JSON.stringify(botToken ? { gatewayUrl, botToken } : { gatewayUrl }),
+    });
+  }
+
+  stopQqOfficialWorker(): Promise<{ ok: boolean }> {
+    return this.request<{ ok: boolean }>("/api/im/workers/qq-official/stop", {
+      method: "POST",
+    });
+  }
+
+  pushImText(
+    body: ImPushTextPayload
+  ): Promise<{ ok: boolean; channel: string; queued?: boolean; response?: unknown }> {
+    return this.request<{ ok: boolean; channel: string; queued?: boolean; response?: unknown }>(
+      "/api/im/push-text",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  pushImAsk(
+    body: ImPushAskPayload
+  ): Promise<{ ok: boolean; channel: string; queued?: boolean; response?: unknown }> {
+    return this.request<{ ok: boolean; channel: string; queued?: boolean; response?: unknown }>(
+      "/api/im/push-ask",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  // --- Phase 2: Multi-Agent Collaboration & DAG ---
+
+  listCollabTemplates(): Promise<{ at: number; templates: ModeTemplate[] }> {
+    return this.request<{ at: number; templates: ModeTemplate[] }>("/api/collab/templates");
+  }
+
+  listCollabRuns(): Promise<{ at: number; runs: RunSnapshot[] }> {
+    return this.request<{ at: number; runs: RunSnapshot[] }>("/api/collab/runs");
+  }
+
+  createCollabRun(body: CreateCollabRunPayload): Promise<{ ok: boolean; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; snapshot: RunSnapshot }>("/api/collab/runs", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  addCollabTask(
+    runId: string,
+    body: CreateCollabTaskPayload
+  ): Promise<{ ok: boolean; task: CollabTask; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; task: CollabTask; snapshot: RunSnapshot }>(
+      `/api/collab/runs/${encodeURIComponent(runId)}/tasks`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  startCollabRun(id: string): Promise<{ ok: boolean; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; snapshot: RunSnapshot }>(
+      `/api/collab/runs/${encodeURIComponent(id)}/start`,
+      { method: "POST" }
+    );
+  }
+
+  pauseCollabRun(id: string): Promise<{ ok: boolean; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; snapshot: RunSnapshot }>(
+      `/api/collab/runs/${encodeURIComponent(id)}/pause`,
+      { method: "POST" }
+    );
+  }
+
+  cancelCollabRun(id: string): Promise<{ ok: boolean; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; snapshot: RunSnapshot }>(
+      `/api/collab/runs/${encodeURIComponent(id)}/cancel`,
+      { method: "POST" }
+    );
+  }
+
+  dispatchCollabRun(
+    runId: string,
+    body: DispatchCollabPayload = {}
+  ): Promise<{ ok: boolean; dispatched: unknown; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; dispatched: unknown; snapshot: RunSnapshot }>(
+      `/api/collab/runs/${encodeURIComponent(runId)}/dispatch`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  completeCollabTask(
+    taskId: string,
+    artifactSummary?: string
+  ): Promise<{ ok: boolean; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; snapshot: RunSnapshot }>(
+      `/api/collab/tasks/${encodeURIComponent(taskId)}/complete`,
+      {
+        method: "POST",
+        body: JSON.stringify(artifactSummary !== undefined ? { artifactSummary } : {}),
+      }
+    );
+  }
+
+  failCollabTask(taskId: string, reason?: string): Promise<{ ok: boolean; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; snapshot: RunSnapshot }>(
+      `/api/collab/tasks/${encodeURIComponent(taskId)}/fail`,
+      {
+        method: "POST",
+        body: JSON.stringify(reason !== undefined ? { reason } : {}),
+      }
+    );
+  }
+
+  retryCollabTask(
+    taskId: string,
+    body?: { model?: string; runtimeId?: string; providerId?: string; autoRun?: boolean }
+  ): Promise<{ ok: boolean; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; snapshot: RunSnapshot }>(
+      `/api/collab/tasks/${encodeURIComponent(taskId)}/retry`,
+      {
+        method: "POST",
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }
+    );
+  }
+
+  postCollabMessage(
+    runId: string,
+    body: PostCollabMessagePayload
+  ): Promise<{ ok: boolean; message: CollabMessage; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; message: CollabMessage; snapshot: RunSnapshot }>(
+      `/api/collab/runs/${encodeURIComponent(runId)}/messages`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  openCollabGate(
+    runId: string,
+    body: OpenCollabGatePayload
+  ): Promise<{ ok: boolean; gate: DecisionGate; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; gate: DecisionGate; snapshot: RunSnapshot }>(
+      `/api/collab/runs/${encodeURIComponent(runId)}/gates`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  decideCollabGate(
+    gateId: string,
+    body: DecideCollabGatePayload
+  ): Promise<{ ok: boolean; gate: DecisionGate; snapshot: RunSnapshot }> {
+    return this.request<{ ok: boolean; gate: DecisionGate; snapshot: RunSnapshot }>(
+      `/api/collab/gates/${encodeURIComponent(gateId)}/decide`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  // --- Phase 3: Bots & Automations ---
+
+  listBots(): Promise<{ at: number; bots: BotProfile[] }> {
+    return this.request<{ at: number; bots: BotProfile[] }>("/api/bots");
+  }
+
+  upsertBot(body: UpsertBotPayload): Promise<{ ok: boolean; bot: BotProfile }> {
+    return this.request<{ ok: boolean; bot: BotProfile }>("/api/bots", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  deleteBot(id: string): Promise<{ ok: boolean; deleted: boolean }> {
+    return this.request<{ ok: boolean; deleted: boolean }>(
+      `/api/bots/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  getBotHistory(id: string): Promise<{ at: number; entries: MemoryRevision[] }> {
+    return this.request<{ at: number; entries: MemoryRevision[] }>(
+      `/api/bots/${encodeURIComponent(id)}/history`
+    );
+  }
+
+  listBotMessages(id: string): Promise<{ at: number; messages: BotChatMessageRecord[] }> {
+    return this.request<{ at: number; messages: BotChatMessageRecord[] }>(
+      `/api/bots/${encodeURIComponent(id)}/messages`
+    );
+  }
+
+  clearBotMessages(id: string): Promise<{ ok: boolean; cleared: number }> {
+    return this.request<{ ok: boolean; cleared: number }>(
+      `/api/bots/${encodeURIComponent(id)}/messages`,
+      { method: "DELETE" }
+    );
+  }
+
+  sendBotDm(
+    id: string,
+    body: BotChatSendPayload
+  ): Promise<{ ok: boolean; userTurn: BotChatMessageRecord; replyMessageId: string }> {
+    return this.request<{ ok: boolean; userTurn: BotChatMessageRecord; replyMessageId: string }>(
+      `/api/bots/${encodeURIComponent(id)}/chat`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  appendBotMemory(id: string, note: string): Promise<{ ok: boolean; bot: BotProfile }> {
+    return this.request<{ ok: boolean; bot: BotProfile }>(
+      `/api/bots/${encodeURIComponent(id)}/memory/append`,
+      {
+        method: "POST",
+        body: JSON.stringify({ note }),
+      }
+    );
+  }
+
+  listBotGroups(): Promise<{ at: number; groups: BotGroupRecord[] }> {
+    return this.request<{ at: number; groups: BotGroupRecord[] }>("/api/bots/groups");
+  }
+
+  upsertBotGroup(body: UpsertBotGroupPayload): Promise<{ ok: boolean; group: BotGroupRecord }> {
+    return this.request<{ ok: boolean; group: BotGroupRecord }>("/api/bots/groups", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  deleteBotGroup(id: string): Promise<{ ok: boolean; deleted: boolean }> {
+    return this.request<{ ok: boolean; deleted: boolean }>(
+      `/api/bots/groups/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  listBotGroupMessages(id: string): Promise<{ at: number; messages: BotChatMessageRecord[] }> {
+    return this.request<{ at: number; messages: BotChatMessageRecord[] }>(
+      `/api/bots/groups/${encodeURIComponent(id)}/messages`
+    );
+  }
+
+  clearBotGroupMessages(id: string): Promise<{ ok: boolean; cleared: number }> {
+    return this.request<{ ok: boolean; cleared: number }>(
+      `/api/bots/groups/${encodeURIComponent(id)}/messages`,
+      { method: "DELETE" }
+    );
+  }
+
+  sendBotGroupMessage(
+    id: string,
+    text: string
+  ): Promise<{ ok: boolean; userTurn: BotChatMessageRecord; responders: string[] }> {
+    return this.request<{ ok: boolean; userTurn: BotChatMessageRecord; responders: string[] }>(
+      `/api/bots/groups/${encodeURIComponent(id)}/chat`,
+      {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      }
+    );
+  }
+
+  dispatchBotAction(body: BotDispatchPayload): Promise<{
+    ok: boolean;
+    targetKind: string;
+    refId: string;
+    session?: UnifiedSession;
+    snapshot?: RunSnapshot;
+    turnId?: string | null;
+  }> {
+    return this.request<{
+      ok: boolean;
+      targetKind: string;
+      refId: string;
+      session?: UnifiedSession;
+      snapshot?: RunSnapshot;
+      turnId?: string | null;
+    }>("/api/bots/dispatch", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  listAutomations(): Promise<{
+    at: number;
+    rules: AutomationRule[];
+    runs: AutomationRunLog[];
+  }> {
+    return this.request<{ at: number; rules: AutomationRule[]; runs: AutomationRunLog[] }>(
+      "/api/automations"
+    );
+  }
+
+  createAutomation(body: CreateAutomationPayload): Promise<{ ok: boolean; rule: AutomationRule }> {
+    return this.request<{ ok: boolean; rule: AutomationRule }>("/api/automations", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  runAutomationNow(id: string): Promise<{ ok: boolean; run: AutomationRunLog }> {
+    return this.request<{ ok: boolean; run: AutomationRunLog }>(
+      `/api/automations/${encodeURIComponent(id)}/run`,
+      { method: "POST" }
+    );
+  }
+
+  deleteAutomation(id: string): Promise<{ ok: boolean; deleted: boolean }> {
+    return this.request<{ ok: boolean; deleted: boolean }>(
+      `/api/automations/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  // --- Phase 4: Mesh Outbox ---
+
+  listMeshOutbox(): Promise<{ at: number; items: OutboxEntry[] }> {
+    return this.request<{ at: number; items: OutboxEntry[] }>("/api/mesh/outbox");
+  }
+
+  deleteMeshOutboxItem(id: string): Promise<{ ok: boolean; removed: boolean }> {
+    return this.request<{ ok: boolean; removed: boolean }>(
+      `/api/mesh/outbox/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  // --- Phase 5: Skills, Zero-Secret MCP & Plugin AuditLog ---
+
+  listSkills(): Promise<{ at: number; skills: SkillEntry[]; targetDirs: string[] }> {
+    return this.request<{ at: number; skills: SkillEntry[]; targetDirs: string[] }>("/api/skills");
+  }
+
+  syncSkill(skillId: string, targetDirs: string[]): Promise<{ ok: boolean; synced?: string[] }> {
+    return this.request<{ ok: boolean; synced?: string[] }>("/api/skills/sync", {
+      method: "POST",
+      body: JSON.stringify({ skillId, targetDirs }),
+    });
+  }
+
+  listMcpServers(): Promise<{ at: number; servers: McpServerEntry[] }> {
+    return this.request<{ at: number; servers: McpServerEntry[] }>("/api/mcp/servers");
+  }
+
+  createMcpServer(body: CreateMcpServerPayload): Promise<{
+    ok: boolean;
+    server: McpServerEntry;
+    zeroSecretBridgeCmd?: string;
+  }> {
+    return this.request<{
+      ok: boolean;
+      server: McpServerEntry;
+      zeroSecretBridgeCmd?: string;
+    }>("/api/mcp/servers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  deleteMcpServer(id: string): Promise<{ ok: boolean; deleted?: boolean }> {
+    return this.request<{ ok: boolean; deleted?: boolean }>(
+      `/api/mcp/servers/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  listPluginAudit(): Promise<{ at: number; entries: PluginAuditEntry[] }> {
+    return this.request<{ at: number; entries: PluginAuditEntry[] }>("/api/plugins/audit");
   }
 
   ptyWsUrl(id: string, offset = 0): string {

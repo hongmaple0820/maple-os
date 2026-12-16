@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'l10n/strings.dart';
 import 'models/contracts.dart';
@@ -14,15 +16,20 @@ void main() {
 }
 
 class MagpieDeckMobileApp extends StatefulWidget {
-  const MagpieDeckMobileApp({super.key});
+  final MeshClient? mesh;
+  final NativeBridge? bridge;
+
+  const MagpieDeckMobileApp({super.key, this.mesh, this.bridge});
 
   @override
   State<MagpieDeckMobileApp> createState() => _MagpieDeckMobileAppState();
 }
 
 class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
-  final MeshClient _mesh = MeshClient();
-  final NativeBridge _bridge = NativeBridge();
+  late final MeshClient _mesh = widget.mesh ?? MeshClient();
+  late final NativeBridge _bridge = widget.bridge ?? NativeBridge();
+  late final bool _ownsMesh = widget.mesh == null;
+  late final bool _ownsBridge = widget.bridge == null;
   final Set<String> _notifiedAskKeys = <String>{};
   int _tabIndex = 0;
   bool _dark = true;
@@ -31,30 +38,8 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
   @override
   void initState() {
     super.initState();
-    _mesh.addListener(() {
-      final asks = _mesh.allAsks;
-      for (final ask in asks) {
-        final key = '${ask.askId}:${ask.fenceToken}';
-        if (_notifiedAskKeys.add(key)) {
-          _bridge.pushTier1Notification(ask);
-          _bridge.triggerMobileHaptic(
-            ask.riskLevel.isHighRisk ? 'high-risk-or-low-quota' : 'pending-normal-ask',
-          );
-        }
-      }
-      if (asks.isNotEmpty || _mesh.allSessions.isNotEmpty) {
-        final busy = _mesh.allSessions
-            .where((s) => s.phase == SessionPhase.running || s.phase == SessionPhase.waiting)
-            .length;
-        _bridge.syncTier2Frame(WearableFrameModel(
-          ts: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-          busy: busy,
-          qMin: 255,
-          ask: asks.isNotEmpty ? asks.first : null,
-        ));
-      }
-      if (mounted) setState(() {});
-    });
+    _mesh.addListener(_onMeshChanged);
+    unawaited(_bootRestore());
     _bridge.wearableReplies.listen((ev) async {
       final askId = ev['askId']?.toString();
       final reply = ev['replyText']?.toString();
@@ -91,10 +76,59 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
     });
   }
 
+  Future<void> _bootRestore() async {
+    await _mesh.restorePersistedState();
+    if (mounted) setState(() {});
+  }
+
+  int _computeHonestMinQuotaPct() {
+    int? minPct;
+    for (final peer in _mesh.peers) {
+      for (final val in peer.quotas.values) {
+        num? pct;
+        if (val is Map) {
+          final raw = val['remainingPct'] ?? val['percent'] ?? val['pct'];
+          if (raw is num) pct = raw;
+        }
+        if (pct != null) {
+          final clamped = pct.round().clamp(0, 100);
+          minPct = minPct == null ? clamped : (clamped < minPct ? clamped : minPct);
+        }
+      }
+    }
+    return minPct ?? 255;
+  }
+
+  void _onMeshChanged() {
+    final asks = _mesh.allAsks;
+    for (final ask in asks) {
+      final key = '${ask.askId}:${ask.fenceToken}';
+      if (_notifiedAskKeys.add(key)) {
+        _bridge.pushTier1Notification(ask);
+        _bridge.triggerMobileHaptic(
+          ask.riskLevel.isHighRisk ? 'high-risk-or-low-quota' : 'pending-normal-ask',
+        );
+      }
+    }
+    if (asks.isNotEmpty || _mesh.allSessions.isNotEmpty) {
+      final busy = _mesh.allSessions
+          .where((s) => s.phase == SessionPhase.running || s.phase == SessionPhase.waiting)
+          .length;
+      _bridge.syncTier2Frame(WearableFrameModel(
+        ts: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        busy: busy,
+        qMin: _computeHonestMinQuotaPct(),
+        ask: asks.isNotEmpty ? asks.first : null,
+      ));
+    }
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
-    _bridge.dispose();
-    _mesh.dispose();
+    _mesh.removeListener(_onMeshChanged);
+    if (_ownsBridge) _bridge.dispose();
+    if (_ownsMesh) _mesh.dispose();
     super.dispose();
   }
 

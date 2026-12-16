@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "top.hongmaple.magpiedeck"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "top.hongmaple.magpiedeck"
@@ -22,6 +22,34 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    signingConfigs {
+        val keystorePath = System.getenv("MAGPIE_ANDROID_KEYSTORE_PATH")
+        val keystorePassword = System.getenv("MAGPIE_ANDROID_KEYSTORE_PASSWORD")
+        val keyAlias = System.getenv("MAGPIE_ANDROID_KEY_ALIAS")
+        val keyPassword = System.getenv("MAGPIE_ANDROID_KEY_PASSWORD")
+        if (!keystorePath.isNullOrBlank() &&
+            !keystorePassword.isNullOrBlank() &&
+            !keyAlias.isNullOrBlank() &&
+            !keyPassword.isNullOrBlank() &&
+            file(keystorePath).exists()
+        ) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
+        }
     }
 }
 

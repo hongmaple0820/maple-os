@@ -16,7 +16,9 @@
    - `source.kind === "mtime"` 时 `phase` 必须强制为 `"unknown"`（且 `verified = false`）；
    - 非 `mtime`/`none` 来源且 `phase === "unknown"` 时必须携带闭集 `unknown.reason` 代码（`no-truth-source` / `no-evidence` / `unread` / `tap-mismatch` / `decode:<reason>` / `seq-gap:<detail>`），禁止空白散文；
    - 缺失价格表的模型用量保持 `cost_usd = None`（`costUsd = null`）与 `costQuality = "unknown"`，缺失额度百分比保持 `None`/`null`，严禁伪造 `$0.00` 或 `0%`。
-2. **双零干涉原则**：严禁读取、修改或托管任何 Agent 的模型供应商、API Key、Prompt 模板或网关路由配置。
+2. **混合双轨零干涉原则**：
+   - 对外部编码 Agent CLI（`claude`、`codex`、`opencode`、`gemini`、`qwen`、`dsh` 等）：严禁读取、修改或劫持其既有模型供应商、API Key、Prompt 模板或网关路由配置；仅允许按次透传安全 CLI 参数（如 `--model`、思考深度）。
+   - 对原生内置对话、Bot 私聊/群聊与可选 LLM 编排节点：允许用户在鹊枢配置内显式配置 OpenAI / Anthropic 兼容 Provider；密钥在 `~/.magpie-deck` 中经 DPAPI/本地保护落盘，严禁通过 HTTP 接口返回明文密钥，严禁注入外部插件进程或外部 CLI 环境变量。
 3. **审批栅栏与熔断**：`fenceToken` 全局/每环境严格单调自增，冲突/重放/过期返回 `409 FENCE_CONFLICT`；`high`/`critical`（`rk >= 2`）风险指令在手环/IM 渠道禁止一键放行，返回 `403 HIGH_RISK_CIRCUIT_BREAKER`（仅允许 `deny`）。
 4. **反纸糊与零假闭环铁律**：
    - 严禁空壳模块充数（禁止仅返回占位对象或空闭包）；

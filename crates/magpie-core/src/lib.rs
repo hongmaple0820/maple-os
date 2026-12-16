@@ -1,5 +1,10 @@
+pub mod bot_chat;
+pub mod collab_runner;
 pub mod event_bus;
+pub mod llm;
 pub mod migration;
 pub mod risk;
+pub mod routes;
+pub mod secrets;
 pub mod server;
 pub mod storage;

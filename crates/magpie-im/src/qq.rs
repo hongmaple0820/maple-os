@@ -77,26 +77,89 @@ pub fn build_onebot_private_reply(user_id: &str, text: &str) -> Value {
     })
 }
 
-/// Parses QQ Official Bot OpenAPI WebSocket dispatch (`op = 0`) for C2C vs Group isolation.
-pub fn parse_qq_official_dispatch(raw: &str) -> Option<(bool, String, String)> {
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct QqOfficialEvent {
+    pub is_group: bool,
+    pub user_id: String,
+    pub msg_id: Option<String>,
+    pub content: String,
+}
+
+/// Parses QQ Official Bot OpenAPI WebSocket dispatch (`op = 0`) with optional `msg_id` for replies.
+pub fn parse_qq_official_event(raw: &str) -> Option<QqOfficialEvent> {
     let v: Value = serde_json::from_str(raw).ok()?;
     if v.get("op").and_then(|x| x.as_u64()) != Some(0) {
         return None;
     }
     let evt_type = v.get("t").and_then(|x| x.as_str()).unwrap_or("");
     let is_group = evt_type.contains("GROUP") || evt_type.contains("AT_MESSAGE");
-    let uid = v
+    let user_id = v
         .pointer("/d/author/user_openid")
         .or_else(|| v.pointer("/d/author/id"))
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .to_string();
+    let msg_id = v
+        .pointer("/d/id")
+        .and_then(|x| x.as_str())
+        .map(str::to_string);
     let content = v
         .pointer("/d/content")
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .to_string();
-    Some((is_group, uid, content))
+    Some(QqOfficialEvent {
+        is_group,
+        user_id,
+        msg_id,
+        content,
+    })
+}
+
+/// Parses QQ Official Bot OpenAPI WebSocket dispatch (`op = 0`) for C2C vs Group isolation.
+pub fn parse_qq_official_dispatch(raw: &str) -> Option<(bool, String, String)> {
+    let ev = parse_qq_official_event(raw)?;
+    Some((ev.is_group, ev.user_id, ev.content))
+}
+
+pub async fn send_qq_official_c2c_reply(
+    http: &reqwest::Client,
+    api_base: &str,
+    bot_token: &str,
+    openid: &str,
+    text: &str,
+    msg_id: Option<&str>,
+) -> Result<Value, String> {
+    let base = api_base.trim().trim_end_matches('/');
+    let base = if base.is_empty() {
+        "https://api.sgroup.qq.com"
+    } else {
+        base
+    };
+    let url = format!("{base}/v2/users/{openid}/messages");
+    let mut payload = json!({
+        "content": text,
+        "msg_type": 0,
+        "msg_seq": 1,
+    });
+    if let Some(mid) = msg_id.filter(|s| !s.trim().is_empty()) {
+        payload["msg_id"] = Value::String(mid.to_string());
+    }
+    let resp = http
+        .post(&url)
+        .header("Authorization", format!("QQBot {}", bot_token.trim()))
+        .header("Content-Type", "application/json")
+        .body(payload.to_string())
+        .send()
+        .await
+        .map_err(|e| format!("QQ Official C2C reply failed: {e}"))?;
+    let status = resp.status();
+    let txt = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!("QQ Official HTTP {status}: {txt}"));
+    }
+    Ok(serde_json::from_str(&txt).unwrap_or_else(|_| json!({ "raw": txt })))
 }
 
 /// Connects to an external OneBot v11 Forward WebSocket (NapCatQQ / Lagrange.Core) and handles
@@ -173,6 +236,8 @@ pub async fn run_qq_official_ws(
     hub: Arc<ImHub>,
     gateway_url: String,
     bot_token: String,
+    api_base: String,
+    mut outbound_rx: mpsc::UnboundedReceiver<(String, String)>,
     mut shutdown_rx: watch::Receiver<bool>,
 ) -> Result<(), String> {
     let (ws, _) = tokio_tungstenite::connect_async(gateway_url.as_str())
@@ -185,6 +250,7 @@ pub async fn run_qq_official_ws(
     let mut seq: Option<u64> = None;
     let mut hb_interval = tokio::time::interval(std::time::Duration::from_secs(30));
     hb_interval.tick().await;
+    let http = reqwest::Client::new();
 
     loop {
         tokio::select! {
@@ -193,6 +259,10 @@ pub async fn run_qq_official_ws(
                     let _ = sink.close().await;
                     break;
                 }
+            }
+            out = outbound_rx.recv() => {
+                let Some((openid, text)) = out else { break };
+                let _ = send_qq_official_c2c_reply(&http, &api_base, &bot_token, &openid, &text, None).await;
             }
             _ = hb_interval.tick(), if identified => {
                 let hb = json!({ "op": 1, "d": seq }).to_string();
@@ -226,14 +296,34 @@ pub async fn run_qq_official_ws(
                         identified = true;
                     }
                     Some(0) => {
-                        if let Some((is_group, uid, content)) = parse_qq_official_dispatch(&txt) {
-                            let _ = hub.process_inbound(
-                                ImChannel::QqOfficial,
-                                &uid,
-                                "QQ C2C User",
-                                is_group,
-                                &content,
-                            );
+                        if let Some(ev) = parse_qq_official_event(&txt) {
+                            let hub_ref = Arc::clone(&hub);
+                            let uid = ev.user_id.clone();
+                            let is_grp = ev.is_group;
+                            let content = ev.content.clone();
+                            let reply = tokio::task::spawn_blocking(move || {
+                                hub_ref.process_inbound(
+                                    ImChannel::QqOfficial,
+                                    &uid,
+                                    "QQ C2C User",
+                                    is_grp,
+                                    &content,
+                                )
+                            })
+                            .await
+                            .ok()
+                            .flatten();
+                            if let Some(reply) = reply {
+                                let _ = send_qq_official_c2c_reply(
+                                    &http,
+                                    &api_base,
+                                    &bot_token,
+                                    &ev.user_id,
+                                    &reply,
+                                    ev.msg_id.as_deref(),
+                                )
+                                .await;
+                            }
                         }
                     }
                     _ => {}

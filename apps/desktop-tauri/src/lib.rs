@@ -15,13 +15,15 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartManagerExt};
-use tauri_plugin_updater::UpdaterExt;
 
 use crate::jump::{jump_to_session as resolve_window_jump, JumpOutcome};
 use crate::win32_chrome::{
-    apply_transparent_chrome, cursor_relative_to_window, is_fullscreen_app_active,
-    is_modifier_unlock_held, position_hud_window, position_pet_strip_window, set_click_through,
-    set_hide_from_capture, HitRectRegistry,
+    apply_transparent_chrome, capture_foreground_window, cursor_relative_to_window,
+    ensure_frameless_popup, hwnd_isize, inspect_chrome, is_fullscreen_app_active,
+    is_modifier_unlock_held, is_window_visible, position_hud_anchored, position_hud_window,
+    position_pet_strip_window, primary_work_area_logical, restore_foreground_window,
+    set_click_through, set_hide_from_capture, set_window_bounds_logical, set_window_topmost,
+    set_window_visible, snap_hud_bounds, window_bounds_logical, HitRectRegistry,
 };
 
 pub struct DesktopAppState {
@@ -30,6 +32,7 @@ pub struct DesktopAppState {
     pub daemon: Arc<Mutex<Option<RunningDaemon>>>,
     pub hit_rects: Arc<Mutex<HitRectRegistry>>,
     pub click_through_locked: Arc<Mutex<bool>>,
+    pub saved_foreground_hwnd: Arc<Mutex<isize>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -49,6 +52,8 @@ pub struct UpdateCheckDto {
     pub notes: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
@@ -76,10 +81,17 @@ fn stage_ipc(
             if let Some(win) = app.get_webview_window(label) {
                 apply_transparent_chrome(&win);
                 match window_role {
-                    WindowRole::Hud => position_hud_window(&win),
-                    WindowRole::PetStrip => position_pet_strip_window(&win, 180.0),
+                    WindowRole::Hud => {
+                        position_hud_window(&win);
+                        let _ = set_click_through(&win, true);
+                        set_window_visible(&win, true);
+                        set_window_topmost(&win, true);
+                    }
+                    WindowRole::PetStrip => {
+                        position_pet_strip_window(&win, 180.0);
+                        let _ = set_click_through(&win, true);
+                    }
                 }
-                let _ = set_click_through(&win, true);
             }
         }
         StageToTauriMsg::UpdateHitRects {
@@ -100,15 +112,87 @@ fn stage_ipc(
                 position_pet_strip_window(&win, height_px);
             }
         }
+        StageToTauriMsg::ResizeHud {
+            width_px,
+            height_px,
+            anchor,
+            x,
+            y,
+            ..
+        } => {
+            if let Some(win) = app.get_webview_window("hud") {
+                position_hud_anchored(&win, width_px, height_px, &anchor, x, y);
+                ensure_frameless_popup(&win);
+            }
+        }
+        StageToTauriMsg::MoveHud {
+            delta_x,
+            delta_y,
+            snap_edge,
+            auto_orient,
+            ..
+        } => {
+            if let Some(win) = app.get_webview_window("hud") {
+                let wa = primary_work_area_logical(&win);
+                let (bx, by, bw, bh) = window_bounds_logical(&win)
+                    .unwrap_or((wa.0 + (wa.2 - 480.0) * 0.5, wa.1 + 8.0, 480.0, 64.0));
+                let nx = bx + delta_x;
+                let ny = by + delta_y;
+                if snap_edge {
+                    let (sx, sy, pos, suggested_mode) =
+                        snap_hud_bounds(nx, ny, bw, bh, wa, 28.0, auto_orient);
+                    set_window_bounds_logical(&win, sx, sy, bw, bh);
+                    ensure_frameless_popup(&win);
+                    let evt = TauriToStageMsg::HudSnapped {
+                        position: pos,
+                        suggested_mode,
+                        x: sx.round() as i32,
+                        y: sy.round() as i32,
+                    };
+                    let _ = app.emit("tauri-stage-event", &evt);
+                } else {
+                    let cx = nx.clamp(wa.0, (wa.0 + wa.2 - bw).max(wa.0));
+                    let cy = ny.clamp(wa.1, (wa.1 + wa.3 - bh).max(wa.1));
+                    set_window_bounds_logical(&win, cx, cy, bw, bh);
+                    ensure_frameless_popup(&win);
+                }
+            }
+        }
+        StageToTauriMsg::SetAlwaysOnTop { enabled } => {
+            for label in ["hud", "pet-strip"] {
+                if let Some(win) = app.get_webview_window(label) {
+                    set_window_topmost(&win, enabled);
+                }
+            }
+        }
         StageToTauriMsg::RequestFocusForInput { .. } => {
             if let Some(win) = app.get_webview_window("hud") {
+                let fg = capture_foreground_window();
+                let hud_hwnd = hwnd_isize(&win);
+                if fg != 0 && fg != hud_hwnd {
+                    if let Ok(mut g) = state.saved_foreground_hwnd.lock() {
+                        *g = fg;
+                    }
+                }
                 let _ = set_click_through(&win, false);
                 let _ = win.set_focus();
             }
         }
         StageToTauriMsg::RestorePreviousForeground => {
             if let Some(win) = app.get_webview_window("hud") {
-                let _ = set_click_through(&win, true);
+                let locked = state.click_through_locked.lock().map(|g| *g).unwrap_or(false);
+                if !locked {
+                    let _ = set_click_through(&win, true);
+                }
+            }
+            let prev = state
+                .saved_foreground_hwnd
+                .lock()
+                .ok()
+                .map(|mut g| std::mem::replace(&mut *g, 0))
+                .unwrap_or(0);
+            if prev != 0 {
+                let _ = restore_foreground_window(prev);
             }
         }
         StageToTauriMsg::JumpToSession {
@@ -157,16 +241,15 @@ fn toggle_window(app: AppHandle, role: String) -> Result<(), String> {
         _ => return Err(format!("Unknown window role: {role}")),
     };
     if let Some(win) = app.get_webview_window(label) {
-        let visible = win.is_visible().unwrap_or(false);
-        if visible && label != "cockpit" {
-            let _ = win.hide();
-        } else {
+        if label == "cockpit" {
             let _ = win.show();
-            if label == "cockpit" {
-                let _ = win.unminimize();
-                let _ = win.set_focus();
-            } else {
-                apply_transparent_chrome(&win);
+            let _ = win.unminimize();
+            let _ = win.set_focus();
+        } else {
+            let visible = is_window_visible(&win);
+            set_window_visible(&win, !visible);
+            if !visible {
+                set_window_topmost(&win, true);
             }
         }
     }
@@ -190,58 +273,202 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
-async fn check_for_updates(
-    app: AppHandle,
-    mirror_base: Option<String>,
-) -> Result<UpdateCheckDto, String> {
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("Only http:// or https:// URLs are permitted".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn check_for_updates(mirror_base: Option<String>) -> Result<UpdateCheckDto, String> {
     let custom_url = mirror_base
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let endpoint = custom_url
+        .clone()
+        .unwrap_or_else(|| "https://api.github.com/repos/hongmaple0820/magpie-deck/releases/latest".to_string());
 
-    let mut builder = app.updater_builder();
-    if let Some(ref endpoint_str) = custom_url {
-        let parsed = tauri::Url::parse(endpoint_str).map_err(|e| e.to_string())?;
-        builder = builder
-            .endpoints(vec![parsed])
-            .map_err(|e| e.to_string())?;
-    }
-
-    let updater = match builder.build() {
-        Ok(u) => u,
+    let client = match reqwest::Client::builder()
+        .user_agent(concat!("magpie-deck/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(8))
+        .build()
+    {
+        Ok(c) => c,
         Err(e) => {
             return Ok(UpdateCheckDto {
                 status: "error".to_string(),
                 version: None,
                 notes: None,
-                endpoint: custom_url,
+                endpoint: Some(endpoint),
+                download_url: None,
                 message: Some(e.to_string()),
             });
         }
     };
 
-    match updater.check().await {
-        Ok(Some(upd)) => Ok(UpdateCheckDto {
-            status: "available".to_string(),
-            version: Some(upd.version.clone()),
-            notes: upd.body.clone(),
-            endpoint: custom_url,
-            message: None,
-        }),
-        Ok(None) => Ok(UpdateCheckDto {
-            status: "up-to-date".to_string(),
-            version: Some(env!("CARGO_PKG_VERSION").to_string()),
-            notes: None,
-            endpoint: custom_url,
-            message: None,
-        }),
-        Err(e) => Ok(UpdateCheckDto {
+    let resp = match client.get(&endpoint).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            return Ok(UpdateCheckDto {
+                status: "error".to_string(),
+                version: None,
+                notes: None,
+                endpoint: Some(endpoint),
+                download_url: None,
+                message: Some(e.to_string()),
+            });
+        }
+    };
+
+    if !resp.status().is_success() {
+        return Ok(UpdateCheckDto {
             status: "error".to_string(),
             version: None,
             notes: None,
-            endpoint: custom_url,
-            message: Some(e.to_string()),
-        }),
+            endpoint: Some(endpoint),
+            download_url: None,
+            message: Some(format!("HTTP {}", resp.status())),
+        });
     }
+
+    let body_text = match resp.text().await {
+        Ok(t) => t,
+        Err(e) => {
+            return Ok(UpdateCheckDto {
+                status: "error".to_string(),
+                version: None,
+                notes: None,
+                endpoint: Some(endpoint),
+                download_url: None,
+                message: Some(e.to_string()),
+            });
+        }
+    };
+
+    let json: Value = match serde_json::from_str(&body_text) {
+        Ok(v) => v,
+        Err(e) => {
+            return Ok(UpdateCheckDto {
+                status: "error".to_string(),
+                version: None,
+                notes: None,
+                endpoint: Some(endpoint),
+                download_url: None,
+                message: Some(e.to_string()),
+            });
+        }
+    };
+
+    let raw_ver = json
+        .get("version")
+        .or_else(|| json.get("tag_name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches('v')
+        .to_string();
+
+    if raw_ver.is_empty() {
+        return Ok(UpdateCheckDto {
+            status: "error".to_string(),
+            version: None,
+            notes: None,
+            endpoint: Some(endpoint),
+            download_url: None,
+            message: Some("Update metadata missing version/tag_name".to_string()),
+        });
+    }
+
+    let notes = json
+        .get("notes")
+        .or_else(|| json.get("body"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let download_url = json
+        .get("platforms")
+        .and_then(|p| p.get("windows-x86_64").or_else(|| p.get("darwin-aarch64")))
+        .and_then(|p| p.get("url"))
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            json.get("assets")
+                .and_then(|a| a.as_array())
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|item| {
+                            item.get("name")
+                                .and_then(|n| n.as_str())
+                                .is_some_and(|n| n.ends_with(".exe") || n.ends_with(".msi"))
+                        })
+                        .or_else(|| arr.first())
+                })
+                .and_then(|a| a.get("browser_download_url"))
+                .and_then(|v| v.as_str())
+        })
+        .or_else(|| json.get("html_url").and_then(|v| v.as_str()))
+        .map(|s| s.to_string());
+
+    if is_semver_newer(&raw_ver, env!("CARGO_PKG_VERSION")) {
+        Ok(UpdateCheckDto {
+            status: "available".to_string(),
+            version: Some(raw_ver),
+            notes,
+            endpoint: Some(endpoint),
+            download_url,
+            message: None,
+        })
+    } else {
+        Ok(UpdateCheckDto {
+            status: "up-to-date".to_string(),
+            version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            notes,
+            endpoint: Some(endpoint),
+            download_url,
+            message: None,
+        })
+    }
+}
+
+fn parse_semver_key(raw: &str) -> (u64, u64, u64, bool, String) {
+    let trimmed = raw.trim().trim_start_matches('v');
+    let without_build = trimmed.split('+').next().unwrap_or(trimmed);
+    let (core, pre) = match without_build.split_once('-') {
+        Some((c, p)) => (c, p.to_string()),
+        None => (without_build, String::new()),
+    };
+    let mut parts = core.split('.');
+    let major = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let minor = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let patch = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    // Stable release (pre.is_empty()) ranks higher than prerelease of same triplet
+    (major, minor, patch, pre.is_empty(), pre)
+}
+
+pub fn is_semver_newer(candidate: &str, current: &str) -> bool {
+    parse_semver_key(candidate) > parse_semver_key(current)
 }
 
 fn loopback_http_json(
@@ -297,9 +524,10 @@ fn spawn_stage_monitors(
                 let Some(win) = app_cursor.get_webview_window(label) else {
                     continue;
                 };
-                if !win.is_visible().unwrap_or(false) {
+                if !is_window_visible(&win) {
                     continue;
                 }
+                ensure_frameless_popup(&win);
                 if locked || unlock_mod {
                     let _ = set_click_through(&win, false);
                     continue;
@@ -437,31 +665,170 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn report_fatal_startup(msg: &str) {
+    let cfg = DaemonConfig::from_env(None, None);
+    let _ = std::fs::create_dir_all(&cfg.deck_home);
+    let log_path = cfg.deck_home.join("desktop-crash.log");
+    let _ = std::fs::write(&log_path, format!("{msg}\n"));
+    eprintln!("{msg}");
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, utype: u32) -> i32;
+        }
+        let text: Vec<u16> = OsStr::new(msg).encode_wide().chain(Some(0)).collect();
+        let title: Vec<u16> = OsStr::new("Magpie Deck 启动失败")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        unsafe {
+            MessageBoxW(0, text.as_ptr(), title.as_ptr(), 0x0000_0010);
+        }
+    }
+}
+
+fn try_attach_existing_daemon(cfg: &DaemonConfig) -> Option<(u16, String)> {
+    let lock_raw = std::fs::read_to_string(cfg.deck_home.join("daemon.lock")).ok()?;
+    let lock_json: Value = serde_json::from_str(&lock_raw).ok()?;
+    let port = lock_json
+        .get("httpPort")
+        .or_else(|| lock_json.get("port"))?
+        .as_u64()? as u16;
+    let token = std::fs::read_to_string(cfg.deck_home.join("daemon.token"))
+        .ok()?
+        .trim()
+        .to_string();
+    if token.is_empty() {
+        return None;
+    }
+    if let Some(health) = loopback_http_json(port, "GET", "/api/health", &token, None) {
+        if health.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+            return Some((port, token));
+        }
+    }
+    let state = loopback_http_json(port, "GET", "/api/state", &token, None)?;
+    if state
+        .get("environmentId")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.is_empty())
+    {
+        Some((port, token))
+    } else {
+        None
+    }
+}
+
+async fn start_or_attach_daemon() -> Result<(u16, String, Option<RunningDaemon>), String> {
+    let cfg = DaemonConfig::from_env(None, None);
+    match start_daemon(cfg.clone()).await {
+        Ok(d) => Ok((d.port, d.token.clone(), Some(d))),
+        Err(first_err) => {
+            if let Some((port, token)) = try_attach_existing_daemon(&cfg) {
+                return Ok((port, token, None));
+            }
+            let fallback_cfg = DaemonConfig::from_env(Some(0), None);
+            start_daemon(fallback_cfg)
+                .await
+                .map(|d| (d.port, d.token.clone(), Some(d)))
+                .map_err(|fallback_err| format!("{first_err}; ephemeral fallback failed: {fallback_err}"))
+        }
+    }
+}
+
+fn run_selftest_chrome() {
+    let builder = tauri::Builder::default().setup(|app| {
+        let hud_cfg = app
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|w| w.label == "hud")
+            .cloned()
+            .ok_or_else(|| "Missing `hud` window config".to_string())?;
+        let selftest_data_dir = std::env::temp_dir().join("magpie-deck-selftest-wv2");
+        let _ = std::fs::create_dir_all(&selftest_data_dir);
+        let hud = match tauri::WebviewWindowBuilder::from_config(app.handle(), &hud_cfg) {
+            Ok(wb) => match wb.data_directory(selftest_data_dir).build() {
+                Ok(w) => w,
+                Err(err) => {
+                    eprintln!("selftest-chrome blocked (exit 2): WebView2 unavailable in isolated desktop: {err}");
+                    std::process::exit(2);
+                }
+            },
+            Err(err) => {
+                eprintln!("selftest-chrome failed building HUD config: {err}");
+                std::process::exit(1);
+            }
+        };
+        apply_transparent_chrome(&hud);
+        position_hud_window(&hud);
+        set_window_visible(&hud, true);
+        set_window_topmost(&hud, true);
+
+        let app_handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            let app_main = app_handle.clone();
+            let _ = app_handle.run_on_main_thread(move || {
+                let Some(hud) = app_main.get_webview_window("hud") else {
+                    eprintln!("selftest-chrome failed: missing `hud` window");
+                    std::process::exit(1);
+                };
+                ensure_frameless_popup(&hud);
+                let ct_on = set_click_through(&hud, true);
+                let ct_off = set_click_through(&hud, false);
+                let (style, ex, ww, wh, cw, ch) = inspect_chrome(&hud);
+                let has_caption = (style & 0x00C8_0000) != 0;
+                let has_popup = (style & 0x8000_0000) != 0;
+                let has_win_edge = (ex & 0x0000_0100) != 0;
+                let has_no_redir = (ex & 0x0020_0000) != 0;
+                let exact_rect = ww > 0 && ww == cw && wh > 0 && wh == ch;
+
+                set_window_bounds_logical(&hud, 8.0, 120.0, 70.0, 260.0);
+                ensure_frameless_popup(&hud);
+                let (ds, de, dww, dwh, dcw, dch) = inspect_chrome(&hud);
+                let scale = hud.scale_factor().unwrap_or(1.0).max(1.0);
+                let dock_ok = dww > 0
+                    && dww == dcw
+                    && dwh > 0
+                    && dwh == dch
+                    && (dww as f64 - 70.0 * scale).abs() <= 2.0
+                    && (dwh as f64 - 260.0 * scale).abs() <= 2.0
+                    && (ds & 0x00C8_0000) == 0
+                    && (ds & 0x8000_0000) != 0
+                    && (de & 0x0000_0100) == 0;
+
+                println!(
+                    "style=0x{style:08X} ex=0x{ex:08X} hasCaption={has_caption} hasPopup={has_popup} hasWinEdge={has_win_edge} hasNoRedir={has_no_redir} ctOn={ct_on} ctOff={ct_off} win={ww}x{wh} client={cw}x{ch} dockWin={dww}x{dwh} dockClient={dcw}x{dch} dockOk={dock_ok}"
+                );
+                let pass = !has_caption && has_popup && !has_win_edge && exact_rect && dock_ok;
+                std::process::exit(if pass { 0 } else { 1 });
+            });
+        });
+        Ok(())
+    });
+
+    match builder.build(tauri::generate_context!()) {
+        Ok(app) => app.run(|_, _| {}),
+        Err(e) => {
+            eprintln!("selftest-chrome failed to build Tauri app: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 pub fn run() {
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .expect("Failed to initialize Tokio runtime for Magpie Deck");
+    if std::env::args().any(|a| a == "--selftest-chrome") {
+        run_selftest_chrome();
+        return;
+    }
 
-    let daemon = rt
-        .block_on(async { start_daemon(DaemonConfig::from_env(None, None)).await })
-        .expect("Failed to start embedded magpie-core Rust daemon");
-
-    let daemon_port = daemon.port;
-    let base_url = format!("http://127.0.0.1:{daemon_port}");
-    let token = daemon.token.clone();
-    let token_for_monitors = token.clone();
-
-    let state = DesktopAppState {
-        base_url,
-        token,
-        daemon: Arc::new(Mutex::new(Some(daemon))),
-        hit_rects: Arc::new(Mutex::new(HitRectRegistry::default())),
-        click_through_locked: Arc::new(Mutex::new(false)),
-    };
-
-    let hit_rects_ref = Arc::clone(&state.hit_rects);
-    let lock_ref = Arc::clone(&state.click_through_locked);
+    let minimized_launch = std::env::args().any(|a| a == "--minimized");
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -475,8 +842,6 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
         ))
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(state)
         .invoke_handler(tauri::generate_handler![
             get_daemon_connection,
             stage_ipc,
@@ -485,21 +850,76 @@ pub fn run() {
             get_autostart,
             set_autostart,
             check_for_updates,
+            open_external_url,
         ])
         .setup(move |app| {
+            let (daemon_port, token, owned_daemon) = tauri::async_runtime::block_on(start_or_attach_daemon())
+                .map_err(|e| {
+                    report_fatal_startup(&format!("Failed to start Magpie Deck daemon: {e}"));
+                    e
+                })?;
+
+            let base_url = format!("http://127.0.0.1:{daemon_port}");
+            let token_for_monitors = token.clone();
+            let hit_rects = Arc::new(Mutex::new(HitRectRegistry::default()));
+            let click_through_locked = Arc::new(Mutex::new(false));
+            let hit_rects_ref = Arc::clone(&hit_rects);
+            let lock_ref = Arc::clone(&click_through_locked);
+
+            app.manage(DesktopAppState {
+                base_url,
+                token,
+                daemon: Arc::new(Mutex::new(owned_daemon)),
+                hit_rects,
+                click_through_locked,
+                saved_foreground_hwnd: Arc::new(Mutex::new(0)),
+            });
+
             setup_tray(app.handle())?;
+
+            let win_configs = app.config().app.windows.clone();
+            for wc in &win_configs {
+                match tauri::WebviewWindowBuilder::from_config(app.handle(), wc) {
+                    Ok(wb) => {
+                        if let Err(err) = wb.build() {
+                            let msg = format!("Window `{}` failed to build: {err}", wc.label);
+                            eprintln!("{msg}");
+                            if wc.label == "cockpit" {
+                                report_fatal_startup(&msg);
+                                return Err(err.into());
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        let msg = format!("Window `{}` config error: {err}", wc.label);
+                        eprintln!("{msg}");
+                        if wc.label == "cockpit" {
+                            report_fatal_startup(&msg);
+                            return Err(err.into());
+                        }
+                    }
+                }
+            }
+
+            if let Some(cockpit) = app.get_webview_window("cockpit") {
+                if minimized_launch {
+                    let _ = cockpit.hide();
+                } else {
+                    let _ = cockpit.show();
+                    let _ = cockpit.unminimize();
+                    let _ = cockpit.set_focus();
+                }
+            }
 
             if let Some(hud) = app.get_webview_window("hud") {
                 apply_transparent_chrome(&hud);
                 position_hud_window(&hud);
                 let _ = set_click_through(&hud, true);
-                let _ = hud.show();
             }
             if let Some(strip) = app.get_webview_window("pet-strip") {
                 apply_transparent_chrome(&strip);
                 position_pet_strip_window(&strip, 180.0);
                 let _ = set_click_through(&strip, true);
-                let _ = strip.show();
             }
 
             spawn_stage_monitors(
@@ -520,9 +940,13 @@ pub fn run() {
             }
         });
 
-    let app = builder
-        .build(tauri::generate_context!())
-        .expect("Failed to build Tauri application");
+    let app = match builder.build(tauri::generate_context!()) {
+        Ok(app) => app,
+        Err(e) => {
+            report_fatal_startup(&format!("Failed to initialize Magpie Deck window shell: {e}"));
+            return;
+        }
+    };
 
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
@@ -535,4 +959,18 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod semver_tests {
+    use super::is_semver_newer;
+
+    #[test]
+    fn semver_handles_stable_and_prerelease_correctly() {
+        assert!(is_semver_newer("2.1.0", "2.0.0"));
+        assert!(is_semver_newer("v2.0.1", "2.0.0"));
+        assert!(is_semver_newer("2.0.0", "2.0.0-rc.1"));
+        assert!(!is_semver_newer("2.0.0-beta.1", "2.0.0"));
+        assert!(!is_semver_newer("2.0.0", "2.0.0"));
+    }
 }

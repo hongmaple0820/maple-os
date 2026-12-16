@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import type { ApprovalAsk } from "../contracts/types";
 import type { ImBindCodePayload, ImStatusPayload } from "../lib/apiTypes";
 import type { DeckClient } from "../lib/client";
 import type { Lang } from "../lib/i18n";
@@ -6,10 +7,11 @@ import type { Lang } from "../lib/i18n";
 interface Props {
   client: DeckClient;
   lang: Lang;
+  asks?: ApprovalAsk[];
   onStatusMessage: (msg: string) => void;
 }
 
-export const ImBotPanel: React.FC<Props> = ({ client, lang, onStatusMessage }) => {
+export const ImBotPanel: React.FC<Props> = ({ client, lang, asks = [], onStatusMessage }) => {
   const zh = lang === "zh";
   const [imData, setImData] = useState<ImStatusPayload | null>(null);
   const [bindChannel, setBindChannel] = useState<string>("wecom");
@@ -19,9 +21,17 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, onStatusMessage }) =
   const [wecomAgentId, setWecomAgentId] = useState("");
   const [wecomToken, setWecomToken] = useState("");
   const [wecomAesKey, setWecomAesKey] = useState("");
+  const [wecomCorpSecret, setWecomCorpSecret] = useState("");
   const [onebotWsUrl, setOnebotWsUrl] = useState("");
   const [onebotAccessToken, setOnebotAccessToken] = useState("");
+  const [qqGatewayUrl, setQqGatewayUrl] = useState("wss://api.sgroup.qq.com/websocket");
+  const [qqBotToken, setQqBotToken] = useState("");
   const [biliRoomId, setBiliRoomId] = useState("");
+  const [pushChannel, setPushChannel] = useState<"wecom" | "qq-onebot" | "qq-official">("wecom");
+  const [pushToUser, setPushToUser] = useState("");
+  const [pushTextBody, setPushTextBody] = useState("");
+  const [pushAskId, setPushAskId] = useState("");
+  const [pushBusy, setPushBusy] = useState(false);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -43,6 +53,16 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, onStatusMessage }) =
   const status = imData?.status;
   const cfg = imData?.config;
   const bindings = imData?.bindings ?? [];
+  const channelBindings = useMemo(
+    () => bindings.filter((b) => b.channel === pushChannel),
+    [bindings, pushChannel]
+  );
+  const selectedAsk = useMemo(
+    () => asks.find((a) => a.askId === pushAskId) ?? asks[0] ?? null,
+    [asks, pushAskId]
+  );
+  const selectedAskHighRisk =
+    selectedAsk && (selectedAsk.riskLevel === "high" || selectedAsk.riskLevel === "critical");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -205,6 +225,17 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, onStatusMessage }) =
               value={wecomAesKey}
               onChange={(e) => setWecomAesKey(e.target.value)}
             />
+            <input
+              className="md-input"
+              type="password"
+              placeholder={
+                cfg?.wecomCorpSecretConfigured
+                  ? (zh ? "CorpSecret (已保存，留空保持不变 · 主动推送必需)" : "CorpSecret (saved; required for outbound push)")
+                  : (zh ? "CorpSecret (主动推送必需)" : "CorpSecret (required for outbound push)")
+              }
+              value={wecomCorpSecret}
+              onChange={(e) => setWecomCorpSecret(e.target.value)}
+            />
             <button
               type="button"
               className="md-btn sm primary"
@@ -215,9 +246,11 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, onStatusMessage }) =
                     wecomAgentId: wecomAgentId ? Number(wecomAgentId) : undefined,
                     wecomToken: wecomToken || undefined,
                     wecomEncodingAesKey: wecomAesKey || undefined,
+                    wecomCorpSecret: wecomCorpSecret || undefined,
                   });
                   setWecomToken("");
                   setWecomAesKey("");
+                  setWecomCorpSecret("");
                   await loadStatus();
                   onStatusMessage(zh ? "企业微信配置已保存" : "WeCom configuration saved");
                 } catch (err) {
@@ -255,6 +288,11 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, onStatusMessage }) =
               value={onebotAccessToken}
               onChange={(e) => setOnebotAccessToken(e.target.value)}
             />
+            <div className="muted mono" style={{ fontSize: 10.5 }}>
+              {zh
+                ? "反向 OneBot WS 接入端点: /api/im/onebot/ws?access_token=<Token>"
+                : "Reverse OneBot WS endpoint: /api/im/onebot/ws?access_token=<Token>"}
+            </div>
             <div style={{ display: "flex", gap: 8 }}>
               <button
                 type="button"
@@ -280,6 +318,72 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, onStatusMessage }) =
                 }}
               >
                 {zh ? "断开" : "Disconnect"}
+              </button>
+            </div>
+
+            <hr style={{ borderColor: "var(--line)", opacity: 0.4, width: "100%" }} />
+
+            <div className="card-head" style={{ marginTop: 2 }}>
+              <span style={{ fontSize: 12, fontWeight: 600 }}>
+                {zh ? "QQ 官方机器人 Gateway (WebSocket)" : "QQ Official Bot Gateway (WebSocket)"}
+              </span>
+              <span className={`md-pill ${status?.qqOfficialConnected ? "live" : ""}`}>
+                {status?.qqOfficialConnected ? "CONNECTED" : "IDLE"}
+              </span>
+            </div>
+            <input
+              className="md-input"
+              placeholder="QQ Official Gateway URL (wss://api.sgroup.qq.com/websocket)"
+              value={qqGatewayUrl}
+              onChange={(e) => setQqGatewayUrl(e.target.value)}
+            />
+            <input
+              className="md-input"
+              type="password"
+              placeholder={
+                cfg?.qqOfficialTokenConfigured
+                  ? (zh ? "QQ Bot Token (已保存，可留空或覆写)" : "QQ Bot Token (saved; enter to update)")
+                  : "QQ Official Bot Token"
+              }
+              value={qqBotToken}
+              onChange={(e) => setQqBotToken(e.target.value)}
+            />
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                className="md-btn sm primary"
+                disabled={
+                  !qqGatewayUrl.trim() || (!qqBotToken.trim() && !cfg?.qqOfficialTokenConfigured)
+                }
+                onClick={async () => {
+                  try {
+                    await client.startQqOfficialWorker(
+                      qqGatewayUrl.trim(),
+                      qqBotToken.trim() || undefined
+                    );
+                    setQqBotToken("");
+                    await loadStatus();
+                    onStatusMessage(zh ? "QQ 官方 WebSocket 通道已启动" : "QQ Official WebSocket started");
+                  } catch (err) {
+                    onStatusMessage(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              >
+                {zh ? "启动 QQ 官方网关" : "Start QQ Official"}
+              </button>
+              <button
+                type="button"
+                className="md-btn sm"
+                onClick={async () => {
+                  try {
+                    await client.stopQqOfficialWorker();
+                    await loadStatus();
+                  } catch (err) {
+                    onStatusMessage(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              >
+                {zh ? "停止" : "Stop"}
               </button>
             </div>
 
@@ -328,6 +432,140 @@ export const ImBotPanel: React.FC<Props> = ({ client, lang, onStatusMessage }) =
               </div>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Full-Duplex Outbound Push & Ask Card Dispatch */}
+      <div className="card">
+        <div className="card-head">
+          <h2 className="card-title">
+            {zh ? "全双工 IM 主动推送与审批下发" : "Full-Duplex Outbound Push & Ask Dispatch"}
+          </h2>
+          <span className="md-pill ok">DM /bind Target Only</span>
+        </div>
+        <div className="form-grid">
+          <select
+            className="md-select"
+            value={pushChannel}
+            onChange={(e) =>
+              setPushChannel(e.target.value as "wecom" | "qq-onebot" | "qq-official")
+            }
+          >
+            <option value="wecom">{zh ? "企业微信 (WeCom)" : "WeCom"}</option>
+            <option value="qq-onebot">QQ (OneBot v11)</option>
+            <option value="qq-official">{zh ? "QQ 官方机器人" : "QQ Official"}</option>
+          </select>
+          <input
+            className="md-input mono"
+            placeholder={
+              zh
+                ? "接收人 UID / OpenID / QQ号"
+                : "Target External UID / OpenID / QQ"
+            }
+            value={pushToUser}
+            onChange={(e) => setPushToUser(e.target.value)}
+          />
+        </div>
+        {channelBindings.length > 0 && (
+          <div className="bot-mention-bar" style={{ marginTop: 8 }}>
+            <span className="muted" style={{ fontSize: 11 }}>
+              {zh ? "已绑定快捷填充：" : "Quick-fill bound UIDs:"}
+            </span>
+            {channelBindings.map((b) => (
+              <button
+                key={b.bindingId}
+                type="button"
+                className="md-btn sm"
+                onClick={() => setPushToUser(b.externalUid)}
+              >
+                {b.displayName || b.externalUid}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="reply-row" style={{ marginTop: 8 }}>
+          <input
+            className="md-input"
+            placeholder={
+              zh ? "输入要主动推送的私聊文本通知…" : "Text notification to push to DM…"
+            }
+            value={pushTextBody}
+            onChange={(e) => setPushTextBody(e.target.value)}
+          />
+          <button
+            type="button"
+            className="md-btn sm primary"
+            disabled={pushBusy || !pushToUser.trim() || !pushTextBody.trim()}
+            onClick={async () => {
+              setPushBusy(true);
+              try {
+                await client.pushImText({
+                  channel: pushChannel,
+                  toUser: pushToUser.trim(),
+                  text: pushTextBody.trim(),
+                });
+                setPushTextBody("");
+                onStatusMessage(zh ? `已通过 ${pushChannel} 推送消息` : `Pushed text via ${pushChannel}`);
+              } catch (err) {
+                onStatusMessage(err instanceof Error ? err.message : String(err));
+              } finally {
+                setPushBusy(false);
+              }
+            }}
+          >
+            {zh ? "发送文本" : "Push Text"}
+          </button>
+        </div>
+        <div className="reply-row" style={{ marginTop: 8 }}>
+          <select
+            className="md-select"
+            value={selectedAsk?.askId ?? ""}
+            onChange={(e) => setPushAskId(e.target.value)}
+          >
+            {asks.length === 0 ? (
+              <option value="">{zh ? "当前无待审批 Ask" : "No pending asks"}</option>
+            ) : (
+              asks.map((a) => (
+                <option key={a.askId} value={a.askId}>
+                  #{a.fenceToken} [{a.riskLevel}] {a.toolName}: {a.summary.slice(0, 48)}
+                </option>
+              ))
+            )}
+          </select>
+          <button
+            type="button"
+            className="md-btn sm primary"
+            disabled={pushBusy || !pushToUser.trim() || !selectedAsk}
+            onClick={async () => {
+              if (!selectedAsk) return;
+              setPushBusy(true);
+              try {
+                await client.pushImAsk({
+                  channel: pushChannel,
+                  toUser: pushToUser.trim(),
+                  askId: selectedAsk.askId,
+                });
+                onStatusMessage(
+                  zh
+                    ? `已下发审批卡 #${selectedAsk.fenceToken}`
+                    : `Dispatched approval card #${selectedAsk.fenceToken}`
+                );
+              } catch (err) {
+                onStatusMessage(err instanceof Error ? err.message : String(err));
+              } finally {
+                setPushBusy(false);
+              }
+            }}
+          >
+            {zh ? "推送审批卡" : "Push Ask Card"}
+          </button>
+          {selectedAskHighRisk && (
+            <span className="md-pill bad">
+              {zh
+                ? "rk>=2 高危：IM 仅允许拒绝 (#ft deny)"
+                : "rk>=2 High Risk: IM Deny-Only"}
+            </span>
+          )}
         </div>
       </div>
     </div>

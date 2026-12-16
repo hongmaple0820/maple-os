@@ -126,6 +126,11 @@ class MeshRouteModel {
         type: (j['type'] ?? 'custom').toString(),
         url: (j['url'] ?? '').toString(),
       );
+
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'url': url,
+      };
 }
 
 class PairingPayloadModel {
@@ -159,6 +164,16 @@ class PairingPayloadModel {
       expiresAt: (j['expiresAt'] as num?)?.toInt() ?? 0,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'environmentId': environmentId,
+        'hostLabel': hostLabel,
+        'publicKeyHex': publicKeyHex,
+        'tlsPinSha256': tlsPinSha256,
+        'routes': routes.map((r) => r.toJson()).toList(),
+        'oneTimeSecret': oneTimeSecret,
+        'expiresAt': expiresAt,
+      };
 }
 
 class WearableFrameModel {

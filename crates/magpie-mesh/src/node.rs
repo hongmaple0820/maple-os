@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -25,6 +26,7 @@ use uuid::Uuid;
 
 use crate::discovery::{discover_mesh_routes, DiscoveryReport};
 use crate::identity::{sha256_hex, MeshIdentity};
+use crate::outbox::SyncOutbox;
 use crate::protocol::{
     encode_pairing_uri, parse_pairing_uri, render_pairing_qr_svg, sign_decide_payload,
     sign_prompt_payload, sign_pty_spawn_payload, validate_pairing_against_local, MeshWireMessage,
@@ -158,6 +160,9 @@ pub struct MeshNode {
     pending_pty_spawns: Mutex<HashMap<String, oneshot::Sender<PtySpawnRpcOutcome>>>,
     pty_output_tx: broadcast::Sender<(String, String, Vec<u8>)>,
     active_secrets: Mutex<HashMap<String, ActiveSecret>>,
+    outbox: Arc<SyncOutbox>,
+    epoch: AtomicU64,
+    seq: AtomicU64,
     shutdown_tx: watch::Sender<bool>,
 }
 
@@ -179,6 +184,8 @@ impl MeshNode {
         }
 
         let identity = MeshIdentity::load_or_create(deck_home, &environment_id, &extra_sans)?;
+        let outbox = Arc::new(SyncOutbox::open(deck_home)?);
+        let initial_epoch = (now_ms() / 1000).max(1);
         let server_cfg = build_server_config(&identity.cert_pem, &identity.key_pem)?;
         let tls_acceptor = TlsAcceptor::from(server_cfg);
 
@@ -225,6 +232,9 @@ impl MeshNode {
             pending_pty_spawns: Mutex::new(HashMap::new()),
             pty_output_tx,
             active_secrets: Mutex::new(HashMap::new()),
+            outbox,
+            epoch: AtomicU64::new(initial_epoch),
+            seq: AtomicU64::new(0),
             shutdown_tx,
         });
 
@@ -265,6 +275,28 @@ impl MeshNode {
 
     pub fn shutdown(&self) {
         let _ = self.shutdown_tx.send(true);
+    }
+
+    pub fn outbox(&self) -> &Arc<SyncOutbox> {
+        &self.outbox
+    }
+
+    pub fn advance_seq(&self) -> (u64, u64) {
+        let epoch = self.epoch.load(Ordering::Acquire);
+        let seq = self.seq.fetch_add(1, Ordering::AcqRel) + 1;
+        (epoch, seq)
+    }
+
+    fn stamped_snapshot(&self, mut snapshot: NodeSnapshotPayload) -> NodeSnapshotPayload {
+        if snapshot.epoch == 0 && snapshot.seq == 0 {
+            let (epoch, seq) = self.advance_seq();
+            snapshot.epoch = epoch;
+            snapshot.seq = seq;
+        }
+        if snapshot.authority_role.trim().is_empty() {
+            snapshot.authority_role = "execution-host".to_string();
+        }
+        snapshot
     }
 
     pub fn discovery_report(&self, include_loopback: bool) -> DiscoveryReport {
@@ -383,10 +415,11 @@ impl MeshNode {
     }
 
     pub fn broadcast_snapshot(&self, snapshot: NodeSnapshotPayload) {
+        let stamped = self.stamped_snapshot(snapshot);
         if let Ok(txs) = self.connected_txs.lock() {
             for tx in txs.values() {
                 let _ = tx.send(MeshWireMessage::SnapshotSync {
-                    snapshot: snapshot.clone(),
+                    snapshot: stamped.clone(),
                 });
             }
         }
@@ -1126,6 +1159,26 @@ impl MeshNode {
         match msg {
             MeshWireMessage::SnapshotSync { snapshot } => {
                 self.update_peer_snapshot(peer_env_id, None, true, None, Some(snapshot));
+            }
+            MeshWireMessage::RequestSync {
+                last_epoch,
+                last_seq,
+            } => {
+                let epoch = self.epoch.load(Ordering::Acquire);
+                let latest_seq = self.seq.load(Ordering::Acquire);
+                let events = if last_epoch != epoch || last_seq < latest_seq {
+                    let mut snap = self.delegate.local_snapshot();
+                    snap.epoch = epoch;
+                    snap.seq = latest_seq;
+                    vec![serde_json::to_value(snap).unwrap_or(serde_json::Value::Null)]
+                } else {
+                    Vec::new()
+                };
+                let _ = reply_tx.send(MeshWireMessage::SyncDelta {
+                    epoch,
+                    latest_seq,
+                    events,
+                });
             }
             MeshWireMessage::Ping { ts } => {
                 let _ = reply_tx.send(MeshWireMessage::Pong { ts });
