@@ -224,18 +224,61 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
           {installedRuntimes.length > 0 && (
             <div className="card" style={{ marginBottom: 12 }}>
               <div className="card-head">
-                <h2 className="card-title">{t(lang, "installedRuntimesTitle")}</h2>
+                <h2 className="card-title">
+                  {zh ? "Agent 平台适配与能力声明矩阵" : "Agent Runtime Adapter & Capability Matrix"}
+                </h2>
+                <span className="md-pill tabular-nums">
+                  {installedRuntimes.filter((r) => r.installed).length}/{installedRuntimes.length}{" "}
+                  {zh ? "可用" : "ready"}
+                </span>
               </div>
-              <div className="md-runtime-pills">
-                {installedRuntimes.map((rt) => (
-                  <span
-                    key={rt.id}
-                    className={`md-pill ${rt.installed ? "ok" : ""}`}
-                    title={rt.binaryPath ?? rt.id}
-                  >
-                    {rt.label} · {rt.installed ? (zh ? "就绪" : "Ready") : zh ? "未检测到" : "Missing"}
-                  </span>
-                ))}
+              <div className="rt-matrix">
+                {installedRuntimes.map((rt) => {
+                  const caps = rt.capabilities;
+                  return (
+                    <div key={rt.id} className="rt-matrix-row">
+                      <div className="rt-matrix-main">
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <strong style={{ fontSize: 12.5 }}>{rt.label}</strong>
+                          <span className="md-pill mono">{rt.kind}</span>
+                          <span className={`md-pill ${rt.installed ? "ok" : ""}`}>
+                            {rt.installed ? (zh ? "就绪" : "Ready") : zh ? "未检测到" : "Missing"}
+                          </span>
+                          {caps?.truthSource && (
+                            <span className="md-pill mono">truth:{caps.truthSource}</span>
+                          )}
+                        </div>
+                        {caps && (
+                          <div className="rt-cap-tags">
+                            <span className={`md-pill ${caps.canSpawnManaged ? "ok" : ""}`}>
+                              {caps.canSpawnManaged ? "✓" : "✕"} {zh ? "托管启动" : "Spawn"}
+                            </span>
+                            <span className={`md-pill ${caps.canResumeSession ? "ok" : ""}`}>
+                              {caps.canResumeSession ? "✓" : "✕"} {zh ? "断点恢复" : "Resume"}
+                            </span>
+                            <span className={`md-pill ${caps.supportsStructuredChat ? "ok" : ""}`}>
+                              {caps.supportsStructuredChat ? "✓" : "✕"} {zh ? "结构化对话" : "Chat"}
+                            </span>
+                            <span className={`md-pill ${caps.supportsBidirectionalAsk ? "ok" : ""}`}>
+                              {caps.supportsBidirectionalAsk ? "✓" : "✕"} {zh ? "审批回写" : "Approvals"}
+                            </span>
+                            <span className={`md-pill ${caps.supportsModelPassthrough ? "ok" : ""}`}>
+                              {caps.supportsModelPassthrough ? "✓" : "✕"} {zh ? "模型透传" : "Model"}
+                            </span>
+                            <span className={`md-pill ${caps.supportsReasoningEffort ? "ok" : ""}`}>
+                              {caps.supportsReasoningEffort ? "✓" : "✕"} {zh ? "思考强度" : "Effort"}
+                            </span>
+                          </div>
+                        )}
+                        {caps?.limitations && caps.limitations.length > 0 && (
+                          <div className="muted" style={{ fontSize: 11 }}>
+                            {caps.limitations[0]}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -305,6 +348,8 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                 <option value="gemini">Gemini CLI</option>
                 <option value="qwen">Qwen CLI</option>
                 <option value="dsh">DeepSeek Harness (dsh)</option>
+                <option value="hermes">Hermes Agent</option>
+                <option value="agy">Antigravity CLI (agy)</option>
               </select>
 
               <input

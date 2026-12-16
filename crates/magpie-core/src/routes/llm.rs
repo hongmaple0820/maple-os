@@ -176,6 +176,9 @@ pub async fn handle_models_catalog(State(state): State<AppState>) -> impl IntoRe
     }
 
     for rt in cli_runtimes {
+        if rt.adapter_kind != "cli" || rt.models.is_empty() {
+            continue;
+        }
         groups.push(json!({
             "runtime": rt.id,
             "label": rt.label,

@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from "react";
-import { GatewayPolicyCard } from "../components/GatewayPolicyCard";
 import type { AgentInstanceRecord, ApprovalAsk, DecisionAction, RunSnapshot } from "../contracts/types";
 import type { GatewayStatusPayload, HudSnapshotPayload, ScannedSessionItem } from "../lib/apiTypes";
 import { DeckClient } from "../lib/client";
@@ -22,6 +21,7 @@ export type NavTabId =
   | "bots"
   | "capabilities"
   | "devices"
+  | "gateway"
   | "usage"
   | "settings";
 
@@ -400,13 +400,49 @@ export const ControlRoomPage: React.FC<ControlRoomPageProps> = ({
         </div>
       )}
 
-        <GatewayPolicyCard
-          client={client}
-          lang={lang}
-          gatewayStatus={gatewayStatus}
-          onRefresh={onRefresh}
-          onNotice={onNotice}
-        />
+        <div className="gw-strip">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+            <strong style={{ fontSize: 12.5 }}>
+              {lang === "zh" ? "原生 MCP Gateway" : "Native MCP Gateway"}
+            </strong>
+            <span className={`md-pill ${gatewayStatus?.enabled ? "ok" : "warn"}`}>
+              {gatewayStatus
+                ? gatewayStatus.enabled
+                  ? lang === "zh"
+                    ? "内置就绪"
+                    : "Ready"
+                  : lang === "zh"
+                    ? "已停用"
+                    : "Disabled"
+                : "—"}
+            </span>
+            {gatewayStatus && (
+              <>
+                <span className="md-pill mono">POST {gatewayStatus.mcpEndpoint}</span>
+                <span className="md-pill mono">
+                  active: {gatewayStatus.policy.activeLevel} / max: {gatewayStatus.policy.maxLevel}
+                </span>
+                <span className="md-pill tabular-nums">
+                  {lang === "zh"
+                    ? `工具 ${gatewayStatus.exposedToolCount}/${gatewayStatus.totalBuiltinTools}`
+                    : `Tools ${gatewayStatus.exposedToolCount}/${gatewayStatus.totalBuiltinTools}`}
+                </span>
+                <span className="md-pill tabular-nums">
+                  {lang === "zh"
+                    ? `外部 MCP 会话 ${gatewayStatus.activeMcpSessions}`
+                    : `MCP Sessions ${gatewayStatus.activeMcpSessions}`}
+                </span>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            className="md-btn sm"
+            onClick={() => onNavigate("gateway")}
+          >
+            {lang === "zh" ? "权限策略与审计 →" : "Policy & Audit →"}
+          </button>
+        </div>
 
         <div className="card">
           <div className="card-head">

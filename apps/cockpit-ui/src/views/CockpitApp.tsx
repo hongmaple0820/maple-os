@@ -200,6 +200,10 @@ export const CockpitApp: React.FC = () => {
         setSection("devices");
         setDevicesSub("mesh");
         break;
+      case "gateway":
+        setSection("devices");
+        setDevicesSub("gateway");
+        break;
       case "bots":
         if (targetId) setFocusBotId(targetId);
         setSection("ecosystem");

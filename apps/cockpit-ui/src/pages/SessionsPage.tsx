@@ -27,6 +27,7 @@ import { jumpToSessionWindow } from "../lib/tauriBridge";
 import type { SessionStreamEvent } from "../lib/useCockpitData";
 import { FilePreviewer } from "../components/FilePreviewer";
 import { SessionGatewayToolsDrawer } from "../components/SessionGatewayToolsDrawer";
+import { SessionListRail } from "../components/SessionListRail";
 import { WorkbenchPanel } from "../components/WorkbenchPanel";
 
 interface SessionsPageProps {
@@ -509,32 +510,6 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
   const toggleGroup = (key: "active" | "recent" | "archive") =>
     setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
-  const renderSessionCard = (s: ScannedSessionItem) => {
-    const pendingCount = (asksBySession.get(s.id) ?? []).length;
-    const active = activeSession?.id === s.id;
-    return (
-      <button
-        key={s.id}
-        type="button"
-        className={`session-rail-item${active ? " active" : ""}`}
-        onClick={() => setSelectedId(s.id)}
-      >
-        <div className="session-rail-item-top">
-          <span className="session-title-small">{s.title}</span>
-          <span className={phaseBadgeClass(s.phase)}>{s.phase}</span>
-        </div>
-        <div className="session-rail-meta">
-          <span className="mono">{fmtClientLabel(s.client)}</span>
-          {s.source.kind === "mtime" && <span className="md-pill warn">mtime</span>}
-          {pendingCount > 0 && (
-            <span className="md-pill warn">{pendingCount} ask</span>
-          )}
-          <span>{fmtRelativeTime(s.updatedAt, lang)}</span>
-        </div>
-      </button>
-    );
-  };
-
   const renderTurn = (turn: ChatTurnRecord) => {
     const isUser = turn.role === "user";
     const isSystem = turn.role === "system";
@@ -603,246 +578,56 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
 
   return (
     <section className={`session-workspace${railCollapsed ? " rail-collapsed" : ""}`}>
-      <aside className="card session-rail">
-        <div className="session-rail-head">
-          <input
-            className="input-search"
-            value={searchQuery}
-            onChange={(e) => {
-              setLimit(PAGE_LIMIT);
-              setSearchQuery(e.target.value);
-            }}
-            placeholder={t(lang, "searchSessionsPlaceholder")}
-          />
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setRailCollapsed((v) => !v)}
-            title={zh ? "折叠/展开侧栏" : "Toggle rail"}
-          >
-            {railCollapsed ? "»" : "«"}
-          </button>
-        </div>
-
-        {!railCollapsed && (
-          <div style={{ display: "grid", gap: 6, marginBottom: 8 }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setShowNewForm((v) => !v)}
-            >
-              {t(lang, "newSessionBtn")}
-            </button>
-
-            <div className="row-between" style={{ gap: 6 }}>
-              <select
-                className="select"
-                value={clientFilter}
-                onChange={(e) => setClientFilter(e.target.value)}
-                style={{ flex: 1 }}
-              >
-                <option value="all">{zh ? "全部运行时" : "All Runtimes"}</option>
-                <option value="llm">Native LLM</option>
-                <option value="claude">Claude Code</option>
-                <option value="codex">Codex</option>
-                <option value="opencode">OpenCode</option>
-                <option value="gemini">Gemini CLI</option>
-                <option value="qwen">Qwen CLI</option>
-                <option value="dsh">DSH</option>
-              </select>
-              <label className="chip-toggle">
-                <input
-                  type="checkbox"
-                  checked={activeOnly}
-                  onChange={(e) => {
-                    setLimit(PAGE_LIMIT);
-                    setActiveOnly(e.target.checked);
-                  }}
-                />
-                <span>{zh ? "活跃" : "Active"}</span>
-              </label>
-            </div>
-            <span className="muted" style={{ fontSize: 11 }}>
-              {filteredResults.length} / {totalCount}
-            </span>
-          </div>
-        )}
-
-        {!railCollapsed && showNewForm && (
-          <form className="md-new-session-form" onSubmit={(e) => void handleCreateSession(e)}>
-            <label className="md-field">
-              <span>{zh ? "运行时 / 供应商" : "Runtime / Provider"}</span>
-              <select
-                className="select"
-                value={newRuntime}
-                onChange={(e) => setNewRuntime(e.target.value)}
-              >
-                <option value="llm">
-                  {zh ? "原生 LLM 对话 (自带 API)" : "Native LLM Chat"}
-                </option>
-                {llmProviders
-                  .filter((p) => p.enabled)
-                  .map((p) => (
-                    <option key={p.id} value={`llm:${p.id}`}>
-                      LLM · {p.name} ({p.defaultModel})
-                    </option>
-                  ))}
-                {installedRuntimes
-                  .filter((r) => r.kind === "cli")
-                  .map((r) => (
-                    <option key={r.id} value={r.id}>
-                      CLI · {r.label} {r.installed ? "✓" : "(not detected)"}
-                    </option>
-                  ))}
-              </select>
-            </label>
-
-            {newRuntime === "llm" && llmProviders.length > 0 && (
-              <label className="md-field">
-                <span>{zh ? "LLM 供应商" : "Provider"}</span>
-                <select
-                  className="select"
-                  value={newProviderId}
-                  onChange={(e) => setNewProviderId(e.target.value)}
-                >
-                  {llmProviders
-                    .filter((p) => p.enabled)
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.kind})
-                      </option>
-                    ))}
-                </select>
-              </label>
-            )}
-
-            <label className="md-field">
-              <span>{zh ? "模型（可选覆盖）" : "Model Override (optional)"}</span>
-              <input
-                className="input"
-                value={newModel}
-                onChange={(e) => setNewModel(e.target.value)}
-                placeholder={zh ? "如 gpt-4.1 / claude-sonnet-4-5" : "e.g. gpt-4.1"}
-              />
-            </label>
-
-            <label className="md-field">
-              <span>{zh ? "思考强度" : "Reasoning Effort"}</span>
-              <select
-                className="select"
-                value={newEffort}
-                onChange={(e) => setNewEffort(e.target.value)}
-              >
-                <option value="">{zh ? "默认" : "Default"}</option>
-                <option value="low">low</option>
-                <option value="medium">medium</option>
-                <option value="high">high</option>
-              </select>
-            </label>
-
-            <label className="md-field">
-              <span>{zh ? "工作目录" : "Project Path"}</span>
-              <input
-                className="input"
-                value={newProjectPath}
-                onChange={(e) => setNewProjectPath(e.target.value)}
-                placeholder="E:\path\to\workspace"
-              />
-            </label>
-
-            <label className="md-field">
-              <span>{zh ? "会话标题（可选）" : "Title (optional)"}</span>
-              <input
-                className="input"
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder={zh ? "新任务对话" : "New session title"}
-              />
-            </label>
-
-            <label className="md-field">
-              <span>{zh ? "首条指令（可选）" : "Initial Prompt (optional)"}</span>
-              <textarea
-                className="input"
-                rows={2}
-                value={newPrompt}
-                onChange={(e) => setNewPrompt(e.target.value)}
-                placeholder={zh ? "创建后立即发送…" : "Send immediately after creating…"}
-              />
-            </label>
-
-            <div style={{ display: "flex", gap: 6 }}>
-              <button type="submit" className="btn btn-primary" disabled={creatingSession}>
-                {creatingSession ? "…" : zh ? "创建并打开" : "Create & Open"}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setShowNewForm(false)}
-              >
-                {zh ? "取消" : "Cancel"}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {!railCollapsed && (
-          <div className="session-rail-scroll">
-            <button
-              type="button"
-              className="group-header"
-              onClick={() => toggleGroup("active")}
-            >
-              <span>
-                {openGroups.active ? "▾" : "▸"} {t(lang, "groupActiveWaiting")}
-              </span>
-              <span className="md-pill">{grouped.active.length}</span>
-            </button>
-            {openGroups.active && grouped.active.map(renderSessionCard)}
-
-            <button
-              type="button"
-              className="group-header"
-              onClick={() => toggleGroup("recent")}
-            >
-              <span>
-                {openGroups.recent ? "▾" : "▸"} {t(lang, "groupRecent24h")}
-              </span>
-              <span className="md-pill">{grouped.recent.length}</span>
-            </button>
-            {openGroups.recent && grouped.recent.map(renderSessionCard)}
-
-            <button
-              type="button"
-              className="group-header"
-              onClick={() => toggleGroup("archive")}
-            >
-              <span>
-                {openGroups.archive ? "▾" : "▸"} {t(lang, "groupArchive")}
-              </span>
-              <span className="md-pill">{grouped.archive.length}</span>
-            </button>
-            {openGroups.archive && grouped.archive.map(renderSessionCard)}
-
-            {filteredResults.length < totalCount && (
-              <button
-                type="button"
-                className="btn"
-                style={{ width: "100%", marginTop: 8 }}
-                onClick={() => setLimit((n) => n + PAGE_LIMIT)}
-              >
-                {t(lang, "loadMore")} ({filteredResults.length}/{totalCount})
-              </button>
-            )}
-
-            {filteredResults.length === 0 && (
-              <div className="empty-box" style={{ padding: 20 }}>
-                <p>{t(lang, "noSessions")}</p>
-              </div>
-            )}
-          </div>
-        )}
-      </aside>
+      <SessionListRail
+        lang={lang}
+        railCollapsed={railCollapsed}
+        onToggleCollapse={() => setRailCollapsed((v) => !v)}
+        searchQuery={searchQuery}
+        onSearchQueryChange={(q) => {
+          setLimit(PAGE_LIMIT);
+          setSearchQuery(q);
+        }}
+        clientFilter={clientFilter}
+        onClientFilterChange={setClientFilter}
+        activeOnly={activeOnly}
+        onActiveOnlyChange={(checked) => {
+          setLimit(PAGE_LIMIT);
+          setActiveOnly(checked);
+        }}
+        showNewForm={showNewForm}
+        onToggleNewForm={() => setShowNewForm((v) => !v)}
+        newDraft={{
+          runtime: newRuntime,
+          providerId: newProviderId,
+          model: newModel,
+          effort: newEffort,
+          title: newTitle,
+          projectPath: newProjectPath,
+          prompt: newPrompt,
+        }}
+        onNewDraftChange={(patch) => {
+          if (patch.runtime !== undefined) setNewRuntime(patch.runtime);
+          if (patch.providerId !== undefined) setNewProviderId(patch.providerId);
+          if (patch.model !== undefined) setNewModel(patch.model);
+          if (patch.effort !== undefined) setNewEffort(patch.effort);
+          if (patch.title !== undefined) setNewTitle(patch.title);
+          if (patch.projectPath !== undefined) setNewProjectPath(patch.projectPath);
+          if (patch.prompt !== undefined) setNewPrompt(patch.prompt);
+        }}
+        creatingSession={creatingSession}
+        onCreateSession={(e) => void handleCreateSession(e)}
+        llmProviders={llmProviders}
+        installedRuntimes={installedRuntimes}
+        grouped={grouped}
+        openGroups={openGroups}
+        onToggleGroup={toggleGroup}
+        filteredCount={filteredResults.length}
+        totalCount={totalCount}
+        activeSessionId={activeSession?.id ?? null}
+        asksBySession={asksBySession}
+        onSelectSession={setSelectedId}
+        onLoadMore={() => setLimit((n) => n + PAGE_LIMIT)}
+      />
 
       <div className="card session-main">
         {!activeSession ? (

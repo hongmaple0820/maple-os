@@ -586,14 +586,26 @@ export interface AgentInstanceSpawnPayload {
   reasoningEffort?: string | null;
 }
 
+export interface RuntimeCapabilities {
+  canSpawnManaged: boolean;
+  canResumeSession: boolean;
+  supportsStructuredChat: boolean;
+  supportsBidirectionalAsk: boolean;
+  supportsModelPassthrough: boolean;
+  supportsReasoningEffort: boolean;
+  truthSource: string;
+  limitations?: string[];
+}
+
 export interface InstalledRuntimeInfo {
   id: string;
   label: string;
-  kind: "cli" | "llm";
+  kind: "cli" | "llm" | "mcp";
   installed: boolean;
   binaryPath?: string | null;
   defaultModel?: string | null;
   models: string[];
+  capabilities?: RuntimeCapabilities;
 }
 
 export interface LlmProviderUpsertPayload {

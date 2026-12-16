@@ -240,16 +240,23 @@ pub async fn handle_list_runtimes(State(state): State<AppState>) -> impl IntoRes
         .await
         .unwrap_or_default();
     let providers = state.storage.list_llm_providers().unwrap_or_default();
+    let gw_policy = crate::mcp_gateway::load_gateway_policy(&state.storage);
     let mut runtimes = Vec::new();
     for c in clis {
+        let installed = if c.adapter_kind == "mcp" {
+            gw_policy.enabled
+        } else {
+            c.installed
+        };
         runtimes.push(json!({
             "id": c.id,
             "label": c.label,
-            "kind": "cli",
-            "installed": c.installed,
+            "kind": c.adapter_kind,
+            "installed": installed,
             "binaryPath": c.binary_path,
             "defaultModel": c.default_model,
             "models": c.models,
+            "capabilities": c.capabilities,
         }));
     }
     for p in providers {
@@ -264,6 +271,18 @@ pub async fn handle_list_runtimes(State(state): State<AppState>) -> impl IntoRes
             "binaryPath": serde_json::Value::Null,
             "defaultModel": p.default_model,
             "models": p.models,
+            "capabilities": {
+                "canSpawnManaged": false,
+                "canResumeSession": true,
+                "supportsStructuredChat": true,
+                "supportsBidirectionalAsk": true,
+                "supportsModelPassthrough": true,
+                "supportsReasoningEffort": true,
+                "truthSource": "events",
+                "limitations": [
+                    "Direct API chat track; local tool execution runs through MapleOS Gateway approval fence"
+                ]
+            },
         }));
     }
     Json(json!({ "at": now_ms(), "runtimes": runtimes }))

@@ -1586,5 +1586,42 @@
   }
 }
 
+/* MVP-1 Wrap-up: Compact Gateway Strip & Runtime Capability Matrix */
+.gw-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.rt-matrix {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 8px;
+}
+
+.rt-matrix-row {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--card-2);
+  border: 1px solid var(--line);
+}
+
+.rt-matrix-main {
+  display: grid;
+  gap: 6px;
+}
+
+.rt-cap-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
 
 
