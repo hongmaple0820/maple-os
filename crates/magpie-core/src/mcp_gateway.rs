@@ -478,6 +478,36 @@ pub fn builtin_tool_specs() -> Vec<GatewayToolSpec> {
                 }
             }),
         },
+        GatewayToolSpec {
+            name: "maple_list_workflows".to_string(),
+            description: "List the 5 built-in MapleOS governed workflows and SCALE Engine adapter status.".to_string(),
+            required_level: PermissionLevel::Readonly,
+            default_risk: RiskLevel::Low,
+            input_schema: json!({
+                "type": "object",
+                "properties": {}
+            }),
+        },
+        GatewayToolSpec {
+            name: "maple_launch_workflow".to_string(),
+            description: "Launch one of the 5 built-in MapleOS workflows into an orchestrated DAG run with SCALE governance gates (approval-gated).".to_string(),
+            required_level: PermissionLevel::Execute,
+            default_risk: RiskLevel::Medium,
+            input_schema: json!({
+                "type": "object",
+                "required": ["workflowId", "objective"],
+                "properties": {
+                    "workflowId": {
+                        "type": "string",
+                        "enum": ["software-delivery", "research-analysis", "personal-task", "multi-device-collab", "agent-governance"]
+                    },
+                    "objective": { "type": "string" },
+                    "projectId": { "type": "string" },
+                    "defaultRuntime": { "type": "string" },
+                    "autoStart": { "type": "boolean" }
+                }
+            }),
+        },
     ]
 }
 
@@ -1170,6 +1200,65 @@ async fn execute_native_tool(
                     GatewayCallError::new(st, "SEND_FAILED", msg)
                 })?;
             Ok(serde_json::to_string_pretty(&stored).unwrap_or_else(|_| "{}".to_string()))
+        }
+        "maple_list_workflows" => {
+            let workflows = crate::scale_workflow::builtin_core_workflows();
+            let scale_status = crate::scale_workflow::probe_scale_status().await;
+            let out = json!({
+                "count": workflows.len(),
+                "workflows": workflows,
+                "scaleAdapter": scale_status,
+            });
+            Ok(serde_json::to_string_pretty(&out).unwrap_or_else(|_| out.to_string()))
+        }
+        "maple_launch_workflow" => {
+            let workflow_id = args
+                .get("workflowId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_ARGUMENTS",
+                        "workflowId is required",
+                    )
+                })?
+                .to_string();
+            let objective = args
+                .get("objective")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_ARGUMENTS",
+                        "objective is required",
+                    )
+                })?
+                .to_string();
+            let launch_req = crate::scale_workflow::LaunchWorkflowRequest {
+                workflow_id,
+                objective,
+                project_id: args
+                    .get("projectId")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                default_runtime: args
+                    .get("defaultRuntime")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                default_provider_id: None,
+                default_model: None,
+                use_worktree: args.get("useWorktree").and_then(|v| v.as_bool()),
+                auto_start: args.get("autoStart").and_then(|v| v.as_bool()),
+                run_scale_gate_check: Some(false),
+            };
+            let outcome = crate::scale_workflow::launch_builtin_workflow(state, launch_req)
+                .await
+                .map_err(|e| GatewayCallError::new(StatusCode::BAD_REQUEST, "WORKFLOW_LAUNCH_FAILED", e))?;
+            Ok(serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".to_string()))
         }
         other => Err(GatewayCallError::new(
             StatusCode::NOT_FOUND,

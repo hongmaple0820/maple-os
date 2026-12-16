@@ -75,6 +75,24 @@ pub struct GatewayToolInvocationRecord {
     pub updated_at: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowEvidenceRecord {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_id: Option<String>,
+    pub source: String,
+    pub gate: String,
+    pub status: String,
+    pub passed: bool,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details_json: Option<String>,
+    pub created_at: u64,
+}
+
 /// Thread-safe SQLite WAL storage backing sessions, monotonic approval fences, settings, and messages.
 pub struct Storage {
     conn: Mutex<Connection>,
@@ -340,6 +358,22 @@ impl Storage {
 
              CREATE INDEX IF NOT EXISTS idx_gateway_tool_invocations_session
                ON gateway_tool_invocations (session_id, created_at);
+
+             CREATE TABLE IF NOT EXISTS workflow_evidence (
+               id           TEXT PRIMARY KEY,
+               run_id       TEXT,
+               workflow_id  TEXT,
+               source       TEXT NOT NULL,
+               gate         TEXT NOT NULL,
+               status       TEXT NOT NULL,
+               passed       INTEGER NOT NULL CHECK (passed IN (0, 1)),
+               summary      TEXT NOT NULL,
+               details_json TEXT,
+               created_at   INTEGER NOT NULL
+             );
+
+             CREATE INDEX IF NOT EXISTS idx_workflow_evidence_run
+               ON workflow_evidence (run_id, created_at);
 
              CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(
                session_id UNINDEXED,
@@ -2466,6 +2500,76 @@ impl Storage {
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([lim], Self::row_to_gateway_tool_invocation)
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn insert_workflow_evidence(&self, rec: &WorkflowEvidenceRecord) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT OR REPLACE INTO workflow_evidence (
+                id, run_id, workflow_id, source, gate, status, passed, summary, details_json, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                rec.id,
+                rec.run_id,
+                rec.workflow_id,
+                rec.source,
+                rec.gate,
+                rec.status,
+                if rec.passed { 1i64 } else { 0i64 },
+                rec.summary,
+                rec.details_json,
+                rec.created_at as i64,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn row_to_workflow_evidence(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkflowEvidenceRecord> {
+        Ok(WorkflowEvidenceRecord {
+            id: r.get(0)?,
+            run_id: r.get(1)?,
+            workflow_id: r.get(2)?,
+            source: r.get(3)?,
+            gate: r.get(4)?,
+            status: r.get(5)?,
+            passed: r.get::<_, i64>(6)? != 0,
+            summary: r.get(7)?,
+            details_json: r.get(8)?,
+            created_at: r.get::<_, i64>(9)?.max(0) as u64,
+        })
+    }
+
+    pub fn list_workflow_evidence(
+        &self,
+        run_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<WorkflowEvidenceRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let lim = limit.clamp(1, 200) as i64;
+        if let Some(rid) = run_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, run_id, workflow_id, source, gate, status, passed, summary, details_json, created_at
+                     FROM workflow_evidence WHERE run_id = ?1
+                     ORDER BY created_at DESC LIMIT ?2",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![rid, lim], Self::row_to_workflow_evidence)
+                .map_err(|e| e.to_string())?;
+            return Ok(rows.flatten().collect());
+        }
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, run_id, workflow_id, source, gate, status, passed, summary, details_json, created_at
+                 FROM workflow_evidence ORDER BY created_at DESC LIMIT ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([lim], Self::row_to_workflow_evidence)
             .map_err(|e| e.to_string())?;
         Ok(rows.flatten().collect())
     }

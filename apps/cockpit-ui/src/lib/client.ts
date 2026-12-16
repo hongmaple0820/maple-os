@@ -21,6 +21,7 @@ import type {
   CheckpointItem,
   CollabMessage,
   CollabTask,
+  CoreWorkflowDefinition,
   CreateAutomationPayload,
   CreateCollabRunPayload,
   CreateCollabTaskPayload,
@@ -53,6 +54,7 @@ import type {
   IntelDealsPayload,
   IntelResetsPayload,
   LaunchedCliProcessItem,
+  LaunchWorkflowPayload,
   LlmProviderUpsertPayload,
   McpServerEntry,
   MemoryRevision,
@@ -71,6 +73,7 @@ import type {
   ProjectCreatePayload,
   PtySessionItem,
   RunSnapshot,
+  ScaleAdapterStatus,
   SessionChatPayload,
   SessionModelPayload,
   SessionSearchParams,
@@ -83,6 +86,7 @@ import type {
   UsageSeriesPayload,
   WearableFramePayload,
   WorkbenchStatusPayload,
+  WorkflowEvidenceRecord,
   WorktreeItem,
 } from "./apiTypes";
 
@@ -1148,6 +1152,69 @@ export class DeckClient {
     return this.request<{ ok: boolean; at: number; preview: FilePreviewPayload }>(
       `/api/files/preview?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
     );
+  }
+
+  listWorkflowTemplates(includeScalePresets = false): Promise<{
+    at: number;
+    count: number;
+    workflows: CoreWorkflowDefinition[];
+    scaleAdapter: ScaleAdapterStatus;
+    scalePresets?: unknown;
+  }> {
+    const qs = includeScalePresets ? "?includeScalePresets=true" : "";
+    return this.request(`/api/workflows/templates${qs}`);
+  }
+
+  launchWorkflow(body: LaunchWorkflowPayload): Promise<{
+    ok: boolean;
+    workflow: CoreWorkflowDefinition;
+    snapshot: RunSnapshot;
+    evidence: WorkflowEvidenceRecord;
+    scaleGateSummary?: unknown;
+  }> {
+    return this.request("/api/workflows/launch", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  inspectScaleGates(
+    dir: string,
+    profile?: string
+  ): Promise<{ ok: boolean; at: number; report: Record<string, unknown> }> {
+    const params = new URLSearchParams({ dir });
+    if (profile) params.set("profile", profile);
+    return this.request(`/api/workflows/scale/gates?${params.toString()}`);
+  }
+
+  runScalePreflight(body: {
+    projectDir: string;
+    preflightProfile?: string;
+    runId?: string;
+    workflowId?: string;
+  }): Promise<{
+    ok: boolean;
+    passed: boolean;
+    result: Record<string, unknown>;
+    evidence: WorkflowEvidenceRecord;
+  }> {
+    return this.request("/api/workflows/scale/preflight", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  listWorkflowEvidence(params?: {
+    runId?: string;
+    dir?: string;
+    limit?: number;
+  }): Promise<{ at: number; count: number; evidence: WorkflowEvidenceRecord[] }> {
+    const qs = new URLSearchParams();
+    if (params?.runId) qs.set("runId", params.runId);
+    if (params?.dir) qs.set("dir", params.dir);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request(`/api/workflows/evidence${suffix}`);
   }
 
   ptyWsUrl(id: string, offset = 0): string {

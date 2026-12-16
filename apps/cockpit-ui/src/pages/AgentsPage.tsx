@@ -14,6 +14,7 @@ import type {
 import { DeckClient } from "../lib/client";
 import { fmtClientLabel, fmtRelativeTime } from "../lib/format";
 import { t, type Lang } from "../lib/i18n";
+import { WorkflowsCenter } from "../components/WorkflowsCenter";
 import { CollabPage } from "./CollabPage";
 
 interface AgentsPageProps {
@@ -33,7 +34,7 @@ interface AgentsPageProps {
   onNotice: (msg: string) => void;
 }
 
-export type AgentTab = "collab" | "instances" | "definitions";
+export type AgentTab = "workflows" | "collab" | "instances" | "definitions";
 
 export const AgentsPage: React.FC<AgentsPageProps> = ({
   client,
@@ -46,16 +47,18 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
   installedRuntimes = [],
   modelCatalog = [],
   llmProviders = [],
-  initialTab = "collab",
+  initialTab = "workflows",
   initialRunId,
   onRefreshAgents,
   onNotice,
 }) => {
   const zh = lang === "zh";
-  const [tab, setTab] = useState<AgentTab>(initialTab);
+  const [tab, setTab] = useState<AgentTab>(initialRunId ? "collab" : initialTab);
+  const [focusedRunId, setFocusedRunId] = useState<string | null>(initialRunId ?? null);
 
   useEffect(() => {
     if (initialRunId) {
+      setFocusedRunId(initialRunId);
       setTab("collab");
     }
   }, [initialRunId]);
@@ -182,6 +185,13 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
       <div className="tab-strip">
         <button
           type="button"
+          className={`md-btn sm ${tab === "workflows" ? "primary" : ""}`}
+          onClick={() => setTab("workflows")}
+        >
+          {zh ? "内置工作流与治理 (5)" : "Built-In Workflows (5)"}
+        </button>
+        <button
+          type="button"
           className={`md-btn sm ${tab === "collab" ? "primary" : ""}`}
           onClick={() => setTab("collab")}
         >
@@ -203,6 +213,22 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
         </button>
       </div>
 
+      {tab === "workflows" && (
+        <WorkflowsCenter
+          client={client}
+          lang={lang}
+          projects={projects}
+          installedRuntimes={installedRuntimes}
+          llmProviders={llmProviders}
+          onWorkflowLaunched={(runId) => {
+            setFocusedRunId(runId);
+            setTab("collab");
+          }}
+          onRefresh={onRefreshAgents}
+          onNotice={onNotice}
+        />
+      )}
+
       {tab === "collab" && (
         <CollabPage
           client={client}
@@ -213,7 +239,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
           installedRuntimes={installedRuntimes}
           modelCatalog={modelCatalog}
           llmProviders={llmProviders}
-          initialRunId={initialRunId}
+          initialRunId={focusedRunId}
           onRefresh={onRefreshAgents}
           onNotice={onNotice}
         />

@@ -13,6 +13,7 @@ pub mod sessions;
 pub mod system;
 pub mod usage;
 pub mod workbench;
+pub mod workflows;
 
 use axum::routing::{delete, get, post};
 use axum::Router;
@@ -320,6 +321,31 @@ pub fn protected_router() -> Router<AppState> {
         )
         .route("/api/files/tree", get(files::handle_files_tree))
         .route("/api/files/preview", get(files::handle_files_preview))
+        .route(
+            "/api/workflows/templates",
+            get(workflows::handle_list_workflow_templates),
+        )
+        .route(
+            "/api/workflows/launch",
+            post(workflows::handle_launch_workflow),
+        )
+        .route(
+            "/api/workflows/scale/status",
+            get(workflows::handle_scale_status),
+        )
+        .route(
+            "/api/workflows/scale/gates",
+            get(workflows::handle_scale_gates),
+        )
+        .route(
+            "/api/workflows/scale/preflight",
+            post(workflows::handle_scale_preflight),
+        )
+        .route(
+            "/api/workflows/evidence",
+            get(workflows::handle_list_workflow_evidence)
+                .post(workflows::handle_record_workflow_evidence),
+        )
         .route(
             "/api/plugins/audit",
             get(capabilities::handle_plugin_audit_log),

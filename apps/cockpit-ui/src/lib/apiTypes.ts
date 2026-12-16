@@ -913,6 +913,68 @@ export interface FilePreviewPayload {
   note?: string | null;
 }
 
+export interface CoreWorkflowStep {
+  key: string;
+  title: string;
+  titleZh: string;
+  role: string;
+  specMd: string;
+  deps: string[];
+  requiresGate: boolean;
+  gateStages: string[];
+}
+
+export interface CoreWorkflowDefinition {
+  id: string;
+  name: string;
+  nameZh: string;
+  category: string;
+  description: string;
+  descriptionZh: string;
+  collabMode: CollabMode;
+  scalePresetRef: string;
+  governanceGates: string[];
+  defaultUseWorktree: boolean;
+  defaultMaxConcurrency: number;
+  steps: CoreWorkflowStep[];
+}
+
+export interface ScaleAdapterStatus {
+  at: number;
+  available: boolean;
+  invocationKind: string;
+  cliPath?: string | null;
+  version?: string | null;
+  commit?: string | null;
+  presetCount?: number | null;
+  error?: string | null;
+}
+
+export interface WorkflowEvidenceRecord {
+  id: string;
+  runId?: string | null;
+  workflowId?: string | null;
+  source: string;
+  gate: string;
+  status: string;
+  passed: boolean;
+  summary: string;
+  detailsJson?: string | null;
+  createdAt: number;
+}
+
+export interface LaunchWorkflowPayload {
+  workflowId: string;
+  objective: string;
+  projectId?: string;
+  defaultRuntime?: string;
+  defaultProviderId?: string;
+  defaultModel?: string;
+  useWorktree?: boolean;
+  autoStart?: boolean;
+  runScaleGateCheck?: boolean;
+}
+
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,

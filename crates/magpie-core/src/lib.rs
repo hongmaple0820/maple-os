@@ -6,6 +6,7 @@ pub mod mcp_gateway;
 pub mod migration;
 pub mod risk;
 pub mod routes;
+pub mod scale_workflow;
 pub mod secrets;
 pub mod server;
 pub mod storage;
