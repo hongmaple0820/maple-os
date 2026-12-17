@@ -136,7 +136,24 @@ if (html) {
 }
 
 // 7. Zero typo hits (黄枫 / huangmaple) across repo text files & AGPL-3.0 clean-room code scan
-const SKIP_DIRS = new Set([".git", "node_modules", "dist", "coverage", "target", "gen"]);
+const SKIP_DIRS = new Set([
+  ".git",
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  "target",
+  "gen",
+  ".gradle",
+  ".dart_tool",
+  ".kotlin",
+  ".cxx",
+  "Pods",
+  "DerivedData",
+]);
+const BINARY_EXT_RE =
+  /\.(jpg|jpeg|png|webp|gif|ico|woff2?|ttf|otf|exe|dll|so|dylib|a|o|obj|lib|pdb|sqlite|db|apk|aab|jar|dex|class|dill|zip|tar|gz|7z|msi|dmg|deb|AppImage|bin|onnx|wav|mp3|ogg|webm|mov|mp4|pdf)$/i;
+const MAX_SCAN_FILE_BYTES = 10 * 1024 * 1024;
 function walk(dir) {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -150,8 +167,9 @@ function walk(dir) {
 
 for (const file of walk(root)) {
   const rel = relative(root, file).replace(/\\/g, "/");
-  if (/\.(jpg|jpeg|png|webp|gif|ico|woff2?|ttf|exe|dll|sqlite|db)$/i.test(rel)) continue;
+  if (BINARY_EXT_RE.test(rel)) continue;
   if (rel === "scripts/check-compliance.mjs") continue;
+  if (statSync(file).size > MAX_SCAN_FILE_BYTES) continue;
   const content = readFileSync(file, "utf8");
   if (content.includes("黄枫") || /huangmaple/i.test(content)) {
     errors.push(`Typo hit ("黄枫" / "huangmaple") found in ${rel}`);

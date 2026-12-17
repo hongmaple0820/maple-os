@@ -87,7 +87,7 @@ async fn workstation_v2_routes_fts5_flags_supervisor_and_sse_replay() {
     let (h_st, h_json) = http_call(port, "GET", "/api/health", Some(&tok), None).await;
     assert_eq!(h_st, 200);
     assert_eq!(h_json["ok"], true);
-    assert_eq!(h_json["version"], "2.0.0");
+    assert_eq!(h_json["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(h_json["environmentId"], "env_v2_01");
     assert_eq!(h_json["hostLabel"], "V2-HOST");
 

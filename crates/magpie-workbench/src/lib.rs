@@ -74,7 +74,7 @@ impl DeckPlugin for LazyWorkbenchPlugin {
                 en: "T3 Lazy Workbench (PTY / Worktree / Hidden Checkpoints)".to_string(),
                 zh: "T3 按需工作台 (真终端 / 并发舱 / 隐藏检查点)".to_string(),
             },
-            version: "2.0.0".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
             tier: PluginTier::BuiltinCrate,
             runtime: None,
             activation_events: vec!["onCommand:workbench.open".to_string()],
