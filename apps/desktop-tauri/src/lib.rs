@@ -767,6 +767,12 @@ async fn start_or_attach_daemon() -> Result<(u16, String, Option<RunningDaemon>)
     }
 }
 
+/// Single expansion point for `tauri::generate_context!()` so macOS debug/test builds
+/// do not emit duplicate `_EMBED_INFO_PLIST` linker symbols across `run` and `run_selftest_chrome`.
+fn build_tauri_context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
 fn run_selftest_chrome() {
     let builder = tauri::Builder::default().setup(|app| {
         let hud_cfg = app
@@ -840,7 +846,7 @@ fn run_selftest_chrome() {
         Ok(())
     });
 
-    match builder.build(tauri::generate_context!()) {
+    match builder.build(build_tauri_context()) {
         Ok(app) => app.run(|_, _| {}),
         Err(e) => {
             eprintln!("selftest-chrome failed to build Tauri app: {e}");
@@ -967,7 +973,7 @@ pub fn run() {
             }
         });
 
-    let app = match builder.build(tauri::generate_context!()) {
+    let app = match builder.build(build_tauri_context()) {
         Ok(app) => app,
         Err(e) => {
             report_fatal_startup(&format!("Failed to initialize MapleOS window shell: {e}"));

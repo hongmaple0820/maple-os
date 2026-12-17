@@ -29,15 +29,19 @@ pub fn score_window_candidate(
         return 0;
     }
 
-    let proj_base = Path::new(project_path)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
+    let norm_proj = project_path
+        .trim()
+        .replace('\\', "/")
+        .trim_end_matches('/')
         .to_ascii_lowercase();
-    let norm_proj = project_path.replace('\\', "/").to_ascii_lowercase();
+    let proj_base = norm_proj
+        .rsplit('/')
+        .next()
+        .filter(|seg| !seg.is_empty() && !seg.ends_with(':'))
+        .unwrap_or("");
 
     let mut score = 0_u32;
-    if !proj_base.is_empty() && title_low.contains(&proj_base) {
+    if !proj_base.is_empty() && title_low.contains(proj_base) {
         score += 60;
     }
     if !norm_proj.is_empty() && title_low.replace('\\', "/").contains(&norm_proj) {
@@ -303,8 +307,16 @@ mod tests {
             r"E:\project\maple\magpie-deck",
         );
 
+        let s_unix = score_window_candidate(
+            "maple-os - Visual Studio Code",
+            "Code.exe",
+            "codex",
+            "/home/dev/maple-os/",
+        );
+
         assert!(s_ide >= 80);
         assert!(s_term >= 70);
+        assert!(s_unix >= 80);
         assert_eq!(s_other, 0);
         assert_eq!(s_self, 0);
     }

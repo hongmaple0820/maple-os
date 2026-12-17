@@ -60,11 +60,31 @@ jobs:
       - name: Install cockpit-ui dependencies & build frontend
         run: npm --prefix apps/cockpit-ui ci && npm --prefix apps/cockpit-ui run build
 
+      - name: Resolve platform bundle targets
+        id: bundle-targets
+        shell: bash
+        run: |
+          if [ "${{ matrix.is_windows }}" = "true" ]; then
+            APP_VERSION="$(node -p "JSON.parse(require('fs').readFileSync('apps/desktop-tauri/tauri.conf.json','utf8')).version")"
+            if [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "bundles=nsis,msi" >> "$GITHUB_OUTPUT"
+            else
+              echo "Skipping MSI for pre-release version ${APP_VERSION} (WiX requires numeric-only identifiers); building NSIS installer + portable ZIP."
+              echo "bundles=nsis" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            echo "bundles=dmg" >> "$GITHUB_OUTPUT"
+          else
+            echo "bundles=deb,appimage" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Tauri 2 native installers
         uses: tauri-apps/tauri-action@v0
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         with:
           projectPath: apps/desktop-tauri
-          args: --target ${{ matrix.target }}
+          args: --target ${{ matrix.target }} --bundles ${{ steps.bundle-targets.outputs.bundles }}
 
       - name: Build standalone magpie-deckd daemon binary
         run: cargo build --release --bin magpie-deckd --target ${{ matrix.target }}
@@ -84,6 +104,7 @@ jobs:
             cp "target/${{ matrix.target }}/release/magpie-deck.exe" LICENSE THIRD-PARTY-NOTICES.md portable_tmp/
             (cd portable_tmp && 7z a "../artifacts/MapleOS-${{ github.ref_name }}-win-x64-portable.zip" .)
           fi
+          ls -lh artifacts/
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -110,6 +131,7 @@ jobs:
       - name: Publish GitHub Release with exact signing status notice
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist/*
           body: |
             ## MapleOS (${{ github.ref_name }})
