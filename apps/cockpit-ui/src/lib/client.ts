@@ -95,6 +95,9 @@ import type {
   UpsertBotPayload,
   UpsertPetBindingPayload,
   UsageSeriesPayload,
+  VoiceBackendConfigResponse,
+  VoiceBackendConfigUpdate,
+  VoiceSttOutcome,
   WearableFramePayload,
   WorkbenchStatusPayload,
   WorkflowEvidenceRecord,
@@ -530,6 +533,75 @@ export class DeckClient {
       method: "POST",
       body: JSON.stringify(body ?? {}),
     });
+  }
+
+  getVoiceCapabilities(): Promise<VoiceBackendConfigResponse> {
+    return this.request<VoiceBackendConfigResponse>("/api/voice/capabilities");
+  }
+
+  getVoiceConfig(): Promise<VoiceBackendConfigResponse> {
+    return this.request<VoiceBackendConfigResponse>("/api/voice/config");
+  }
+
+  saveVoiceConfig(body: VoiceBackendConfigUpdate): Promise<VoiceBackendConfigResponse> {
+    return this.request<VoiceBackendConfigResponse>("/api/voice/config", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  async transcribeVoiceAudio(audioBlob: Blob, language?: string): Promise<VoiceSttOutcome> {
+    const qs = language ? `?language=${encodeURIComponent(language)}` : "";
+    const res = await fetch(`${this.baseUrl}/api/voice/stt${qs}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        "Content-Type": audioBlob.type || "audio/wav",
+      },
+      body: audioBlob,
+    });
+    const text = await res.text();
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      // non-json error
+    }
+    if (!res.ok) {
+      throw new Error(String(parsed.error || `STT HTTP ${res.status}: ${text}`));
+    }
+    return parsed as unknown as VoiceSttOutcome;
+  }
+
+  async synthesizeVoiceSpeech(body: {
+    text: string;
+    petId?: string;
+    voice?: string;
+    speed?: number;
+  }): Promise<{ blob: Blob; provider: string; durationMs: number }> {
+    const res = await fetch(`${this.baseUrl}/api/voice/tts`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      let msg = `TTS HTTP ${res.status}: ${errText}`;
+      try {
+        const parsed = JSON.parse(errText) as { error?: string };
+        if (parsed.error) msg = parsed.error;
+      } catch {
+        // keep raw
+      }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const provider = res.headers.get("x-maple-tts-provider") || "backend";
+    const durationMs = Number(res.headers.get("x-maple-tts-duration-ms") || "0") || 0;
+    return { blob, provider, durationMs };
   }
 
   installExternalPlugin(sourceDir: string): Promise<{ ok: boolean; plugin: PluginHealth }> {

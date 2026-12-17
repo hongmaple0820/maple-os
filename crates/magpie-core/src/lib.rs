@@ -11,3 +11,4 @@ pub mod scale_workflow;
 pub mod secrets;
 pub mod server;
 pub mod storage;
+pub mod voice_backend;

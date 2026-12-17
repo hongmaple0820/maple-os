@@ -1125,6 +1125,92 @@ export interface GatewaySkillsInstallResponse {
   installed: string[];
 }
 
+export type VoiceSttProvider = "whisper-cli" | "openai-compatible" | "browser";
+export type VoiceTtsProvider = "openai-compatible" | "piper-cli" | "browser";
+
+export interface VoiceBackendConfig {
+  sttProvider: VoiceSttProvider | string;
+  whisperBinPath: string;
+  whisperModelPath: string;
+  whisperLanguage: string;
+  whisperUseGpu: boolean;
+  sttBaseUrl: string;
+  sttModel: string;
+  sttApiKeyConfigured: boolean;
+
+  ttsProvider: VoiceTtsProvider | string;
+  ttsBaseUrl: string;
+  ttsModel: string;
+  ttsVoice: string;
+  ttsSpeed: number;
+  ttsApiKeyConfigured: boolean;
+  piperBinPath: string;
+  piperModelPath: string;
+
+  vadSilenceMs: number;
+  vadThreshold: number;
+}
+
+export interface VoiceBackendConfigUpdate {
+  sttProvider?: VoiceSttProvider | string;
+  whisperBinPath?: string;
+  whisperModelPath?: string;
+  whisperLanguage?: string;
+  whisperUseGpu?: boolean;
+  sttBaseUrl?: string;
+  sttModel?: string;
+  sttApiKey?: string;
+  clearSttApiKey?: boolean;
+
+  ttsProvider?: VoiceTtsProvider | string;
+  ttsBaseUrl?: string;
+  ttsModel?: string;
+  ttsVoice?: string;
+  ttsSpeed?: number;
+  ttsApiKey?: string;
+  clearTtsApiKey?: boolean;
+  piperBinPath?: string;
+  piperModelPath?: string;
+
+  vadSilenceMs?: number;
+  vadThreshold?: number;
+}
+
+export interface VoiceBackendCapabilities {
+  sttProvider: string;
+  ttsProvider: string;
+  whisperCliFound: boolean;
+  whisperCliPath?: string | null;
+  whisperModelExists: boolean;
+  whisperReady: boolean;
+  openaiSttReady: boolean;
+  activeSttReady: boolean;
+
+  piperCliFound: boolean;
+  piperCliPath?: string | null;
+  piperModelExists: boolean;
+  piperReady: boolean;
+  openaiTtsReady: boolean;
+  activeTtsReady: boolean;
+
+  notes: string[];
+}
+
+export interface VoiceBackendConfigResponse {
+  ok?: boolean;
+  at: number;
+  config: VoiceBackendConfig;
+  capabilities: VoiceBackendCapabilities;
+}
+
+export interface VoiceSttOutcome {
+  ok: boolean;
+  text: string;
+  provider: string;
+  durationMs: number;
+  model?: string | null;
+}
+
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,
