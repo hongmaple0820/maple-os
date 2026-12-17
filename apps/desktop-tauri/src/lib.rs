@@ -309,7 +309,7 @@ async fn check_for_updates(mirror_base: Option<String>) -> Result<UpdateCheckDto
         .filter(|s| !s.is_empty());
     let endpoint = custom_url
         .clone()
-        .unwrap_or_else(|| "https://api.github.com/repos/hongmaple0820/magpie-deck/releases/latest".to_string());
+        .unwrap_or_else(|| "https://api.github.com/repos/hongmaple0820/maple-os/releases/latest".to_string());
 
     let client = match reqwest::Client::builder()
         .user_agent(concat!("magpie-deck/", env!("CARGO_PKG_VERSION")))
@@ -638,12 +638,12 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let show_cockpit = MenuItem::with_id(app, "show_cockpit", "Show Cockpit / 显示主控台", true, None::<&str>)?;
     let toggle_hud = MenuItem::with_id(app, "toggle_hud", "Toggle HUD / 显隐 HUD", true, None::<&str>)?;
     let toggle_pets = MenuItem::with_id(app, "toggle_pets", "Toggle Pet Stage / 显隐桌宠", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "Quit / 退出 Magpie Deck", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit / 退出 MapleOS", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_cockpit, &toggle_hud, &toggle_pets, &quit_item])?;
 
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip("Magpie Deck · 鹊枢")
+        .tooltip("MapleOS")
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show_cockpit" => {
                 if let Some(w) = app.get_webview_window("cockpit") {
@@ -709,7 +709,7 @@ fn report_fatal_startup(msg: &str) {
             fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, utype: u32) -> i32;
         }
         let text: Vec<u16> = OsStr::new(msg).encode_wide().chain(Some(0)).collect();
-        let title: Vec<u16> = OsStr::new("Magpie Deck 启动失败")
+        let title: Vec<u16> = OsStr::new("MapleOS 启动失败")
             .encode_wide()
             .chain(Some(0))
             .collect();
@@ -882,7 +882,7 @@ pub fn run() {
         .setup(move |app| {
             let (daemon_port, token, owned_daemon) = tauri::async_runtime::block_on(start_or_attach_daemon())
                 .map_err(|e| {
-                    report_fatal_startup(&format!("Failed to start Magpie Deck daemon: {e}"));
+                    report_fatal_startup(&format!("Failed to start MapleOS daemon: {e}"));
                     e
                 })?;
 
@@ -970,7 +970,7 @@ pub fn run() {
     let app = match builder.build(tauri::generate_context!()) {
         Ok(app) => app,
         Err(e) => {
-            report_fatal_startup(&format!("Failed to initialize Magpie Deck window shell: {e}"));
+            report_fatal_startup(&format!("Failed to initialize MapleOS window shell: {e}"));
             return;
         }
     };

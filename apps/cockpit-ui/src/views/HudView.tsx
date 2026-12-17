@@ -886,7 +886,7 @@ export const HudView: React.FC = () => {
             <div data-hit-id="hud-drawer" className="hud-drawer">
               <div className="hud-row">
                 <strong>
-                  {zh ? "鹊枢 · 灵动 HUD" : "Magpie Deck · HUD"}
+                  {zh ? "MapleOS · 灵动 HUD" : "MapleOS · HUD"}
                 </strong>
                 <div className="hud-mode-strip">
                   {HUD_MODES.map((m) => (

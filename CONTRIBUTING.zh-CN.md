@@ -1,10 +1,10 @@
-# 参与开源贡献 · Magpie Deck（鹊枢）
+# 参与开源贡献 · MapleOS
 
 <p align="center">
   <a href="./CONTRIBUTING.md">English</a> · <strong>简体中文</strong> · <a href="./README.md">简体中文 README</a>
 </p>
 
-感谢你关注 **鹊枢（Magpie Deck）**！无论是修复缺陷、完善共享契约、补充会话真值与额度适配器、扩展手环/IM 插件、优化双语词典还是补充自动化测试，都欢迎提交 Issue 与 Pull Request。
+感谢你关注 **MapleOS**！无论是修复缺陷、完善共享契约、补充会话真值与额度适配器、扩展手环/IM 插件、优化双语词典还是补充自动化测试，都欢迎提交 Issue 与 Pull Request。
 
 ---
 
@@ -15,8 +15,8 @@
 
 ```bash
 # 1. Fork 并克隆仓库
-git clone https://github.com/<你的用户名>/magpie-deck.git
-cd magpie-deck
+git clone https://github.com/<你的用户名>/maple-os.git
+cd maple-os
 npm install
 
 # 2. 跨平台运行全部工作区单元测试（M0 阶段零第三方依赖、零构建）
@@ -54,7 +54,7 @@ npm run soak:test
 
 ## 4. 贡献许可与作者联系
 
-提交 Pull Request 即表示你同意你的贡献代码依据 **[《Magpie Deck 社区许可协议 v1.0》](./LICENSE)**（`Copyright (c) 2026 鸿枫 (hongmaple)`）发布。
+提交 Pull Request 即表示你同意你的贡献代码依据 **[《MapleOS 社区许可协议 v1.0》](./LICENSE)**（`Copyright (c) 2026 鸿枫 (hongmaple)`）发布。
 
 - 作者：**鸿枫 / hongmaple** · 官网：[https://scale-os.hongmaple.top/](https://scale-os.hongmaple.top/)
 - 商业授权邮箱：`2496155694@qq.com` · 微信：`mapleCx330` · QQ：`2496155694`

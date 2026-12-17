@@ -8,7 +8,7 @@ struct ContentView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
         HStack {
-          Text("MAGPIE DECK")
+          Text("MAPLEOS")
             .font(.caption2.bold())
             .foregroundColor(.green)
           Spacer()

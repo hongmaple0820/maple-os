@@ -2486,7 +2486,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "magpie-contracts"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2495,7 +2495,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-core"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2529,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-deck"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "dirs 6.0.0",
  "magpie-contracts",
@@ -2546,7 +2546,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-delivery"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
@@ -2558,7 +2558,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-im"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -2582,7 +2582,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-intel"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "chrono",
  "magpie-contracts",
@@ -2594,7 +2594,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-mesh"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2620,7 +2620,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-orchestrator"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "magpie-contracts",
  "rusqlite",
@@ -2632,7 +2632,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-pets"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "magpie-contracts",
  "serde",
@@ -2641,7 +2641,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-plugin-host"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "magpie-contracts",
  "serde",
@@ -2651,7 +2651,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-scanners"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-truth"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "chrono",
  "magpie-contracts",
@@ -2676,7 +2676,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-usage"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
@@ -2687,7 +2687,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-wearable"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "magpie-contracts",
  "magpie-plugin-host",
@@ -2697,7 +2697,7 @@ dependencies = [
 
 [[package]]
 name = "magpie-workbench"
-version = "2.1.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "chrono",
  "magpie-contracts",

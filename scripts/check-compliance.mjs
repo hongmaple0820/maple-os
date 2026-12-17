@@ -32,7 +32,7 @@ if (rootPkgText) {
 const licenseText = readText("LICENSE");
 check(licenseText.includes("PolyForm Noncommercial License 1.0.0"), "LICENSE must contain PolyForm Noncommercial License 1.0.0");
 check(licenseText.includes("Copyright (c) 2026 鸿枫 (hongmaple)"), "LICENSE must contain exact copyright line: Copyright (c) 2026 鸿枫 (hongmaple)");
-check(licenseText.includes("https://github.com/hongmaple0820/magpie-deck"), "LICENSE must contain upstream repo URL");
+check(licenseText.includes("https://github.com/hongmaple0820/maple-os"), "LICENSE must contain upstream repo URL");
 
 const noticesText = readText("THIRD-PARTY-NOTICES.md");
 check(noticesText.includes("Coopanion") && noticesText.includes("wechat-download-api"), "THIRD-PARTY-NOTICES.md must document AGPL-3.0 clean-room isolation");
@@ -78,7 +78,7 @@ const requiredContacts = [
   "mapleCx330",
   "2496155694",
   "628043364",
-  "https://github.com/hongmaple0820/magpie-deck",
+  "https://github.com/hongmaple0820/maple-os",
   "枫琳agent社群",
   "https://t.zsxq.com/6T5Eq",
   "zsxq.jpg",
@@ -127,7 +127,7 @@ if (html) {
   check(html.includes("枫琳agent社群"), "docs/index.html must contain Knowledge Planet name 枫琳agent社群");
   check(html.includes("https://t.zsxq.com/6T5Eq"), "docs/index.html must contain Knowledge Planet URL");
   check(
-    html.includes("raw.githubusercontent.com/hongmaple0820/magpie-deck/main/docs/assets/"),
+    html.includes("raw.githubusercontent.com/hongmaple0820/maple-os/main/docs/assets/"),
     "docs/index.html must include raw.githubusercontent.com fallback for QR assets"
   );
   for (const token of requiredContacts) {

@@ -19,11 +19,11 @@ members = [
 ]
 
 [workspace.package]
-version = "2.1.0"
+version = "3.0.0-rc.1"
 edition = "2021"
 authors = ["鸿枫 (hongmaple) <2496155694@qq.com>"]
 license-file = "LICENSE"
-repository = "https://github.com/hongmaple0820/magpie-deck"
+repository = "https://github.com/hongmaple0820/maple-os"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

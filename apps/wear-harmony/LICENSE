@@ -1,9 +1,9 @@
-# Magpie Deck Community License v1.0
-# 鹊枢（Magpie Deck）社区许可协议 v1.0
+# MapleOS Community License v1.0
+# MapleOS 社区许可协议 v1.0
 
-**Project / 项目:** Magpie Deck (`鹊枢` · `@magpie-deck/*`)
-**Upstream / 上游仓库:** https://github.com/hongmaple0820/magpie-deck
-**Docs Website / 项目官网:** https://hongmaple0820.github.io/magpie-deck/
+**Project / 项目:** MapleOS (cross-device workstation mainline; internal kernel crates `magpie-*` / `@magpie-deck/*`)
+**Upstream / 上游仓库:** https://github.com/hongmaple0820/maple-os
+**Docs Website / 项目官网:** https://hongmaple0820.github.io/maple-os/
 **Author / 作者:** 鸿枫 / hongmaple
 **Author Website / 作者官网:** https://scale-os.hongmaple.top/
 **Email / 邮箱:** 2496155694@qq.com
@@ -11,7 +11,7 @@
 **QQ:** 2496155694
 **QQ Group / QQ 群:** 628043364 (technical discussion only / 仅限技术交流)
 **Version / 版本:** 1.0
-**Effective Date / 生效日期:** 2026-12-07
+**Effective Date / 生效日期:** 2026-12-17 (effective from MapleOS `v3.0.0-rc.1` / `v3.0.0` mainline; legacy server versions `v2.2.0` and earlier remain archived in `legacy/v2.2-server` and historical tags `v0.1.0`–`v2.2.0` under their original MIT documentation / 自 MapleOS `v3.0.0-rc.1` / `v3.0.0` 跨端工作站主线起生效，`v2.2.0` 及更早服务端架构归档保留于 `legacy/v2.2-server` 与历史标签 `v0.1.0`–`v2.2.0`)
 
 > **This license is drafted in English. A simplified Chinese translation is provided for reference and convenience only.**
 > **If there is any conflict or inconsistency between the English text and the Chinese translation, the English text prevails.**
@@ -23,7 +23,7 @@
 This license consists of two inseparable parts:
 
 - **Part I — PolyForm Noncommercial License 1.0.0** (the "Base License"), defining permitted uses, modifications, and distribution for noncommercial purposes.
-- **Part II — Magpie Deck Additional Terms** (the "Additional Terms"), adding mandatory attribution and upstream-notice obligations, paid commercial licensing, prohibited uses, disclaimer and limitation of liability, and third-party component notices.
+- **Part II — MapleOS Additional Terms** (the "Additional Terms"), adding mandatory attribution and upstream-notice obligations, paid commercial licensing, prohibited uses, disclaimer and limitation of liability, and third-party component notices.
 
 Where Part I and Part II conflict, Part II governs the conflicting matter. Matters not addressed in Part II are governed by Part I.
 
@@ -51,7 +51,7 @@ The licensor grants you an additional copyright license to distribute copies of 
 
 You must ensure that anyone who gets a copy of any part of the software from you also gets a copy of these terms or the URL for them above, as well as copies of any plain-text lines beginning with `Required Notice:` that the licensor provided with the software. For example:
 
-> Required Notice: Copyright (c) 2026 鸿枫 (hongmaple) — Magpie Deck, https://github.com/hongmaple0820/magpie-deck
+> Required Notice: Copyright (c) 2026 鸿枫 (hongmaple) — MapleOS, https://github.com/hongmaple0820/maple-os
 
 #### Changes and New Works License
 
@@ -109,7 +109,7 @@ The **licensor** is the individual or entity offering these terms, and the **sof
 
 ---
 
-## Part II — Magpie Deck Additional Terms
+## Part II — MapleOS Additional Terms
 
 ### 1. Permitted Derivative Works
 
@@ -132,10 +132,10 @@ Anyone who copies, modifies, creates derivative works of, or distributes this pr
    The attribution must include the author name and the full upstream repository URL:
 
    ```
-   This project is a derivative of Magpie Deck (鹊枢)
+   This project is a derivative of MapleOS
    Original author: 鸿枫 / hongmaple
-   Upstream repository: https://github.com/hongmaple0820/magpie-deck
-   Licensed under the Magpie Deck Community License v1.0 — see the LICENSE file
+   Upstream repository: https://github.com/hongmaple0820/maple-os
+   Licensed under the MapleOS Community License v1.0 — see the LICENSE file
    ```
 3. **License travels with the work.** A derivative work may not be licensed on terms more permissive than this license. You must include the full text of this license, or a permanent link to it, and make the recipient aware of these terms.
 4. **No misleading endorsement.** You may not suggest in any way that the original author endorses, sponsors, warrants, partners with, or provides technical support for you or your derivative work.
@@ -164,8 +164,8 @@ Uses that fall outside all of the above and generate no direct or indirect econo
    - WeChat: mapleCx330
    - QQ: 2496155694
    - Author Website: https://scale-os.hongmaple.top/
-   - Project Website: https://hongmaple0820.github.io/magpie-deck/
-   - Upstream issues: https://github.com/hongmaple0820/magpie-deck/issues
+   - Project Website: https://hongmaple0820.github.io/maple-os/
+   - Upstream issues: https://github.com/hongmaple0820/maple-os/issues
    - QQ Group: 628043364 (technical discussion only; for commercial licensing use email, the website, or author WeChat/QQ)
 
 ### 5. Prohibited Uses
@@ -197,7 +197,7 @@ Bundled or referenced third-party components and architectural acknowledgments d
 
 ### 8. Trademarks
 
-This license grants you no right to use "Magpie Deck", "鹊枢", "Magpie Plugin Pack", "鹊巢", "鹊楼", "鸿枫", "hongmaple", or the author's marks or domains as a trademark, trade name, or product name. You may state factually that your work "is a derivative of Magpie Deck", but you may not cause others to mistake your derivative for an official release.
+This license grants you no right to use "MapleOS", "Magpie Deck", "鹊枢", "Magpie Plugin Pack", "鹊巢", "鹊楼", "鸿枫", "hongmaple", or the author's marks or domains as a trademark, trade name, or product name. You may state factually that your work "is a derivative of MapleOS", but you may not cause others to mistake your derivative for an official release.
 
 ### 9. Termination
 
@@ -219,7 +219,7 @@ This license grants you no right to use "Magpie Deck", "鹊枢", "Magpie Plugin 
 
 ---
 
-*Magpie Deck Community License v1.0 — Part I is the PolyForm Noncommercial License 1.0.0 © PolyForm Project. Part II © 2026 鸿枫 (hongmaple).*
+*MapleOS Community License v1.0 — Part I is the PolyForm Noncommercial License 1.0.0 © PolyForm Project. Part II © 2026 鸿枫 (hongmaple).*
 
 ---
 ---
@@ -228,7 +228,7 @@ This license grants you no right to use "Magpie Deck", "鹊枢", "Magpie Plugin 
 
 > **本节为英文正文的中文参考译文。若与英文正文存在冲突，以英文正文为准。**
 
-## 第二部分 · Magpie Deck 附加条款[译]
+## 第二部分 · MapleOS 附加条款[译]
 
 ### 1. 允许二次开发
 
@@ -249,10 +249,10 @@ This license grants you no right to use "Magpie Deck", "鹊枢", "Magpie Plugin 
    - 程序界面（关于页面 / 页脚 / 面板）、发行说明、或软件包元数据。
    署名格式（必须包含作者名与完整上游仓库 URL）：
    ```
-   本项目基于 Magpie Deck (鹊枢) 二次开发
+   本项目基于 MapleOS 二次开发
    原作者：鸿枫 / hongmaple
-   上游仓库：https://github.com/hongmaple0820/magpie-deck
-   本项目遵循《Magpie Deck 社区许可协议 v1.0》：见 LICENSE 文件
+   上游仓库：https://github.com/hongmaple0820/maple-os
+   本项目遵循《MapleOS 社区许可协议 v1.0》：见 LICENSE 文件
    ```
 3. **协议随行**：衍生产品的许可证不得放宽于本协议，必须附带本协议全文或其永久链接，并使接收方知晓这些条款。
 4. **不得误导背书**：不得以任何方式暗示原作者为你或你的衍生品背书、担保、合作或提供技术支持。
@@ -281,8 +281,8 @@ This license grants you no right to use "Magpie Deck", "鹊枢", "Magpie Plugin 
    - 微信：mapleCx330
    - QQ：2496155694
    - 作者官网：https://scale-os.hongmaple.top/
-   - 项目官网：https://hongmaple0820.github.io/magpie-deck/
-   - 上游仓库 Issues：https://github.com/hongmaple0820/magpie-deck/issues
+   - 项目官网：https://hongmaple0820.github.io/maple-os/
+   - 上游仓库 Issues：https://github.com/hongmaple0820/maple-os/issues
    - QQ 群：628043364（仅限技术交流，商业授权请走邮箱、官网或联系作者微信/QQ）
 
 ### 5. 禁止违法及不当用途
@@ -303,4 +303,4 @@ This license grants you no right to use "Magpie Deck", "鹊枢", "Magpie Plugin 
 
 ---
 
-*Magpie Deck Community License v1.0 — 第一部分 PolyForm Noncommercial License 1.0.0 © PolyForm Project；第二部分 © 2026 鸿枫 (hongmaple)。*
+*MapleOS Community License v1.0 — 第一部分 PolyForm Noncommercial License 1.0.0 © PolyForm Project；第二部分 © 2026 鸿枫 (hongmaple)。*

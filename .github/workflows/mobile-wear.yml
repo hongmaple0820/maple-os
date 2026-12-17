@@ -63,18 +63,18 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist-mobile
-          VERSION="2.0.0"
+          VERSION="3.0.0-rc.1"
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           fi
-          APK_NAME="MagpieDeck-${VERSION}-android-universal.apk"
+          APK_NAME="MapleOS-${VERSION}-android-universal.apk"
           cp apps/mobile-flutter/build/app/outputs/flutter-apk/app-release.apk "dist-mobile/${APK_NAME}"
-          (cd dist-mobile && sha256sum "${APK_NAME}" > MagpieDeck-android-SHA256SUMS.txt)
+          (cd dist-mobile && sha256sum "${APK_NAME}" > MapleOS-android-SHA256SUMS.txt)
           ls -lh dist-mobile
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: magpie-deck-android-apk
+          name: maple-os-android-apk
           path: dist-mobile/*
 
   publish-mobile-release:
@@ -85,7 +85,7 @@ jobs:
       - name: Download staged mobile artifacts
         uses: actions/download-artifact@v4
         with:
-          name: magpie-deck-android-apk
+          name: maple-os-android-apk
           path: dist-mobile
       - name: Attach Android APK to GitHub Release
         uses: softprops/action-gh-release@v2

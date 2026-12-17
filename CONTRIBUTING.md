@@ -1,10 +1,10 @@
-# Contributing to Magpie Deck (`鹊枢`)
+# Contributing to MapleOS
 
 <p align="center">
   <strong>English</strong> · <a href="./CONTRIBUTING.zh-CN.md">简体中文</a> · <a href="./.github/README.md">README (EN)</a>
 </p>
 
-Thank you for contributing to **Magpie Deck (`鹊枢`)**! Bug fixes, contract refinements, new truth/quota adapters, wearable/IM plugins, i18n updates, and test coverage improvements are warmly welcome via GitHub Issues and Pull Requests.
+Thank you for contributing to **MapleOS**! Bug fixes, contract refinements, new truth/quota adapters, wearable/IM plugins, i18n updates, and test coverage improvements are warmly welcome via GitHub Issues and Pull Requests.
 
 ---
 
@@ -15,8 +15,8 @@ Thank you for contributing to **Magpie Deck (`鹊枢`)**! Bug fixes, contract re
 
 ```bash
 # 1. Fork and clone the repository
-git clone https://github.com/<your-username>/magpie-deck.git
-cd magpie-deck
+git clone https://github.com/<your-username>/maple-os.git
+cd maple-os
 npm install
 
 # 2. Run the cross-platform workspace test suite (zero-build, zero third-party deps in M0)
@@ -56,7 +56,7 @@ npm run soak:test
 
 ## 4. License & Author Contact
 
-By submitting a Pull Request, you agree that your contributions are licensed under the **[Magpie Deck Community License v1.0](./LICENSE)** (`Copyright (c) 2026 鸿枫 (hongmaple)`).
+By submitting a Pull Request, you agree that your contributions are licensed under the **[MapleOS Community License v1.0](./LICENSE)** (`Copyright (c) 2026 鸿枫 (hongmaple)`).
 
 - Author: **鸿枫 / hongmaple** · Website: [https://scale-os.hongmaple.top/](https://scale-os.hongmaple.top/)
 - Commercial Licensing Email: `2496155694@qq.com` · WeChat: `mapleCx330` · QQ: `2496155694`

@@ -2,8 +2,8 @@ export type Lang = "zh" | "en";
 
 const DICT = {
   zh: {
-    brandTitle: "Magpie Deck · 鹊枢",
-    brandSub: "MapleOS · Rust 真核",
+    brandTitle: "MapleOS",
+    brandSub: "Rust 真核 · 跨端工作站",
     navOverview: "总览控制室",
     navProjects: "项目中心",
     navSessions: "统一会话",
@@ -75,7 +75,7 @@ const DICT = {
     agentsTabCollab: "多智能体协作编排",
     commandPaletteTrigger: "搜索 / 跳转…",
     commandPalettePlaceholder: "搜索页面、项目、会话、协作编排或 Bot…",
-    hudReadyPill: "鹊枢 · 就绪",
+    hudReadyPill: "MapleOS · 就绪",
     sessionModeChat: "结构化对话",
     sessionModePty: "原生 PTY 终端",
     sessionModeWorkbench: "变更与检查点",
@@ -97,8 +97,8 @@ const DICT = {
     imOutboundPush: "全双工 IM 主动推送 / 审批下发",
   },
   en: {
-    brandTitle: "Magpie Deck",
-    brandSub: "MapleOS · Rust Kernel",
+    brandTitle: "MapleOS",
+    brandSub: "Rust Kernel · Cross-Device OS",
     navOverview: "Control Room",
     navProjects: "Projects",
     navSessions: "Sessions",

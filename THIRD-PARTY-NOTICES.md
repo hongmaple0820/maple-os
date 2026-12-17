@@ -1,10 +1,10 @@
 # Third-Party Notices & Clean-Room Attribution
 
-Magpie Deck (`鹊枢`) is built on a pure Rust Cargo Workspace microkernel (`crates/*`) + Tauri 2 native shell + Vite/React/TypeScript UI (`apps/*`), maintaining zero external Node.js runtime requirements for end users.
+MapleOS (built on the `magpie-*` pure Rust Cargo Workspace microkernel `crates/*`) + Tauri 2 native shell + Vite/React/TypeScript UI + Flutter/Kotlin Android Companion (`apps/*`) maintains zero external Node.js runtime requirements for end users.
 
 ## 1. Open-Source Architectural Acknowledgments
 
-The following permissively licensed open-source projects served as architectural and specification references during the design of Magpie Deck:
+The following permissively licensed open-source projects served as architectural and specification references during the design of MapleOS:
 
 - **agent-hud-open** — Apache License 2.0  
   Referenced concepts: Rust multi-crate separation, strict session truth honesty invariants (`source.kind` tracking, `mtime` honesty downgrade, closed-set `unknown.reason` codes), screen-edge quota aura, paper-plane cross-session messaging, and CI honesty gate verification.
@@ -19,7 +19,7 @@ The following permissively licensed open-source projects served as architectural
 
 ## 2. AGPL-3.0 Clean-Room Isolation Declaration
 
-Magpie Deck maintains strict **AGPL-3.0 clean-room isolation**:
+MapleOS maintains strict **AGPL-3.0 clean-room isolation**:
 
 - **Zero code, configuration, prompt templates, frameworks, or media/audio assets** from `Coopanion` (AGPL-3.0), `Cortico`, or `wechat-download-api` (AGPL-3.0) are copied, bundled, imported, or derived in this repository.
-- All runtime subsystems in `crates/*`, `apps/*`, `scripts/*`, and `docs/*` are independently authored under the Magpie Deck Community License v1.0 (`Copyright (c) 2026 鸿枫 (hongmaple)`).
+- All runtime subsystems in `crates/*`, `apps/*`, `scripts/*`, and `docs/*` are independently authored under the MapleOS Community License v1.0 (`Copyright (c) 2026 鸿枫 (hongmaple)`).

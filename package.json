@@ -1,18 +1,18 @@
 {
   "name": "magpie-deck",
-  "version": "2.1.0",
+  "version": "3.0.0-rc.1",
   "private": true,
   "type": "module",
-  "description": "Magpie Deck (鹊枢) — cross-device multi-agent command deck, desktop HUD, multi-pet stage, and pure Rust microkernel",
+  "description": "MapleOS — cross-device multi-agent command workstation, desktop HUD, multi-pet voice center, native MCP Gateway, and pure Rust microkernel",
   "license": "SEE LICENSE IN LICENSE",
   "author": "鸿枫 / hongmaple <2496155694@qq.com> (https://scale-os.hongmaple.top/)",
-  "homepage": "https://hongmaple0820.github.io/magpie-deck/",
+  "homepage": "https://hongmaple0820.github.io/maple-os/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hongmaple0820/magpie-deck.git"
+    "url": "git+https://github.com/hongmaple0820/maple-os.git"
   },
   "bugs": {
-    "url": "https://github.com/hongmaple0820/magpie-deck/issues"
+    "url": "https://github.com/hongmaple0820/maple-os/issues"
   },
   "engines": {
     "node": ">=22.0.0"

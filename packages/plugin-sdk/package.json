@@ -1,16 +1,16 @@
 {
   "name": "@magpie-deck/plugin-sdk",
-  "version": "2.0.0",
-  "description": "Community stdio-jsonrpc & PetPack v1 plugin authoring SDK for Magpie Deck (鹊枢).",
+  "version": "3.0.0-rc.1",
+  "description": "Community stdio-jsonrpc & PetPack v1 plugin authoring SDK for MapleOS (magpie-deck kernel).",
   "type": "module",
   "main": "./src/index.mjs",
   "types": "./src/index.d.ts",
   "license": "SEE LICENSE IN LICENSE",
   "author": "鸿枫 / hongmaple <2496155694@qq.com> (https://scale-os.hongmaple.top/)",
-  "homepage": "https://hongmaple0820.github.io/magpie-deck/",
+  "homepage": "https://hongmaple0820.github.io/maple-os/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hongmaple0820/magpie-deck.git"
+    "url": "git+https://github.com/hongmaple0820/maple-os.git"
   },
   "engines": {
     "node": ">=22.0.0"

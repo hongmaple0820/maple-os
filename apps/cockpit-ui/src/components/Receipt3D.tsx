@@ -130,7 +130,7 @@ export const Receipt3D: React.FC<Receipt3DProps> = ({
     ctx.font = "700 13px monospace";
     ctx.fillStyle = isCyber ? "#f8fafc" : "#111827";
     ctx.fillText(
-      zh ? "MAGPIE DECK · 鹊枢算力交接单" : "MAGPIE DECK · COMPUTE RECEIPT",
+      zh ? "MAPLEOS · 算力交接单" : "MAPLEOS · COMPUTE RECEIPT",
       W / 2,
       y
     );
@@ -216,14 +216,14 @@ export const Receipt3D: React.FC<Receipt3DProps> = ({
     onExportPng?.(dataUrl);
     const a = document.createElement("a");
     a.href = dataUrl;
-    a.download = `magpie-deck-receipt-${usage.period}.png`;
+    a.download = `maple-os-receipt-${usage.period}.png`;
     a.click();
     setExported(true);
     setTimeout(() => setExported(false), 2000);
   };
 
   const handleCopyText = async () => {
-    const title = zh ? "MAGPIE DECK · 鹊枢算力交接单" : "MAGPIE DECK · COMPUTE RECEIPT";
+    const title = zh ? "MAPLEOS · 算力交接单" : "MAPLEOS · COMPUTE RECEIPT";
     const lines = [
       `${title} (${printedAt})`,
       "----------------------------------------",
@@ -291,7 +291,7 @@ export const Receipt3D: React.FC<Receipt3DProps> = ({
       >
         <div ref={paperRef} className={`receipt-paper ${paperTheme}`}>
           <div style={{ textAlign: "center", fontWeight: 700, fontSize: 12.5 }}>
-            {zh ? "MAGPIE DECK · 鹊枢算力交接单" : "MAGPIE DECK · COMPUTE RECEIPT"}
+            {zh ? "MAPLEOS · 算力交接单" : "MAPLEOS · COMPUTE RECEIPT"}
           </div>
           <div style={{ textAlign: "center", opacity: 0.65, fontSize: 10 }}>{printedAt}</div>
           <div className="receipt-dash" />

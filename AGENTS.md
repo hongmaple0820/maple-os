@@ -1,6 +1,6 @@
-# AGENTS.md — Magpie Deck (鹊枢 v2.1)
+# AGENTS.md — MapleOS (v3.0.0-rc.1)
 
-`magpie-deck` 是面向多设备极客与 AI 原生开发者的跨端多 Agent 实时指挥甲板、灵动桌面 HUD 与多桌宠协作舞台（纯 Rust Cargo Workspace 微内核 + Tauri 2 单体原生安装包 + Vite/React/TS 前端 + Flutter 原生移动端），遵循 [magpie-deck-v2-master-plan.md](docs/magpie-deck-v2-master-plan.md) v2.1 定稿方案与分阶段垂直闭环 GA 路线图。
+MapleOS（内部微内核 `magpie-*`）是面向多设备极客与 AI 原生开发者的跨端多 Agent 实时指挥工作站、原生 MCP 网关、灵动桌面 HUD、多桌宠离线语音中心与 Android 非 ADB 伴侣（纯 Rust Cargo Workspace 微内核 + Tauri 2 单体原生安装包 + Vite/React/TS 前端 + Flutter/Kotlin 原生移动端）。
 
 ## 常用验收命令
 

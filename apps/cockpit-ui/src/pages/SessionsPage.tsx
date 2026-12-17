@@ -654,7 +654,7 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
                   <span className="md-pill">
                     {activeSession.originMode === "managed-deck"
                       ? zh
-                        ? "鹊枢托管"
+                        ? "MapleOS 托管"
                         : "Managed"
                       : zh
                         ? "外部挂载"

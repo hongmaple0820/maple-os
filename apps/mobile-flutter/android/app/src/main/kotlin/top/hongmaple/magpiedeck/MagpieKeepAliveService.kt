@@ -27,7 +27,7 @@ class MagpieKeepAliveService : Service() {
             mgr?.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "Magpie Deck Background Mesh",
+                    "MapleOS Background Mesh",
                     NotificationManager.IMPORTANCE_LOW
                 )
             )
@@ -42,7 +42,7 @@ class MagpieKeepAliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Magpie Deck · 鹊枢")
+            .setContentTitle("MapleOS")
             .setContentText("Tailscale P2P WSS Mesh active")
             .setOngoing(true)
             .build()

@@ -1,7 +1,7 @@
 name: magpie_deck_mobile
-description: Magpie Deck (鹊枢) Flutter mobile command deck with Tailscale P2P pinned-TLS WSS mesh, biometric high-risk confirmation, and Tier-1/Tier-2 wearable bridges.
+description: MapleOS Flutter mobile command workstation with Tailscale P2P pinned-TLS WSS mesh, Android Companion floating pet overlay, biometric high-risk confirmation, and Tier-1/Tier-2 wearable bridges.
 publish_to: "none"
-version: 2.1.0+1
+version: 3.0.0-rc.1+1
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

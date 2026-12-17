@@ -91,7 +91,7 @@ struct MagpieHarmonyIndex {
 
   build() {
     Column() {
-      Text('MAGPIE DECK · 鹊枢')
+      Text('MAPLEOS')
         .fontColor('#34D399')
         .fontSize(15)
         .fontWeight(FontWeight.Bold)

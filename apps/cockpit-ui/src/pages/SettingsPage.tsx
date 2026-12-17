@@ -349,7 +349,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div className="reply-row">
             <input
               className="md-input"
-              placeholder="https://github.com/hongmaple0820/magpie-deck/releases/latest/download/latest.json"
+              placeholder="https://github.com/hongmaple0820/maple-os/releases/latest/download/latest.json"
               value={mirrorUrl}
               onChange={(e) => setMirrorUrl(e.target.value)}
             />

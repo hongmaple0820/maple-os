@@ -23,4 +23,4 @@ labels: bug
 ## 环境信息 / Environment
 - OS (Windows / macOS / Linux):
 - Node.js version (`>= 22.0.0`):
-- Magpie Deck commit / version:
+- MapleOS commit / version:

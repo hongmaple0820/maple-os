@@ -1,5 +1,5 @@
 (function () {
-  var REPO = "https://github.com/hongmaple0820/magpie-deck";
+  var REPO = "https://github.com/hongmaple0820/maple-os";
 
   var I18N = {
     en: {
@@ -8,17 +8,17 @@
       navPackages: "Architecture",
       navInstall: "Install",
       navCommunity: "Community",
-      heroEyebrow: "v2.0.0 GA · Pure Rust Microkernel · Tauri 2 · Flutter & Wearables",
-      heroTitle: "One Native Control Plane for Multi-Agent Monitoring, Approvals, IM Bots & Desktop Pets",
-      heroLead: "Monitor real Claude Code, Codex, OpenCode, Gemini CLI, Qwen, and DSH sessions with strict truth honesty, enforce monotonic approval fences across Desktop, Tailscale Mobile, Wrist Wearables, and WeCom/QQ IM bots—without ever touching your API keys or provider configs.",
-      heroCta: "Install v2.0.0 GA",
+      heroEyebrow: "v3.0.0-rc.1 · Pure Rust Microkernel · Native MCP Gateway · Tauri 2 · Android Companion",
+      heroTitle: "One Native Cross-Device Workstation for Multi-Agent Orchestration, Approvals, Offline Voice & Desktop Pets",
+      heroLead: "Monitor real Claude Code, Codex, OpenCode, Gemini CLI, Qwen, and DSH sessions with strict truth honesty, govern SCALE workflows and native MCP tools, and enforce monotonic approval fences across Desktop, Android Companion & Floating Pet, Wrist Wearables, and WeCom/Feishu/DingTalk/QQ IM bots—without ever touching your API keys or provider configs.",
+      heroCta: "Install v3.0.0-rc.1",
       heroSdk: "Plugin & PetPack SDK",
       heroRepo: "Releases on GitHub",
       stat1: "Pure Rust Workspace (:3478)",
       stat2: "Scanners & Agent Registry",
       stat3: "Wearable & IM Breaker",
       stat4: "NSIS · MSI · DMG · AppImage",
-      featTitle: "Complete v2.0.0 GA Capabilities",
+      featTitle: "Complete v3.0.0-rc.1 Capabilities",
       featSub: "Zero fake data, zero model provider interference, strict honesty gates, and sandboxed extensibility.",
       f1Title: "Strict Truth Honesty & 108+ Agents",
       f1Body: "Heuristics from mtime always stay unknown; unpriced models show null (—) rather than fake $0.00; 27 client scanners sync WSL automatically.",
@@ -31,15 +31,15 @@
       f5Title: "Lazy T3 Workbench (0.0 MB Idle)",
       f5Body: "Activates on demand for Git Worktrees, hidden Git Ref turn checkpoints, line Diff, native auth CLI launch, and portable-pty xterm.js streaming.",
       f6Title: "IM Bot Bus & Plugin SDK v2",
-      f6Body: "WeCom/WeChat KF AES-256-CBC webhooks, QQ OneBot v11/Official WS, DM /bind allowlists, pet-only Bilibili danmaku, and @magpie-deck/plugin-sdk.",
-      showTitle: "Live v2.0.0 GA Visual Showcase",
+      f6Body: "WeCom/WeChat KF AES-256-CBC, Feishu Event v2, DingTalk HMAC-SHA256, QQ OneBot v11/Official WS, DM /bind allowlists, 6 MCP companion Skills & @magpie-deck/plugin-sdk.",
+      showTitle: "Live v3.0.0-rc.1 Visual Showcase",
       showSub: "Obsidian & Ceramic cockpit themes, compact HUD, multi-pet stage, Pinned-TLS Mesh, and Lazy T3 Workbench (click to zoom).",
       capCockpitDark: "Obsidian Dark Cockpit · Multi-PC & Approvals",
       capCockpitLight: "Ceramic Light · Quotas & 3D Receipt 2.0",
       capHudStage: "Compact HUD & Multi-Pet Collaboration Stage",
       capMeshWorkbench: "Lazy T3 Workbench · PTY · Checkpoints · IM Bus",
       pkgTitle: "Cargo Workspace & Multi-Platform Apps",
-      pkgSub: "14 modular Rust crates + native Tauri desktop, Flutter mobile, wearables, and community SDK.",
+      pkgSub: "15 modular Rust crates + native Tauri desktop, Flutter & Kotlin Android Companion, wearables, and community SDK.",
       colLayer: "Module / Path",
       colKind: "Kind",
       colRole: "Responsibility",
@@ -65,13 +65,13 @@
       lblSourceOpts: "Source Verification Options",
       cmdLabel: "Command / Release Artifact",
       copyBtn: "Copy",
-      extraInstallerWin: "Download Magpie Deck_2.0.0_x64-setup.exe (NSIS with Add/Remove uninstall & optional data cleanup) or .msi.",
-      extraInstallerMac: "Download Magpie Deck_2.0.0_universal.dmg from GitHub Releases and drag to /Applications.",
+      extraInstallerWin: "Download MapleOS_3.0.0-rc.1_x64-setup.exe (NSIS with Add/Remove uninstall & optional data cleanup) or .msi.",
+      extraInstallerMac: "Download MapleOS_3.0.0-rc.1_universal.dmg from GitHub Releases and drag to /Applications.",
       extraInstallerLinux: "Download .AppImage or .deb from GitHub Releases (requires WebKitGTK 4.1 on Ubuntu/Debian).",
-      extraPmWin: "Installs signed Windows NSIS release directly via winget with zero Node.js dependency.",
+      extraPmWin: "Installs Windows NSIS release directly via winget with zero Node.js dependency.",
       extraPmUnix: "Installs the native Tauri 2 package cleanly via Homebrew.",
       extraPortable: "Self-contained archive bundling magpie-deck.exe + magpie-deckd.exe; non-destructively migrates ~/.magpie-agents.",
-      extraSource: "Compiles cockpit-ui, runs all 14 Rust crates, honesty & compliance gates, plus plugin-sdk & wear-vela tests.",
+      extraSource: "Compiles cockpit-ui, runs all 15 Rust crates, honesty & compliance gates, plus plugin-sdk & wear-vela tests.",
       comTitle: "Knowledge Planet, Voluntary Support & Author",
       comSub: "Maintained by 鸿枫 (hongmaple). Noncommercial Community License v1.0; commercial licensing & learning community kept cleanly separated.",
       planetTag: "Knowledge Planet · ¥99/year",
@@ -128,14 +128,14 @@
       f5Body: "打开即用 Git Worktree 并发舱、隐藏 Git Ref 无污染回合快照、行级 Diff、零干涉启动本机 CLI 与 portable-pty 终端。",
       f6Title: "IM 机器人总线与社区插件 SDK",
       f6Body: "企微/微信客服 AES-256-CBC 加密回调、QQ OneBot v11 / 官方 WS、私聊 /bind 白名单、B 站弹幕桌宠隔离与插件 SDK。",
-      showTitle: "v2.0.0 GA 实机界面一览",
+      showTitle: "v3.0.0-rc.1 实机界面一览",
       showSub: "Obsidian 深岩与 Ceramic 釉白双态界面、四态灵动 HUD、多桌宠协作舞台与 T3 工作台（点击大图灯箱查看）。",
       capCockpitDark: "Obsidian 深岩驾驶舱 · 多机节点与审批",
       capCockpitLight: "Ceramic 釉白主题 · 额度与 3D 热敏小票 2.0",
       capHudStage: "灵动顶部 HUD 与底部多桌宠协作带",
       capMeshWorkbench: "T3 懒加载工作台 · PTY 终端 · 检查点 · IM 总线",
       pkgTitle: "Cargo 工作区与多端应用矩阵",
-      pkgSub: "14 个模块化 Rust Crate + 原生 Tauri 桌面端、Flutter 手机端、穿戴端与插件 SDK。",
+      pkgSub: "15 个模块化 Rust Crate + 原生 Tauri 桌面端、Flutter & Kotlin Android 伴侣、穿戴端与插件 SDK。",
       colLayer: "模块 / 路径",
       colKind: "类型",
       colRole: "职责说明",
@@ -161,13 +161,13 @@
       lblSourceOpts: "源码验证选项",
       cmdLabel: "安装命令 / 发行包说明",
       copyBtn: "复制",
-      extraInstallerWin: "推荐：从 Releases 下载 Magpie Deck_2.0.0_x64-setup.exe（NSIS 图形安装器，支持应用与功能卸载）或 .msi。",
-      extraInstallerMac: "下载 Magpie Deck_2.0.0_universal.dmg 拖入「应用程序」即可运行。",
+      extraInstallerWin: "推荐：从 Releases 下载 MapleOS_3.0.0-rc.1_x64-setup.exe（NSIS 图形安装器，支持应用与功能卸载）或 .msi。",
+      extraInstallerMac: "下载 MapleOS_3.0.0-rc.1_universal.dmg 拖入「应用程序」即可运行。",
       extraInstallerLinux: "下载 .AppImage 或 .deb 包运行（Ubuntu/Debian 需系统带有 WebKitGTK 4.1）。",
-      extraPmWin: "通过 Windows winget 一键安装签名发行版，无需预装 Node.js。",
+      extraPmWin: "通过 Windows winget 一键安装发行版，无需预装 Node.js。",
       extraPmUnix: "通过 Homebrew 一键安装原生 Tauri 2 桌面应用。",
       extraPortable: "单压缩包内嵌 magpie-deck.exe 与 magpie-deckd.exe，首次启动自动无损迁移旧版 ~/.magpie-agents。",
-      extraSource: "构建 cockpit-ui、运行 14 个 Rust Crate 全量测试、诚实性与合规门禁及插件/穿戴单测。",
+      extraSource: "构建 cockpit-ui、运行 15 个 Rust Crate 全量测试、诚实性与合规门禁及插件/穿戴单测。",
       comTitle: "知识星球、自愿赞赏与作者联系",
       comSub: "由 鸿枫 (hongmaple) 开发维护。开源核心采用非商用 Community License v1.0，知识星球与商业授权严格区分边界。",
       planetTag: "知识星球 · ¥99/年",
@@ -236,50 +236,50 @@
     if (state.method === "installer") {
       if (state.os === "win") {
         return [
-          "# Download from " + REPO + "/releases/tag/v2.0.0",
-          ".\\Magpie Deck_2.0.0_x64-setup.exe   # NSIS installer (or .msi)",
+          "# Download from " + REPO + "/releases/tag/v3.0.0-rc.1",
+          ".\\MapleOS_3.0.0-rc.1_x64-setup.exe   # NSIS installer (or .msi)",
           "# Zero Node.js dependency · Native tray, autostart & clean uninstall"
         ].join("\n");
       }
       if (state.os === "mac") {
         return [
-          "# Download from " + REPO + "/releases/tag/v2.0.0",
-          "open 'Magpie Deck_2.0.0_universal.dmg'"
+          "# Download from " + REPO + "/releases/tag/v3.0.0-rc.1",
+          "open 'MapleOS_3.0.0-rc.1_universal.dmg'"
         ].join("\n");
       }
       return [
-        "# Download from " + REPO + "/releases/tag/v2.0.0",
-        "chmod +x magpie-deck_2.0.0_amd64.AppImage && ./magpie-deck_2.0.0_amd64.AppImage"
+        "# Download from " + REPO + "/releases/tag/v3.0.0-rc.1",
+        "chmod +x MapleOS_3.0.0-rc.1_amd64.AppImage && ./MapleOS_3.0.0-rc.1_amd64.AppImage"
       ].join("\n");
     }
 
     if (state.method === "pm") {
       if (state.os === "win") {
-        return "winget install hongmaple.MagpieDeck";
+        return "winget install hongmaple.MapleOS";
       }
       if (state.os === "mac") {
-        return "brew install --cask hongmaple0820/tap/magpie-deck";
+        return "brew install --cask hongmaple0820/tap/maple-os";
       }
-      return "# Install .deb or .AppImage via GitHub Releases\nsudo dpkg -i magpie-deck_2.0.0_amd64.deb";
+      return "# Install .deb or .AppImage via GitHub Releases\nsudo dpkg -i MapleOS_3.0.0-rc.1_amd64.deb";
     }
 
     if (state.method === "portable") {
       if (state.os === "win") {
         return [
-          "# Download & extract MagpieDeck-2.0.0-win-x64-portable.zip",
-          "Expand-Archive .\\MagpieDeck-2.0.0-win-x64-portable.zip -DestinationPath .\\MagpieDeck",
-          ".\\MagpieDeck\\magpie-deck.exe"
+          "# Download & extract MapleOS-v3.0.0-rc.1-win-x64-portable.zip",
+          "Expand-Archive .\\MapleOS-v3.0.0-rc.1-win-x64-portable.zip -DestinationPath .\\MapleOS",
+          ".\\MapleOS\\magpie-deck.exe"
         ].join("\n");
       }
       return [
-        "tar -xzf MagpieDeck-2.0.0-portable.tar.gz",
+        "tar -xzf MapleOS-v3.0.0-rc.1-portable.tar.gz",
         "./magpie-deck"
       ].join("\n");
     }
 
     var lines = [
       "git clone " + REPO + ".git",
-      "cd magpie-deck",
+      "cd maple-os",
       "npm --prefix apps/cockpit-ui ci && npm --prefix apps/cockpit-ui run build"
     ];
     if (state.opts.cargo) lines.push("cargo test --workspace");

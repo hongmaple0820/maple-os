@@ -82,7 +82,7 @@ jobs:
           if [ "${{ matrix.is_windows }}" = "true" ] && [ -f "target/${{ matrix.target }}/release/magpie-deck.exe" ]; then
             mkdir -p portable_tmp
             cp "target/${{ matrix.target }}/release/magpie-deck.exe" LICENSE THIRD-PARTY-NOTICES.md portable_tmp/
-            (cd portable_tmp && 7z a "../artifacts/MagpieDeck-${{ github.ref_name }}-win-x64-portable.zip" .)
+            (cd portable_tmp && 7z a "../artifacts/MapleOS-${{ github.ref_name }}-win-x64-portable.zip" .)
           fi
 
       - name: Upload artifacts
@@ -112,8 +112,10 @@ jobs:
         with:
           files: dist/*
           body: |
-            ## Magpie Deck (${{ github.ref_name }})
+            ## MapleOS (${{ github.ref_name }})
             Pure Rust microkernel + Tauri 2 native desktop packages & standalone `magpie-deckd` kernel binaries.
+
+            > **v3.0 Mainline Notice**: Starting from `v3.0.0-rc.1` / `v3.0.0`, `main` carries the MapleOS cross-device workstation mainline under **MapleOS Community License v1.0** (PolyForm Noncommercial 1.0.0). Legacy v2.2 server-era releases remain archived on `legacy/v2.2-server` and historical tags `v0.1.0`–`v2.2.0`.
 
             ### Verification & Signing Status
             - **SHA-256 Checksums**: Included in `SHA256SUMS.txt`.

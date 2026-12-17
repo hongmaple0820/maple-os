@@ -20,7 +20,7 @@
     <application
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:label="Magpie Deck"
+        android:label="MapleOS"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"

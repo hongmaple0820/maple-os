@@ -1,8 +1,8 @@
-# Magpie Deck Plugin & PetPack SDK (`v2.0`)
+# MapleOS Plugin & PetPack SDK (`v3.0`)
 
-**Bilingual Extension Guide · 鹊枢 v2.0 插件与桌宠资产包开发指南**
+**Bilingual Extension Guide · MapleOS v3.0 插件与桌宠资产包开发指南**
 
-Magpie Deck (`v2.0.0`) splits extensions into three least-privilege tiers defined in [`crates/magpie-contracts/src/plugin.rs`](../crates/magpie-contracts/src/plugin.rs), accompanied by the zero-dependency Node SDK [`@magpie-deck/plugin-sdk`](../packages/plugin-sdk/src/index.mjs):
+MapleOS (`v3.0.0-rc.1`) splits extensions into three least-privilege tiers defined in [`crates/magpie-contracts/src/plugin.rs`](../crates/magpie-contracts/src/plugin.rs), accompanied by the zero-dependency Node SDK [`@magpie-deck/plugin-sdk`](../packages/plugin-sdk/src/index.mjs):
 
 | Tier | Runtime | Host Boundary | Typical Use |
 |---|---|---|---|

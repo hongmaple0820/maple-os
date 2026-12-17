@@ -2,7 +2,7 @@ class L10n {
   final bool zh;
   const L10n(this.zh);
 
-  String get appTitle => zh ? '鹊枢 · Magpie Deck' : 'Magpie Deck';
+  String get appTitle => 'MapleOS';
   String get tabDeck => zh ? '多机甲板' : 'Cockpit';
   String get tabAsks => zh ? '待批与高危' : 'Approvals';
   String get tabTerm => zh ? '会话与终端' : 'Terminal';
