@@ -35,6 +35,13 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
   late final bool _ownsMesh = widget.mesh == null;
   late final bool _ownsBridge = widget.bridge == null;
   final Set<String> _notifiedAskKeys = <String>{};
+  StreamSubscription<int>? _overlayNavSub;
+  Timer? _overlaySyncTimer;
+  bool _overlayRunning = false;
+  String _overlayMode = 'pet';
+  String _overlaySkin = 'cyber';
+  bool _overlayAutoEdgeHide = true;
+  String? _lastOverlayBubbleKey;
   int _tabIndex = 0;
   bool _dark = true;
   bool _zh = true;
@@ -44,6 +51,12 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
     super.initState();
     _mesh.attachCompanionBridge(_companion);
     _mesh.addListener(_onMeshChanged);
+    _overlayNavSub = _companion.watchOverlayNavigations().listen((tabIdx) {
+      if (!mounted) return;
+      if (tabIdx >= 0 && tabIdx <= 4) {
+        setState(() => _tabIndex = tabIdx);
+      }
+    });
     unawaited(_bootRestore());
     _bridge.wearableReplies.listen((ev) async {
       final askId = ev['askId']?.toString();
@@ -83,7 +96,82 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
 
   Future<void> _bootRestore() async {
     await _mesh.restorePersistedState();
-    if (mounted) setState(() {});
+    final initialTab = await _companion.consumeInitialTab();
+    final compStatus = await _companion.getStatus();
+    if (!mounted) return;
+    setState(() {
+      _overlayRunning = compStatus.hudOverlayRunning;
+      _overlayMode = compStatus.hudOverlayMode;
+      _overlaySkin = compStatus.hudOverlaySkin;
+      _overlayAutoEdgeHide = compStatus.hudOverlayAutoEdgeHide;
+      if (initialTab != null && initialTab >= 0 && initialTab <= 4) {
+        _tabIndex = initialTab;
+      }
+    });
+  }
+
+  void _onOverlayPrefsChanged({
+    required bool running,
+    required String mode,
+    required String skin,
+    required bool autoEdgeHide,
+  }) {
+    _overlayRunning = running;
+    _overlayMode = mode;
+    _overlaySkin = skin;
+    _overlayAutoEdgeHide = autoEdgeHide;
+  }
+
+  void _scheduleOverlaySync() {
+    if (!_overlayRunning) return;
+    _overlaySyncTimer?.cancel();
+    _overlaySyncTimer = Timer(const Duration(milliseconds: 300), () {
+      unawaited(_pushLiveOverlayState());
+    });
+  }
+
+  Future<void> _pushLiveOverlayState() async {
+    if (!_overlayRunning) return;
+    final busy = _mesh.allSessions
+        .where((s) => s.phase == SessionPhase.running || s.phase == SessionPhase.waiting)
+        .length;
+    final asks = _mesh.allAsks;
+    final deviceTasks = _mesh.pendingDeviceTasks;
+    final connectedPeer = _mesh.peers.any((p) => p.connected);
+    final mood = CompanionBridge.deriveOverlayMood(
+      emergencyStopActive: false,
+      pendingDeviceTasks: deviceTasks.length,
+      pendingAsks: asks.length,
+      busySessions: busy,
+      hasConnectedPeer: connectedPeer,
+    );
+
+    final bubbleKey = deviceTasks.isNotEmpty
+        ? 'dt:${deviceTasks.first.requestId}'
+        : (asks.isNotEmpty ? 'ask:${asks.first.askId}:${asks.first.fenceToken}' : null);
+    String? bubble;
+    if (bubbleKey != null && bubbleKey != _lastOverlayBubbleKey) {
+      _lastOverlayBubbleKey = bubbleKey;
+      bubble = CompanionBridge.deriveOverlayBubble(
+        emergencyStopActive: false,
+        latestDeviceTaskAction: deviceTasks.isNotEmpty ? deviceTasks.first.action : null,
+        latestAskToolName: asks.isNotEmpty ? asks.first.toolName : null,
+        latestAskHighRisk: asks.isNotEmpty && asks.first.riskLevel.isHighRisk,
+        zh: _zh,
+      );
+    }
+
+    await _companion.setMobileHudOverlay(
+      enabled: true,
+      busy: busy,
+      asks: asks.length,
+      pendingDeviceTasks: deviceTasks.length,
+      mode: _overlayMode,
+      mood: mood,
+      skin: _overlaySkin,
+      bubble: bubble,
+      autoEdgeHide: _overlayAutoEdgeHide,
+    );
   }
 
   int _computeHonestMinQuotaPct() {
@@ -126,11 +214,14 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
         ask: asks.isNotEmpty ? asks.first : null,
       ));
     }
+    _scheduleOverlaySync();
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _overlaySyncTimer?.cancel();
+    _overlayNavSub?.cancel();
     _mesh.removeListener(_onMeshChanged);
     if (_ownsBridge) _bridge.dispose();
     if (_ownsMesh) _mesh.dispose();
@@ -163,7 +254,12 @@ class _MagpieDeckMobileAppState extends State<MagpieDeckMobileApp> {
             CockpitScreen(mesh: _mesh, l10n: l10n),
             ApprovalsScreen(mesh: _mesh, l10n: l10n),
             SessionTerminalScreen(mesh: _mesh, l10n: l10n),
-            CompanionScreen(mesh: _mesh, companion: _companion, l10n: l10n),
+            CompanionScreen(
+              mesh: _mesh,
+              companion: _companion,
+              l10n: l10n,
+              onOverlayPrefsChanged: _onOverlayPrefsChanged,
+            ),
             PairingWearableScreen(mesh: _mesh, bridge: _bridge, l10n: l10n),
           ],
         ),

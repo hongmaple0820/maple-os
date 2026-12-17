@@ -18,6 +18,29 @@ import top.hongmaple.magpiedeck.companion.MobileHudOverlayService
 import top.hongmaple.magpiedeck.wearable.WearableCore
 
 class MainActivity : FlutterFragmentActivity() {
+    private var companionChannel: MethodChannel? = null
+    private var pendingInitialTab: Int? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dispatchInitialTabFromIntent(intent)
+    }
+
+    private fun dispatchInitialTabFromIntent(intent: Intent?) {
+        val tabIdx = intent?.getIntExtra(MobileHudOverlayService.EXTRA_INITIAL_TAB, -1) ?: -1
+        if (tabIdx >= 0) {
+            pendingInitialTab = tabIdx
+            intent?.removeExtra(MobileHudOverlayService.EXTRA_INITIAL_TAB)
+            runOnUiThread {
+                companionChannel?.invokeMethod(
+                    "onOverlayNavigate",
+                    mapOf("tabIndex" to tabIdx),
+                )
+            }
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -132,8 +155,14 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "magpie.deck/companion")
-            .setMethodCallHandler { call, result ->
+        val compChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "magpie.deck/companion")
+        companionChannel = compChannel
+        val launchTab = intent?.getIntExtra(MobileHudOverlayService.EXTRA_INITIAL_TAB, -1) ?: -1
+        if (launchTab >= 0) {
+            pendingInitialTab = launchTab
+            intent?.removeExtra(MobileHudOverlayService.EXTRA_INITIAL_TAB)
+        }
+        compChannel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getStatus" -> result.success(
                         mapOf(
@@ -145,12 +174,21 @@ class MainActivity : FlutterFragmentActivity() {
                             "notificationCaptureEnabled" to MapleNotificationListener.isCaptureEnabled(),
                             "overlayPermissionGranted" to MobileHudOverlayService.canDrawOverlay(this),
                             "hudOverlayRunning" to MobileHudOverlayService.isRunning,
+                            "hudOverlayMode" to MobileHudOverlayService.currentMode,
+                            "hudOverlaySkin" to MobileHudOverlayService.currentSkin,
+                            "hudOverlayMood" to MobileHudOverlayService.currentMood,
+                            "hudOverlayAutoEdgeHide" to MobileHudOverlayService.autoEdgeHide,
                             "automationEnabled" to CompanionSafetyGate.isAutomationEnabled(),
                             "emergencyStopActive" to CompanionSafetyGate.isEmergencyStopped(),
                             "foregroundPackage" to MapleAccessibilityService.currentForegroundPackage,
                             "auditCount" to CompanionSafetyGate.auditCount(),
                         )
                     )
+                    "consumeInitialTab" -> {
+                        val tab = pendingInitialTab
+                        pendingInitialTab = null
+                        result.success(tab)
+                    }
                     "setPolicy" -> {
                         call.argument<Boolean>("automationEnabled")?.let {
                             CompanionSafetyGate.setAutomationEnabled(it)
@@ -221,19 +259,43 @@ class MainActivity : FlutterFragmentActivity() {
                         val enabled = call.argument<Boolean>("enabled") ?: false
                         val busy = (call.argument<Number>("busy") ?: 0).toInt()
                         val asks = (call.argument<Number>("asks") ?: 0).toInt()
+                        val pendingDeviceTasks = (call.argument<Number>("pendingDeviceTasks") ?: 0).toInt()
                         val label = call.argument<String>("label") ?: "MapleOS"
+                        val mode = call.argument<String>("mode") ?: MobileHudOverlayService.currentMode
+                        val mood = call.argument<String>("mood")
+                        val skin = call.argument<String>("skin") ?: MobileHudOverlayService.currentSkin
+                        val bubble = call.argument<String>("bubble")
+                        val autoEdgeHide = call.argument<Boolean>("autoEdgeHide")
+                            ?: MobileHudOverlayService.autoEdgeHide
                         val svcIntent = Intent(this, MobileHudOverlayService::class.java).apply {
                             action = MobileHudOverlayService.ACTION_UPDATE
                             putExtra(MobileHudOverlayService.EXTRA_BUSY, busy)
                             putExtra(MobileHudOverlayService.EXTRA_ASKS, asks)
+                            putExtra(MobileHudOverlayService.EXTRA_DEVICE_TASKS, pendingDeviceTasks)
                             putExtra(MobileHudOverlayService.EXTRA_LABEL, label)
+                            putExtra(MobileHudOverlayService.EXTRA_MODE, mode)
+                            putExtra(MobileHudOverlayService.EXTRA_SKIN, skin)
+                            putExtra(MobileHudOverlayService.EXTRA_AUTO_EDGE_HIDE, autoEdgeHide)
+                            if (!mood.isNullOrBlank()) {
+                                putExtra(MobileHudOverlayService.EXTRA_MOOD, mood)
+                            }
+                            if (!bubble.isNullOrBlank()) {
+                                putExtra(MobileHudOverlayService.EXTRA_BUBBLE, bubble)
+                            }
                         }
                         if (enabled) {
                             if (!MobileHudOverlayService.canDrawOverlay(this)) {
                                 result.success(mapOf("ok" to false, "code" to "OVERLAY_PERMISSION_MISSING"))
                             } else {
                                 startService(svcIntent)
-                                result.success(mapOf("ok" to true, "running" to true))
+                                result.success(
+                                    mapOf(
+                                        "ok" to true,
+                                        "running" to true,
+                                        "mode" to mode,
+                                        "skin" to skin,
+                                    )
+                                )
                             }
                         } else {
                             stopService(svcIntent)

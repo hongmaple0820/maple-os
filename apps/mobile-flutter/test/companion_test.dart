@@ -213,7 +213,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Mobile HUD'), findsOneWidget);
+    expect(find.textContaining('Mobile HUD ·'), findsOneWidget);
     expect(find.text('急停'), findsOneWidget);
 
     await tester.tap(find.text('急停'));
@@ -355,5 +355,201 @@ void main() {
 
     mesh.dispose();
     await fakeWs.close();
+  });
+
+  test('CompanionBridge derives mascot mood/bubble accurately and forwards floating pet params', () async {
+    expect(
+      CompanionBridge.deriveOverlayMood(
+        emergencyStopActive: true,
+        pendingDeviceTasks: 2,
+        pendingAsks: 3,
+        busySessions: 1,
+      ),
+      'halted',
+    );
+    expect(
+      CompanionBridge.deriveOverlayMood(
+        emergencyStopActive: false,
+        pendingDeviceTasks: 1,
+        pendingAsks: 2,
+        busySessions: 1,
+      ),
+      'alert',
+    );
+    expect(
+      CompanionBridge.deriveOverlayMood(
+        emergencyStopActive: false,
+        pendingDeviceTasks: 0,
+        pendingAsks: 2,
+        busySessions: 1,
+      ),
+      'waiting',
+    );
+    expect(
+      CompanionBridge.deriveOverlayMood(
+        emergencyStopActive: false,
+        pendingDeviceTasks: 0,
+        pendingAsks: 0,
+        busySessions: 2,
+      ),
+      'working',
+    );
+    expect(
+      CompanionBridge.deriveOverlayMood(
+        emergencyStopActive: false,
+        pendingDeviceTasks: 0,
+        pendingAsks: 0,
+        busySessions: 0,
+        hasConnectedPeer: false,
+      ),
+      'sleeping',
+    );
+
+    expect(
+      CompanionBridge.deriveOverlayBubble(
+        emergencyStopActive: false,
+        latestDeviceTaskAction: 'launch_app',
+      ),
+      contains('launch_app'),
+    );
+    expect(
+      CompanionBridge.deriveOverlayBubble(
+        emergencyStopActive: false,
+        latestAskToolName: 'Bash',
+        latestAskHighRisk: true,
+      ),
+      contains('高危'),
+    );
+
+    Map<Object?, Object?>? lastOverlayArgs;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'setMobileHudOverlay') {
+        lastOverlayArgs = call.arguments as Map<Object?, Object?>;
+        return {'ok': true, 'running': true, 'mode': lastOverlayArgs!['mode'], 'skin': lastOverlayArgs!['skin']};
+      }
+      if (call.method == 'getStatus') {
+        return {
+          'platform': 'android',
+          'overlayPermissionGranted': true,
+          'hudOverlayRunning': true,
+          'hudOverlayMode': 'pet',
+          'hudOverlaySkin': 'spirit',
+          'hudOverlayMood': 'alert',
+          'hudOverlayAutoEdgeHide': false,
+        };
+      }
+      if (call.method == 'consumeInitialTab') {
+        return 3;
+      }
+      return null;
+    });
+
+    const bridge = CompanionBridge();
+    final res = await bridge.setMobileHudOverlay(
+      enabled: true,
+      busy: 2,
+      asks: 1,
+      pendingDeviceTasks: 1,
+      mode: 'pet',
+      mood: 'alert',
+      skin: 'spirit',
+      bubble: 'PC 请求手机授权：capture_ui_tree',
+      autoEdgeHide: false,
+    );
+    expect(res['ok'], isTrue);
+    expect(lastOverlayArgs?['mode'], 'pet');
+    expect(lastOverlayArgs?['mood'], 'alert');
+    expect(lastOverlayArgs?['skin'], 'spirit');
+    expect(lastOverlayArgs?['pendingDeviceTasks'], 1);
+    expect(lastOverlayArgs?['autoEdgeHide'], isFalse);
+    expect(lastOverlayArgs?['bubble'], 'PC 请求手机授权：capture_ui_tree');
+
+    final st = await bridge.getStatus();
+    expect(st.hudOverlayMode, 'pet');
+    expect(st.hudOverlaySkin, 'spirit');
+    expect(st.hudOverlayMood, 'alert');
+    expect(st.hudOverlayAutoEdgeHide, isFalse);
+    expect(await bridge.consumeInitialTab(), 3);
+
+    // Verify native -> Flutter onOverlayNavigate stream dispatch
+    final navTabs = <int>[];
+    final sub = bridge.watchOverlayNavigations().listen(navTabs.add);
+    final encoded = const StandardMethodCodec().encodeMethodCall(
+      const MethodCall('onOverlayNavigate', {'tabIndex': 1}),
+    );
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(channel.name, encoded, (_) {});
+    await Future<void>.delayed(Duration.zero);
+    expect(navTabs, [1]);
+    await sub.cancel();
+  });
+
+  testWidgets('CompanionScreen updates floating pet mode and skin via native channel', (tester) async {
+    var running = true;
+    var mode = 'pet';
+    var skin = 'cyber';
+    var autoEdgeHide = true;
+    final calls = <Map<String, dynamic>>[];
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getStatus':
+          return {
+            'platform': 'android',
+            'overlayPermissionGranted': true,
+            'hudOverlayRunning': running,
+            'hudOverlayMode': mode,
+            'hudOverlaySkin': skin,
+            'hudOverlayMood': 'idle',
+            'hudOverlayAutoEdgeHide': autoEdgeHide,
+          };
+        case 'setMobileHudOverlay':
+          final args = Map<String, dynamic>.from(call.arguments as Map);
+          calls.add(args);
+          running = args['enabled'] == true;
+          mode = (args['mode'] ?? mode).toString();
+          skin = (args['skin'] ?? skin).toString();
+          autoEdgeHide = args['autoEdgeHide'] != false;
+          return {'ok': true, 'running': running, 'mode': mode, 'skin': skin};
+        case 'getNotifications':
+        case 'getAuditLog':
+          return const [];
+        default:
+          return null;
+      }
+    });
+
+    final mesh = MeshClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CompanionScreen(
+            mesh: mesh,
+            companion: const CompanionBridge(),
+            l10n: const L10n(true),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('悬浮桌宠'), findsOneWidget);
+    expect(find.text('状态胶囊'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('状态胶囊'));
+    await tester.tap(find.text('状态胶囊'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('INK'));
+    await tester.tap(find.text('INK'));
+    await tester.pumpAndSettle();
+
+    expect(calls.length, greaterThanOrEqualTo(2));
+    expect(calls.first['mode'], 'pill');
+    expect(calls.last['skin'], 'ink');
+
+    mesh.dispose();
   });
 }
