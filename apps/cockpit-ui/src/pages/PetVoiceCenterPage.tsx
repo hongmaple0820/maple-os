@@ -11,14 +11,20 @@ import type {
   PetConversationTurnRecord,
   PetStageState,
   ScannedSessionItem,
+  VoiceBackendCapabilities,
+  VoiceBackendConfig,
+  VoiceSttProvider,
+  VoiceTtsProvider,
 } from "../lib/apiTypes";
 import type { DeckClient } from "../lib/client";
 import { fmtClientLabel, fmtRelativeTime } from "../lib/format";
 import { t, type Lang } from "../lib/i18n";
 import { toggleWindow } from "../lib/tauriBridge";
 import {
+  BackendVadRecorder,
   getVoiceCapabilities,
   listSpeechVoices,
+  playAudioBlob,
   speakText,
   stopSpeechOutput,
   VoiceListenerHandle,
@@ -50,7 +56,7 @@ interface PetVoiceCenterPageProps {
   onNotice: (msg: string) => void;
 }
 
-type PetCenterSideTab = "binding" | "wardrobe";
+type PetCenterSideTab = "binding" | "engine" | "wardrobe";
 
 const DEFAULT_PET_SETTINGS = {
   enabled: true,
@@ -98,6 +104,32 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
 
   // Voice runtime state
   const voiceCaps = useMemo(() => getVoiceCapabilities(), []);
+  const [backendVoiceCfg, setBackendVoiceCfg] = useState<VoiceBackendConfig | null>(null);
+  const [backendVoiceCaps, setBackendVoiceCaps] = useState<VoiceBackendCapabilities | null>(null);
+  const [vadLevel, setVadLevel] = useState(0);
+  const [vadSpeechActive, setVadSpeechActive] = useState(false);
+
+  // Voice engine form drafts
+  const [engSttProvider, setEngSttProvider] = useState<VoiceSttProvider>("browser");
+  const [engWhisperBin, setEngWhisperBin] = useState("");
+  const [engWhisperModel, setEngWhisperModel] = useState("");
+  const [engWhisperLang, setEngWhisperLang] = useState("zh");
+  const [engWhisperGpu, setEngWhisperGpu] = useState(true);
+  const [engSttBaseUrl, setEngSttBaseUrl] = useState("");
+  const [engSttModel, setEngSttModel] = useState("whisper-1");
+  const [engSttApiKey, setEngSttApiKey] = useState("");
+  const [engTtsProvider, setEngTtsProvider] = useState<VoiceTtsProvider>("browser");
+  const [engTtsBaseUrl, setEngTtsBaseUrl] = useState("");
+  const [engTtsModel, setEngTtsModel] = useState("tts-1");
+  const [engTtsVoice, setEngTtsVoice] = useState("alloy");
+  const [engTtsSpeed, setEngTtsSpeed] = useState(1.0);
+  const [engTtsApiKey, setEngTtsApiKey] = useState("");
+  const [engPiperBin, setEngPiperBin] = useState("");
+  const [engPiperModel, setEngPiperModel] = useState("");
+  const [engVadSilenceMs, setEngVadSilenceMs] = useState(900);
+  const [engVadThreshold, setEngVadThreshold] = useState(0.018);
+  const [savingVoiceEngine, setSavingVoiceEngine] = useState(false);
+
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>(() =>
     listSpeechVoices()
   );
@@ -132,6 +164,11 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
   const [savingBinding, setSavingBinding] = useState(false);
 
   const listenerRef = useRef<VoiceListenerHandle | null>(null);
+  const vadRecorderRef = useRef<BackendVadRecorder | null>(null);
+  const backendVoiceCfgRef = useRef<VoiceBackendConfig | null>(null);
+  backendVoiceCfgRef.current = backendVoiceCfg;
+  const backendVoiceCapsRef = useRef<VoiceBackendCapabilities | null>(null);
+  backendVoiceCapsRef.current = backendVoiceCaps;
   const continuousRef = useRef(continuousVoice);
   continuousRef.current = continuousVoice;
   const autoSpeakRef = useRef(autoSpeak);
@@ -145,6 +182,7 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
 
   useEffect(() => {
     listenerRef.current = new VoiceListenerHandle();
+    vadRecorderRef.current = new BackendVadRecorder();
     const refreshVoices = () => setAvailableVoices(listSpeechVoices());
     refreshVoices();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -152,12 +190,44 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
     }
     return () => {
       listenerRef.current?.abort();
+      vadRecorderRef.current?.abort();
       stopSpeechOutput();
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.removeEventListener?.("voiceschanged", refreshVoices);
       }
     };
   }, []);
+
+  const loadVoiceBackend = useCallback(async () => {
+    if (!client) return;
+    try {
+      const res = await client.getVoiceConfig();
+      setBackendVoiceCfg(res.config);
+      setBackendVoiceCaps(res.capabilities);
+      setEngSttProvider((res.config.sttProvider as VoiceSttProvider) || "browser");
+      setEngWhisperBin(res.config.whisperBinPath || "");
+      setEngWhisperModel(res.config.whisperModelPath || "");
+      setEngWhisperLang(res.config.whisperLanguage || "zh");
+      setEngWhisperGpu(res.config.whisperUseGpu);
+      setEngSttBaseUrl(res.config.sttBaseUrl || "");
+      setEngSttModel(res.config.sttModel || "whisper-1");
+      setEngTtsProvider((res.config.ttsProvider as VoiceTtsProvider) || "browser");
+      setEngTtsBaseUrl(res.config.ttsBaseUrl || "");
+      setEngTtsModel(res.config.ttsModel || "tts-1");
+      setEngTtsVoice(res.config.ttsVoice || "alloy");
+      setEngTtsSpeed(res.config.ttsSpeed || 1.0);
+      setEngPiperBin(res.config.piperBinPath || "");
+      setEngPiperModel(res.config.piperModelPath || "");
+      setEngVadSilenceMs(res.config.vadSilenceMs || 900);
+      setEngVadThreshold(res.config.vadThreshold || 0.018);
+    } catch {
+      // keep browser fallback if daemon is older
+    }
+  }, [client]);
+
+  useEffect(() => {
+    void loadVoiceBackend();
+  }, [loadVoiceBackend]);
 
   useEffect(() => {
     if (settings?.hotkeys?.voiceWake) {
@@ -249,12 +319,66 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
 
   const interruptVoice = useCallback(() => {
     listenerRef.current?.abort();
+    vadRecorderRef.current?.abort();
     stopSpeechOutput();
     setInterimText("");
+    setVadLevel(0);
+    setVadSpeechActive(false);
     setVoiceState("idle");
   }, []);
 
   const startListeningRef = useRef<() => void>(() => {});
+
+  const speakReplyUnified = useCallback(
+    async (text: string, petId: string, onDone: () => void) => {
+      const cfg = backendVoiceCfgRef.current;
+      const caps = backendVoiceCapsRef.current;
+      const useBackendTts =
+        Boolean(client) &&
+        cfg &&
+        cfg.ttsProvider !== "browser" &&
+        Boolean(caps?.activeTtsReady);
+
+      if (useBackendTts && client) {
+        try {
+          setVoiceState("speaking");
+          const { blob } = await client.synthesizeVoiceSpeech({
+            text,
+            petId,
+            voice: bindVoiceName || cfg.ttsVoice || undefined,
+            speed: bindVoiceRate || cfg.ttsSpeed || 1.0,
+          });
+          const started = playAudioBlob(blob, {
+            onStart: () => setVoiceState("speaking"),
+            onEnd: onDone,
+            onError: (err) => {
+              onNotice(err);
+              onDone();
+            },
+          });
+          if (!started) onDone();
+          return;
+        } catch (err) {
+          onNotice(err instanceof Error ? err.message : String(err));
+          // Fall back to browser speechSynthesis if available
+        }
+      }
+
+      const started = speakText(text, {
+        lang: bindVoiceLang || (zh ? "zh-CN" : "en-US"),
+        voiceName: bindVoiceName || undefined,
+        rate: bindVoiceRate,
+        onStart: () => setVoiceState("speaking"),
+        onEnd: onDone,
+        onError: (err) => {
+          onNotice(err);
+          onDone();
+        },
+      });
+      if (!started) onDone();
+    },
+    [client, bindVoiceLang, bindVoiceName, bindVoiceRate, onNotice, zh]
+  );
 
   const submitConverse = useCallback(
     async (text: string, source: "text" | "voice", petIdOverride?: string) => {
@@ -275,27 +399,16 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
         await loadHistory(targetPet);
         await onRefresh();
 
-        if (autoSpeakRef.current && res.speakText) {
-          const started = speakText(res.speakText, {
-            lang: bindVoiceLang || (zh ? "zh-CN" : "en-US"),
-            voiceName: bindVoiceName || undefined,
-            rate: bindVoiceRate,
-            onStart: () => setVoiceState("speaking"),
-            onEnd: () => {
-              if (continuousRef.current) {
-                setTimeout(() => startListeningRef.current(), 240);
-              } else {
-                setVoiceState("idle");
-              }
-            },
-            onError: (err) => {
-              onNotice(err);
-              setVoiceState("idle");
-            },
-          });
-          if (!started) {
+        const afterSpeak = () => {
+          if (continuousRef.current) {
+            setTimeout(() => startListeningRef.current(), 240);
+          } else {
             setVoiceState("idle");
           }
+        };
+
+        if (autoSpeakRef.current && res.speakText) {
+          await speakReplyUnified(res.speakText, targetPet, afterSpeak);
         } else if (continuousRef.current && source === "voice") {
           setTimeout(() => startListeningRef.current(), 240);
         } else {
@@ -308,10 +421,86 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
         setSending(false);
       }
     },
-    [client, bindSessionId, bindVoiceLang, bindVoiceName, bindVoiceRate, loadHistory, onRefresh, onNotice, zh]
+    [client, bindSessionId, loadHistory, onRefresh, onNotice, speakReplyUnified]
   );
 
   const startListening = useCallback(() => {
+    const cfg = backendVoiceCfgRef.current;
+    const caps = backendVoiceCapsRef.current;
+    const useBackendStt = Boolean(client) && cfg && cfg.sttProvider !== "browser";
+
+    if (useBackendStt && client) {
+      const rec = vadRecorderRef.current;
+      if (!rec) return;
+      if (rec.isRecording) {
+        rec.stop();
+        return;
+      }
+      if (!caps?.activeSttReady) {
+        onNotice(
+          caps?.notes?.[0] ||
+            (zh
+              ? `后端 STT (${cfg.sttProvider}) 尚未就绪，请在右侧「语音引擎」检查模型或端点路径。`
+              : `Backend STT (${cfg.sttProvider}) not ready — check Voice Engine tab.`)
+        );
+        return;
+      }
+      void rec.start({
+        vadThreshold: cfg.vadThreshold,
+        vadSilenceMs: cfg.vadSilenceMs,
+        onStart: () => {
+          setVoiceState("listening");
+          setVadSpeechActive(false);
+          setInterimText(
+            zh
+              ? `16kHz VAD 录音中 (${cfg.sttProvider})，说完静音 ${cfg.vadSilenceMs}ms 自动断句…`
+              : `Recording 16kHz WAV (${cfg.sttProvider}) with ${cfg.vadSilenceMs}ms VAD cutoff…`
+          );
+        },
+        onLevel: (rms, speechDetected) => {
+          setVadLevel(rms);
+          setVadSpeechActive(speechDetected);
+        },
+        onComplete: (wavBlob) => {
+          setVadLevel(0);
+          setVadSpeechActive(false);
+          setVoiceState("thinking");
+          setInterimText(zh ? `正在识别语音 (${cfg.sttProvider})…` : `Transcribing (${cfg.sttProvider})…`);
+          void client
+            .transcribeVoiceAudio(wavBlob, bindVoiceLang || cfg.whisperLanguage)
+            .then((stt) => {
+              setInterimText("");
+              if (!stt.text.trim()) {
+                setVoiceState("idle");
+                onNotice(zh ? "未识别到有效语音内容" : "Empty STT transcript");
+                return;
+              }
+              void submitConverse(stt.text.trim(), "voice");
+            })
+            .catch((err) => {
+              setInterimText("");
+              setVoiceState("idle");
+              onNotice(err instanceof Error ? err.message : String(err));
+            });
+        },
+        onEmpty: () => {
+          setVadLevel(0);
+          setVadSpeechActive(false);
+          setInterimText("");
+          setVoiceState("idle");
+          onNotice(zh ? "未检测到有效人声，已自动停止录音" : "No speech detected; recording stopped");
+        },
+        onError: (msg) => {
+          setVadLevel(0);
+          setVadSpeechActive(false);
+          setInterimText("");
+          setVoiceState("idle");
+          onNotice(msg);
+        },
+      });
+      return;
+    }
+
     const handle = listenerRef.current;
     if (!handle) return;
     if (handle.isListening) {
@@ -342,7 +531,7 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
     if (!ok) {
       setVoiceState("idle");
     }
-  }, [bindVoiceLang, zh, submitConverse, onNotice]);
+  }, [client, bindVoiceLang, zh, submitConverse, onNotice]);
 
   startListeningRef.current = startListening;
 
@@ -357,6 +546,16 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [voiceState, interruptVoice]);
 
+  const sttReadyOverall =
+    backendVoiceCfg && backendVoiceCfg.sttProvider !== "browser"
+      ? Boolean(backendVoiceCaps?.activeSttReady && voiceCaps.micCaptureSupported)
+      : voiceCaps.sttSupported;
+
+  const ttsReadyOverall =
+    backendVoiceCfg && backendVoiceCfg.ttsProvider !== "browser"
+      ? Boolean(backendVoiceCaps?.activeTtsReady)
+      : voiceCaps.ttsSupported;
+
   // React to 3-way voice wake signals (Global Win32 hotkey, PetStripView SSE, or Ctrl+Alt+V)
   useEffect(() => {
     if (!voiceWakeSignal || voiceWakeSignal.nonce === lastHandledWakeNonceRef.current) return;
@@ -365,16 +564,16 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
       setSelectedPetId(voiceWakeSignal.petId);
       selectedPetRef.current = voiceWakeSignal.petId;
     }
-    if (voiceCaps.sttSupported) {
+    if (sttReadyOverall) {
       setTimeout(() => startListeningRef.current(), 80);
     } else {
       onNotice(
         zh
-          ? "已响应语音唤醒热键；当前环境不支持内置 SpeechRecognition，可直接输入文字对话。"
-          : "Voice wake triggered; built-in SpeechRecognition unavailable in this WebView — use text input."
+          ? "已响应语音唤醒热键；请在右侧「语音引擎」配置本地离线 Whisper 或 OpenAI 兼容 STT，或直接输入文字。"
+          : "Voice wake triggered; configure local Whisper or OpenAI-compatible STT in Voice Engine tab."
       );
     }
-  }, [voiceWakeSignal, voiceCaps.sttSupported, onNotice, zh]);
+  }, [voiceWakeSignal, sttReadyOverall, onNotice, zh]);
 
   // Combine stage pets and persisted bindings into a unified multi-pet roster
   const rosterIds = useMemo(() => {
@@ -527,12 +726,17 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
                         ? "语音待命"
                         : "Voice Idle"}
               </span>
-              <span className={`md-pill ${voiceCaps.sttSupported ? "ok" : "warn"}`}>
-                STT: {voiceCaps.sttSupported ? "Ready" : "Unavailable"}
+              <span className={`md-pill ${sttReadyOverall ? "ok" : "warn"} mono`}>
+                STT: {backendVoiceCfg?.sttProvider || "browser"} ({sttReadyOverall ? "Ready" : "Setup"})
               </span>
-              <span className={`md-pill ${voiceCaps.ttsSupported ? "ok" : "warn"}`}>
-                TTS: {voiceCaps.ttsSupported ? "Ready" : "Unavailable"}
+              <span className={`md-pill ${ttsReadyOverall ? "ok" : "warn"} mono`}>
+                TTS: {backendVoiceCfg?.ttsProvider || "browser"} ({ttsReadyOverall ? "Ready" : "Setup"})
               </span>
+              {voiceState === "listening" && vadLevel > 0 && (
+                <span className={`md-pill mono ${vadSpeechActive ? "live" : ""}`}>
+                  VAD {(vadLevel * 100).toFixed(1)}
+                </span>
+              )}
             </div>
             <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
               {interimText
@@ -856,16 +1060,14 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
                     <span className="muted" style={{ marginLeft: "auto" }}>
                       {fmtRelativeTime(turn.createdAt, lang)}
                     </span>
-                    {turn.role === "assistant" && voiceCaps.ttsSupported && (
+                    {turn.role === "assistant" && ttsReadyOverall && (
                       <button
                         type="button"
                         className="md-btn sm"
                         onClick={() =>
-                          speakText(turn.content, {
-                            lang: bindVoiceLang || "zh-CN",
-                            voiceName: bindVoiceName || undefined,
-                            rate: bindVoiceRate,
-                          })
+                          void speakReplyUnified(turn.content, selectedPetId, () =>
+                            setVoiceState("idle")
+                          )
                         }
                         title={zh ? "朗读本条" : "Speak"}
                       >
@@ -933,6 +1135,13 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
                 onClick={() => setSideTab("binding")}
               >
                 {zh ? "Agent 与语音绑定" : "Agent & Voice Binding"}
+              </button>
+              <button
+                type="button"
+                className={`md-btn sm ${sideTab === "engine" ? "primary" : ""}`}
+                onClick={() => setSideTab("engine")}
+              >
+                {zh ? "离线 Whisper / TTS 引擎" : "Whisper & TTS Engine"}
               </button>
               <button
                 type="button"
@@ -1114,6 +1323,266 @@ export const PetVoiceCenterPage: React.FC<PetVoiceCenterPageProps> = ({
                     {zh ? "保存热键" : "Save Hotkey"}
                   </button>
                 </div>
+              </div>
+            </form>
+          )}
+
+          {sideTab === "engine" && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!client) return;
+                setSavingVoiceEngine(true);
+                try {
+                  const res = await client.saveVoiceConfig({
+                    sttProvider: engSttProvider,
+                    whisperBinPath: engWhisperBin,
+                    whisperModelPath: engWhisperModel,
+                    whisperLanguage: engWhisperLang,
+                    whisperUseGpu: engWhisperGpu,
+                    sttBaseUrl: engSttBaseUrl,
+                    sttModel: engSttModel,
+                    sttApiKey: engSttApiKey || undefined,
+                    ttsProvider: engTtsProvider,
+                    ttsBaseUrl: engTtsBaseUrl,
+                    ttsModel: engTtsModel,
+                    ttsVoice: engTtsVoice,
+                    ttsSpeed: engTtsSpeed,
+                    ttsApiKey: engTtsApiKey || undefined,
+                    piperBinPath: engPiperBin,
+                    piperModelPath: engPiperModel,
+                    vadSilenceMs: engVadSilenceMs,
+                    vadThreshold: engVadThreshold,
+                  });
+                  setBackendVoiceCfg(res.config);
+                  setBackendVoiceCaps(res.capabilities);
+                  setEngSttApiKey("");
+                  setEngTtsApiKey("");
+                  onNotice(
+                    zh
+                      ? `语音引擎配置已加密保存 (STT=${res.config.sttProvider}, TTS=${res.config.ttsProvider})`
+                      : `Voice engine saved (STT=${res.config.sttProvider}, TTS=${res.config.ttsProvider})`
+                  );
+                } catch (err) {
+                  onNotice(err instanceof Error ? err.message : String(err));
+                } finally {
+                  setSavingVoiceEngine(false);
+                }
+              }}
+              style={{ display: "grid", gap: 10 }}
+            >
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <span className={`md-pill ${backendVoiceCaps?.whisperReady ? "ok" : ""}`}>
+                  whisper-cli: {backendVoiceCaps?.whisperReady ? "Ready" : "Missing bin/model"}
+                </span>
+                <span className={`md-pill ${backendVoiceCaps?.openaiSttReady ? "ok" : ""}`}>
+                  HTTP STT: {backendVoiceCaps?.openaiSttReady ? "Configured" : "Unset"}
+                </span>
+                <span className={`md-pill ${backendVoiceCaps?.piperReady ? "ok" : ""}`}>
+                  piper-cli: {backendVoiceCaps?.piperReady ? "Ready" : "Missing bin/model"}
+                </span>
+                <span className={`md-pill ${backendVoiceCaps?.openaiTtsReady ? "ok" : ""}`}>
+                  HTTP TTS: {backendVoiceCaps?.openaiTtsReady ? "Configured" : "Unset"}
+                </span>
+              </div>
+
+              {backendVoiceCaps && backendVoiceCaps.notes.length > 0 && (
+                <div className="notice-line warn" style={{ fontSize: 11 }}>
+                  {backendVoiceCaps.notes.join(" · ")}
+                </div>
+              )}
+
+              <strong style={{ fontSize: 12 }}>
+                {zh ? "1. STT 语音识别引擎（16kHz WAV + 本地 VAD 断句）" : "1. STT Engine (16kHz WAV + Local VAD)"}
+              </strong>
+              <div className="form-grid">
+                <select
+                  className="md-select"
+                  value={engSttProvider}
+                  onChange={(e) => setEngSttProvider(e.target.value as VoiceSttProvider)}
+                >
+                  <option value="whisper-cli">{zh ? "本地离线 Whisper (whisper-cli / RTX CUDA)" : "Local Offline Whisper (whisper-cli)"}</option>
+                  <option value="openai-compatible">{zh ? "OpenAI 兼容 STT (/v1/audio/transcriptions)" : "OpenAI-Compatible STT"}</option>
+                  <option value="browser">{zh ? "浏览器原生 SpeechRecognition (兜底)" : "Browser SpeechRecognition (Fallback)"}</option>
+                </select>
+                <input
+                  className="md-input mono"
+                  value={engWhisperLang}
+                  onChange={(e) => setEngWhisperLang(e.target.value)}
+                  placeholder="Language: zh / en / auto"
+                />
+              </div>
+
+              {engSttProvider === "whisper-cli" && (
+                <div style={{ display: "grid", gap: 6 }}>
+                  <input
+                    className="md-input mono"
+                    value={engWhisperBin}
+                    onChange={(e) => setEngWhisperBin(e.target.value)}
+                    placeholder={zh ? "whisper-cli.exe 绝对路径（留空自动探测 PATH）" : "whisper-cli path (blank = PATH)"}
+                  />
+                  <input
+                    className="md-input mono"
+                    value={engWhisperModel}
+                    onChange={(e) => setEngWhisperModel(e.target.value)}
+                    placeholder={zh ? "GGML 模型文件路径，如 E:\\models\\ggml-small.bin" : "GGML model file path (.bin)"}
+                  />
+                  <label className="chip-toggle">
+                    <input
+                      type="checkbox"
+                      checked={engWhisperGpu}
+                      onChange={(e) => setEngWhisperGpu(e.target.checked)}
+                    />
+                    <span>{zh ? "启用 GPU 加速（如 RTX 4060 CUDA；取消则附带 --no-gpu）" : "Enable GPU acceleration"}</span>
+                  </label>
+                </div>
+              )}
+
+              {engSttProvider === "openai-compatible" && (
+                <div className="form-grid">
+                  <input
+                    className="md-input mono"
+                    value={engSttBaseUrl}
+                    onChange={(e) => setEngSttBaseUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:8080/v1 (faster-whisper / OpenAI)"
+                  />
+                  <input
+                    className="md-input mono"
+                    value={engSttModel}
+                    onChange={(e) => setEngSttModel(e.target.value)}
+                    placeholder="whisper-1"
+                  />
+                  <input
+                    className="md-input"
+                    type="password"
+                    value={engSttApiKey}
+                    onChange={(e) => setEngSttApiKey(e.target.value)}
+                    placeholder={
+                      backendVoiceCfg?.sttApiKeyConfigured
+                        ? zh ? "STT API Key (已加密保存，留空保持不变)" : "STT API Key (saved)"
+                        : zh ? "STT API Key（本地服务可留空）" : "STT API Key (optional)"
+                    }
+                  />
+                </div>
+              )}
+
+              <div className="form-grid">
+                <div className="field-row">
+                  <span style={{ fontSize: 11 }}>
+                    {zh ? `VAD 静音断句 ${engVadSilenceMs}ms` : `VAD Silence ${engVadSilenceMs}ms`}
+                  </span>
+                  <input
+                    type="range"
+                    min="400"
+                    max="2500"
+                    step="50"
+                    value={engVadSilenceMs}
+                    onChange={(e) => setEngVadSilenceMs(Number(e.target.value))}
+                  />
+                </div>
+                <div className="field-row">
+                  <span style={{ fontSize: 11 }}>
+                    {zh ? `VAD 灵敏度 ${(engVadThreshold * 100).toFixed(1)}` : `VAD Threshold ${(engVadThreshold * 100).toFixed(1)}`}
+                  </span>
+                  <input
+                    type="range"
+                    min="0.005"
+                    max="0.08"
+                    step="0.002"
+                    value={engVadThreshold}
+                    onChange={(e) => setEngVadThreshold(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+
+              <strong style={{ fontSize: 12, marginTop: 4 }}>
+                {zh ? "2. TTS 语音合成引擎（本地离线 / OpenAI 兼容）" : "2. TTS Synthesis Engine"}
+              </strong>
+              <div className="form-grid">
+                <select
+                  className="md-select"
+                  value={engTtsProvider}
+                  onChange={(e) => setEngTtsProvider(e.target.value as VoiceTtsProvider)}
+                >
+                  <option value="openai-compatible">{zh ? "OpenAI 兼容 TTS (Kokoro / Fish-Speech / 云端)" : "OpenAI-Compatible TTS"}</option>
+                  <option value="piper-cli">{zh ? "本地离线 Piper TTS (piper + ONNX)" : "Local Offline Piper TTS"}</option>
+                  <option value="browser">{zh ? "浏览器原生 speechSynthesis (兜底)" : "Browser speechSynthesis (Fallback)"}</option>
+                </select>
+                <input
+                  className="md-input mono"
+                  value={engTtsVoice}
+                  onChange={(e) => setEngTtsVoice(e.target.value)}
+                  placeholder="Voice ID (alloy / af_bella / zh_CN...)"
+                />
+              </div>
+
+              {engTtsProvider === "openai-compatible" && (
+                <div className="form-grid">
+                  <input
+                    className="md-input mono"
+                    value={engTtsBaseUrl}
+                    onChange={(e) => setEngTtsBaseUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:8880/v1 (Kokoro / Edge-TTS Proxy)"
+                  />
+                  <input
+                    className="md-input mono"
+                    value={engTtsModel}
+                    onChange={(e) => setEngTtsModel(e.target.value)}
+                    placeholder="tts-1 / kokoro"
+                  />
+                  <input
+                    className="md-input"
+                    type="password"
+                    value={engTtsApiKey}
+                    onChange={(e) => setEngTtsApiKey(e.target.value)}
+                    placeholder={
+                      backendVoiceCfg?.ttsApiKeyConfigured
+                        ? zh ? "TTS API Key (已加密保存，留空保持不变)" : "TTS API Key (saved)"
+                        : zh ? "TTS API Key（本地服务可留空）" : "TTS API Key (optional)"
+                    }
+                  />
+                </div>
+              )}
+
+              {engTtsProvider === "piper-cli" && (
+                <div style={{ display: "grid", gap: 6 }}>
+                  <input
+                    className="md-input mono"
+                    value={engPiperBin}
+                    onChange={(e) => setEngPiperBin(e.target.value)}
+                    placeholder={zh ? "piper.exe 绝对路径（留空自动探测 PATH）" : "piper binary path"}
+                  />
+                  <input
+                    className="md-input mono"
+                    value={engPiperModel}
+                    onChange={(e) => setEngPiperModel(e.target.value)}
+                    placeholder={zh ? "ONNX 语音模型路径，如 E:\\models\\zh_CN-huayan-medium.onnx" : "Piper .onnx model path"}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="submit"
+                  className="md-btn sm primary"
+                  disabled={savingVoiceEngine || !client}
+                >
+                  {savingVoiceEngine ? "…" : zh ? "保存并探测语音引擎" : "Save & Probe Engines"}
+                </button>
+                <button
+                  type="button"
+                  className="md-btn sm"
+                  disabled={!client}
+                  onClick={() =>
+                    void speakReplyUnified(
+                      zh ? "你好，这里是 MapleOS 离线语音引擎测试。" : "Hello from MapleOS voice engine.",
+                      selectedPetId,
+                      () => setVoiceState("idle")
+                    )
+                  }
+                >
+                  {zh ? "🔊 试听 TTS 朗读" : "🔊 Test TTS"}
+                </button>
               </div>
             </form>
           )}

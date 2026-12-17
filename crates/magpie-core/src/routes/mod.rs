@@ -168,6 +168,16 @@ pub fn protected_router() -> Router<AppState> {
             post(pets_voice::handle_pet_converse),
         )
         .route("/api/pets/voice/wake", post(pets_voice::handle_voice_wake))
+        .route(
+            "/api/voice/capabilities",
+            get(pets_voice::handle_voice_capabilities),
+        )
+        .route(
+            "/api/voice/config",
+            get(pets_voice::handle_get_voice_config).post(pets_voice::handle_save_voice_config),
+        )
+        .route("/api/voice/stt", post(pets_voice::handle_voice_stt))
+        .route("/api/voice/tts", post(pets_voice::handle_voice_tts))
         .route("/api/mesh/status", get(mesh::handle_mesh_status))
         .route("/api/mesh/pair-qr", post(mesh::handle_mesh_pair_qr))
         .route("/api/mesh/pair", post(mesh::handle_mesh_pair))

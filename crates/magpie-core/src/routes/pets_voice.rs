@@ -1,7 +1,11 @@
+use axum::body::{Body, Bytes};
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::StatusCode;
+use axum::http::header::{CONTENT_TYPE, HeaderName};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use magpie_contracts::honesty::SessionPhase;
 use magpie_contracts::plugin::{PetEmoteRequest, PetSayRequest};
 use serde::Deserialize;
@@ -14,6 +18,10 @@ use crate::server::{
     get_cached_or_fresh_sessions_with_remote, now_ms, perform_send_message, AppState,
 };
 use crate::storage::{PetAgentBindingRecord, PetConversationTurnRecord};
+use crate::voice_backend::{
+    load_voice_config, normalize_stt_provider, normalize_tts_provider, probe_voice_capabilities,
+    save_voice_config, synthesize_speech, transcribe_audio, VoicePublicConfig,
+};
 
 fn default_pip_binding() -> PetAgentBindingRecord {
     PetAgentBindingRecord {
@@ -841,4 +849,273 @@ pub async fn handle_voice_wake(
         "source": source,
         "stage": stage,
     }))
+}
+
+pub async fn handle_voice_capabilities(State(state): State<AppState>) -> impl IntoResponse {
+    let cfg = load_voice_config(&state.storage);
+    let caps = probe_voice_capabilities(&cfg);
+    Json(json!({
+        "at": now_ms(),
+        "capabilities": caps,
+        "config": VoicePublicConfig::from(&cfg),
+    }))
+}
+
+pub async fn handle_get_voice_config(State(state): State<AppState>) -> impl IntoResponse {
+    let cfg = load_voice_config(&state.storage);
+    let caps = probe_voice_capabilities(&cfg);
+    Json(json!({
+        "at": now_ms(),
+        "config": VoicePublicConfig::from(&cfg),
+        "capabilities": caps,
+    }))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceConfigUpdateBody {
+    pub stt_provider: Option<String>,
+    pub whisper_bin_path: Option<String>,
+    pub whisper_model_path: Option<String>,
+    pub whisper_language: Option<String>,
+    pub whisper_use_gpu: Option<bool>,
+    pub stt_base_url: Option<String>,
+    pub stt_model: Option<String>,
+    pub stt_api_key: Option<String>,
+    pub clear_stt_api_key: Option<bool>,
+
+    pub tts_provider: Option<String>,
+    pub tts_base_url: Option<String>,
+    pub tts_model: Option<String>,
+    pub tts_voice: Option<String>,
+    pub tts_speed: Option<f64>,
+    pub tts_api_key: Option<String>,
+    pub clear_tts_api_key: Option<bool>,
+    pub piper_bin_path: Option<String>,
+    pub piper_model_path: Option<String>,
+
+    pub vad_silence_ms: Option<u32>,
+    pub vad_threshold: Option<f64>,
+}
+
+pub async fn handle_save_voice_config(
+    State(state): State<AppState>,
+    Json(body): Json<VoiceConfigUpdateBody>,
+) -> Response {
+    let mut cfg = load_voice_config(&state.storage);
+    if let Some(v) = body.stt_provider {
+        cfg.stt_provider = normalize_stt_provider(&v).to_string();
+    }
+    if let Some(v) = body.whisper_bin_path {
+        cfg.whisper_bin_path = v.trim().to_string();
+    }
+    if let Some(v) = body.whisper_model_path {
+        cfg.whisper_model_path = v.trim().to_string();
+    }
+    if let Some(v) = body.whisper_language {
+        cfg.whisper_language = v.trim().to_string();
+    }
+    if let Some(v) = body.whisper_use_gpu {
+        cfg.whisper_use_gpu = v;
+    }
+    if let Some(v) = body.stt_base_url {
+        cfg.stt_base_url = v.trim().to_string();
+    }
+    if let Some(v) = body.stt_model {
+        cfg.stt_model = v.trim().to_string();
+    }
+    if body.clear_stt_api_key.unwrap_or(false) {
+        cfg.stt_api_key.clear();
+    } else if let Some(v) = body.stt_api_key.filter(|s| !s.trim().is_empty()) {
+        cfg.stt_api_key = v.trim().to_string();
+    }
+
+    if let Some(v) = body.tts_provider {
+        cfg.tts_provider = normalize_tts_provider(&v).to_string();
+    }
+    if let Some(v) = body.tts_base_url {
+        cfg.tts_base_url = v.trim().to_string();
+    }
+    if let Some(v) = body.tts_model {
+        cfg.tts_model = v.trim().to_string();
+    }
+    if let Some(v) = body.tts_voice {
+        cfg.tts_voice = v.trim().to_string();
+    }
+    if let Some(v) = body.tts_speed {
+        cfg.tts_speed = v.clamp(0.5, 2.0);
+    }
+    if body.clear_tts_api_key.unwrap_or(false) {
+        cfg.tts_api_key.clear();
+    } else if let Some(v) = body.tts_api_key.filter(|s| !s.trim().is_empty()) {
+        cfg.tts_api_key = v.trim().to_string();
+    }
+    if let Some(v) = body.piper_bin_path {
+        cfg.piper_bin_path = v.trim().to_string();
+    }
+    if let Some(v) = body.piper_model_path {
+        cfg.piper_model_path = v.trim().to_string();
+    }
+
+    if let Some(v) = body.vad_silence_ms {
+        cfg.vad_silence_ms = v.clamp(300, 4_000);
+    }
+    if let Some(v) = body.vad_threshold {
+        cfg.vad_threshold = v.clamp(0.003, 0.25);
+    }
+
+    if let Err(err) = save_voice_config(&state.storage, &cfg) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response();
+    }
+    let caps = probe_voice_capabilities(&cfg);
+    let pub_cfg = VoicePublicConfig::from(&cfg);
+    state.event_bus.publish(
+        "voice",
+        json!({ "action": "config-updated", "capabilities": caps }),
+    );
+    Json(json!({
+        "ok": true,
+        "at": now_ms(),
+        "config": pub_cfg,
+        "capabilities": caps,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize, Default)]
+pub struct SttQuery {
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SttJsonBody {
+    pub audio_base64: String,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+/// Accepts raw `audio/wav` (or `audio/*`) binary bytes OR JSON `{ audioBase64, language?, filename? }`.
+pub async fn handle_voice_stt(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<SttQuery>,
+    body: Bytes,
+) -> Response {
+    let cfg = load_voice_config(&state.storage);
+    let content_type = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("audio/wav")
+        .to_ascii_lowercase();
+
+    let (audio_bytes, filename, mime, lang_override) = if content_type.contains("application/json") {
+        let parsed: SttJsonBody = match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(e) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": format!("invalid STT JSON: {e}") })),
+                )
+                    .into_response();
+            }
+        };
+        let decoded = match STANDARD.decode(parsed.audio_base64.trim().as_bytes()) {
+            Ok(b) => b,
+            Err(e) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": format!("invalid audioBase64: {e}") })),
+                )
+                    .into_response();
+            }
+        };
+        (
+            decoded,
+            parsed.filename.unwrap_or_else(|| "speech.wav".to_string()),
+            parsed.mime_type.unwrap_or_else(|| "audio/wav".to_string()),
+            parsed.language.or(q.language),
+        )
+    } else {
+        (
+            body.to_vec(),
+            q.filename.unwrap_or_else(|| "speech.wav".to_string()),
+            if content_type.starts_with("audio/") {
+                content_type
+            } else {
+                "audio/wav".to_string()
+            },
+            q.language,
+        )
+    };
+
+    match transcribe_audio(&cfg, &audio_bytes, &filename, &mime, lang_override.as_deref()).await {
+        Ok(outcome) => Json(outcome).into_response(),
+        Err((status, err)) => (status, Json(json!({ "ok": false, "error": err }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceTtsBody {
+    pub text: String,
+    #[serde(default)]
+    pub pet_id: Option<String>,
+    #[serde(default)]
+    pub voice: Option<String>,
+    #[serde(default)]
+    pub speed: Option<f64>,
+}
+
+pub async fn handle_voice_tts(
+    State(state): State<AppState>,
+    Json(body): Json<VoiceTtsBody>,
+) -> Response {
+    let cfg = load_voice_config(&state.storage);
+    let pet_binding = body
+        .pet_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|pid| state.storage.get_pet_binding(&pid.to_ascii_lowercase()).ok().flatten());
+
+    let voice = body
+        .voice
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| pet_binding.as_ref().and_then(|b| b.voice_name.as_deref()));
+    let speed = body
+        .speed
+        .or_else(|| pet_binding.as_ref().map(|b| b.voice_rate));
+
+    match synthesize_speech(&cfg, &body.text, voice, speed).await {
+        Ok(outcome) => {
+            let mut resp = Response::new(Body::from(outcome.audio_bytes));
+            if let Ok(ct) = HeaderValue::from_str(&outcome.content_type) {
+                resp.headers_mut().insert(CONTENT_TYPE, ct);
+            }
+            if let Ok(pv) = HeaderValue::from_str(&outcome.provider) {
+                resp.headers_mut()
+                    .insert(HeaderName::from_static("x-maple-tts-provider"), pv);
+            }
+            if let Ok(ms) = HeaderValue::from_str(&outcome.duration_ms.to_string()) {
+                resp.headers_mut()
+                    .insert(HeaderName::from_static("x-maple-tts-duration-ms"), ms);
+            }
+            resp
+        }
+        Err((status, err)) => (status, Json(json!({ "ok": false, "error": err }))).into_response(),
+    }
 }
