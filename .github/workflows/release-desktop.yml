@@ -98,7 +98,7 @@ jobs:
             EXT=".exe"
           fi
           cp "target/${{ matrix.target }}/release/magpie-deckd${EXT}" "artifacts/${{ matrix.daemon_out }}"
-          find "target/${{ matrix.target }}/release/bundle" -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) -exec cp {} artifacts/ \;
+          find "target/${{ matrix.target }}/release/bundle" -maxdepth 2 -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) ! -name "linuxdeploy*" ! -name "appimagetool*" -exec cp {} artifacts/ \;
           if [ "${{ matrix.is_windows }}" = "true" ] && [ -f "target/${{ matrix.target }}/release/magpie-deck.exe" ]; then
             mkdir -p portable_tmp
             cp "target/${{ matrix.target }}/release/magpie-deck.exe" LICENSE THIRD-PARTY-NOTICES.md portable_tmp/
