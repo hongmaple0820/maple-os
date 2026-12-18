@@ -198,9 +198,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               void onUpdateSettings({ theme: e.target.value as "auto" | "dark" | "light" })
             }
           >
-            <option value="auto">{zh ? "跟随系统 (Auto)" : "Follow System (Auto)"}</option>
-            <option value="dark">{t(lang, "themeDark")}</option>
             <option value="light">{t(lang, "themeLight")}</option>
+            <option value="dark">{t(lang, "themeDark")}</option>
+            <option value="auto">{zh ? "跟随系统 (Auto)" : "Follow System (Auto)"}</option>
           </select>
         </div>
 

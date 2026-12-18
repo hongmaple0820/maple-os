@@ -101,9 +101,9 @@ export const CockpitApp: React.FC = () => {
 
   const data = useCockpitData(period);
   const settings: HudSettings | undefined = data.snapshot?.settings;
-  const lang = normalizeLang(settings?.language);
+  const lang = normalizeLang(data.settingsOverride?.language ?? settings?.language);
   const zh = lang === "zh";
-  const themeMode: GlassThemeMode = settings?.theme ?? "light";
+  const themeMode: GlassThemeMode = data.settingsOverride?.theme ?? settings?.theme ?? "light";
   const theme: "dark" | "light" =
     themeMode === "dark"
       ? "dark"

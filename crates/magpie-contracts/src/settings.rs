@@ -31,9 +31,9 @@ pub enum HudPosition {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeMode {
-    #[default]
     Auto,
     Dark,
+    #[default]
     Light,
 }
 
@@ -302,7 +302,7 @@ impl Default for HudSettings {
             x: 0,
             y: 0,
             auto_shape: true,
-            theme: ThemeMode::Auto,
+            theme: ThemeMode::Light,
             language: "zh".to_string(),
             quota_polarity: QuotaPolarity::Remaining,
             currency: Currency::USD,
@@ -341,5 +341,16 @@ impl Default for HudSettings {
             pet: PetSettings::default(),
             updates: UpdateSettings::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_theme_is_light_frosted_glass() {
+        assert_eq!(ThemeMode::default(), ThemeMode::Light);
+        assert_eq!(HudSettings::default().theme, ThemeMode::Light);
     }
 }

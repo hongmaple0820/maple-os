@@ -137,7 +137,7 @@ export const PetStripView: React.FC = () => {
       if (snap.pets) setStage(snap.pets);
       setSettings(snap.settings);
       if (packsRes) setPacks(packsRes.packs);
-      const rawTheme = snap.settings.theme;
+      const rawTheme = snap.settings.theme ?? "light";
       const isLight =
         rawTheme === "light" ||
         (rawTheme === "auto" &&

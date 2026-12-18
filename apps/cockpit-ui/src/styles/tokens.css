@@ -201,7 +201,8 @@ html.privacy .privacy-blur:hover {
 .md-pill.live { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
 .md-pill.purple { background: var(--purple-soft); color: var(--purple); border-color: transparent; }
 
-.md-btn {
+.md-btn,
+.btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -219,40 +220,49 @@ html.privacy .privacy-blur:hover {
   flex-shrink: 0;
   cursor: pointer;
   backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease, transform 80ms ease;
 }
 
-.md-btn:hover:not(:disabled) {
+.md-btn:hover:not(:disabled),
+.btn:hover:not(:disabled) {
   background: var(--card-hover);
   border-color: var(--primary);
 }
 
-.md-btn:active:not(:disabled) {
+.md-btn:active:not(:disabled),
+.btn:active:not(:disabled) {
   transform: translateY(0.5px);
 }
 
-.md-btn:disabled {
+.md-btn:disabled,
+.btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.md-btn.primary {
+.md-btn.primary,
+.btn.btn-primary {
   background: var(--primary);
   border-color: var(--primary);
   color: #fff;
 }
 
-.md-btn.primary:hover:not(:disabled) {
+.md-btn.primary:hover:not(:disabled),
+.btn.btn-primary:hover:not(:disabled) {
   filter: brightness(1.08);
 }
 
-.md-btn.ok {
+.md-btn.ok,
+.btn.btn-ok {
   background: var(--ok-soft);
   border-color: rgba(16, 185, 129, 0.35);
   color: var(--ok);
 }
 
-.md-btn.danger {
+.md-btn.danger,
+.btn.btn-bad,
+.btn.btn-danger {
   background: var(--bad-soft);
   border-color: rgba(239, 68, 68, 0.35);
   color: var(--bad);

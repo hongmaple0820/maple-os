@@ -76,6 +76,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
   const [installedRuntimes, setInstalledRuntimes] = useState<InstalledRuntimeInfo[]>([]);
   const [autostartOn, setAutostartOn] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [settingsOverride, setSettingsOverride] = useState<Partial<HudSettings> | null>(null);
 
   const streamListenersRef = useRef(new Set<(ev: SessionStreamEvent) => void>());
   const botStreamListenersRef = useRef(new Set<(ev: BotStreamEvent) => void>());
@@ -84,6 +85,19 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
   const hasBootedRef = useRef(false);
   const periodRef = useRef(period);
   periodRef.current = period;
+  const settingsSeqRef = useRef(0);
+  const settingsOverrideRef = useRef<Partial<HudSettings> | null>(null);
+
+  const applySnapshot = useCallback((snap: HudSnapshotPayload, reqSeq: number) => {
+    if (settingsSeqRef.current === reqSeq) {
+      settingsOverrideRef.current = null;
+      setSettingsOverride(null);
+      setSnapshot(snap);
+    } else {
+      const ov = settingsOverrideRef.current;
+      setSnapshot(ov ? { ...snap, settings: { ...snap.settings, ...ov } } : snap);
+    }
+  }, []);
 
   const subscribeSessionStream = useCallback((listener: (ev: SessionStreamEvent) => void) => {
     streamListenersRef.current.add(listener);
@@ -135,8 +149,15 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
           if (dealsOut.status === "fulfilled") setIntelDeals(dealsOut.value);
         });
 
+        const reqSeq = settingsSeqRef.current;
+        const snapPromise = activeClient.getSnapshot(curPeriod).then((snap) => {
+          applySnapshot(snap, reqSeq);
+          setConnected(true);
+          return snap;
+        });
+
         const [
-          snap,
+          ,
           plugRes,
           packRes,
           meshRes,
@@ -152,7 +173,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
           rtRes,
           gwRes,
         ] = await Promise.all([
-          activeClient.getSnapshot(curPeriod),
+          snapPromise,
           activeClient.listPlugins(),
           activeClient.listPetPacks(),
           activeClient.getMeshStatus(),
@@ -168,7 +189,6 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
           activeClient.listAgentRuntimes().catch(() => ({ at: 0, runtimes: [] })),
           activeClient.getGatewayStatus().catch(() => null),
         ]);
-        setSnapshot(snap);
         setPlugins(plugRes.plugins);
         setPetPacks(packRes.packs);
         setMeshStatus(meshRes);
@@ -189,7 +209,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
         setStatusBanner(err instanceof Error ? err.message : String(err));
       }
     },
-    [period]
+    [period, applySnapshot]
   );
 
   useEffect(() => {
@@ -283,8 +303,9 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
 
           if (["settings", "asks", "channel", "sessions", "usage", "pets"].includes(evt)) {
             scheduleDomain("core", 240, async () => {
+              const reqSeq = settingsSeqRef.current;
               const snap = await dc.getSnapshot(periodRef.current);
-              if (alive) setSnapshot(snap);
+              if (alive) applySnapshot(snap, reqSeq);
             });
           } else if (evt === "agents") {
             scheduleDomain("agents", 240, async () => {
@@ -335,13 +356,14 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
             });
           } else if (evt === "gateway") {
             scheduleDomain("gateway", 200, async () => {
+              const reqSeq = settingsSeqRef.current;
               const [gwRes, snap] = await Promise.all([
                 dc.getGatewayStatus().catch(() => null),
                 dc.getSnapshot(periodRef.current).catch(() => null),
               ]);
               if (!alive) return;
               if (gwRes) setGatewayStatus(gwRes);
-              if (snap) setSnapshot(snap);
+              if (snap) applySnapshot(snap, reqSeq);
             });
           } else if (evt === "mesh" || evt === "im") {
             scheduleDomain("mesh", 240, async () => {
@@ -377,13 +399,24 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
       timers.clear();
       stopSse?.();
     };
-  }, [period, refreshAll, refreshLlmAndModels]);
+  }, [period, refreshAll, refreshLlmAndModels, applySnapshot]);
 
   const updateSettings = async (patch: Partial<HudSettings>) => {
+    const mySeq = ++settingsSeqRef.current;
+    const mergedOverride = { ...(settingsOverrideRef.current ?? {}), ...patch };
+    settingsOverrideRef.current = mergedOverride;
+    setSettingsOverride(mergedOverride);
+    setSnapshot((prev) =>
+      prev ? { ...prev, settings: { ...prev.settings, ...patch } } : prev
+    );
     if (!client) return;
     try {
       const saved = await client.updateSettings(patch);
-      setSnapshot((prev) => (prev ? { ...prev, settings: saved } : prev));
+      if (settingsSeqRef.current === mySeq) {
+        settingsOverrideRef.current = saved;
+        setSettingsOverride(saved);
+        setSnapshot((prev) => (prev ? { ...prev, settings: saved } : prev));
+      }
     } catch (err) {
       setStatusBanner(err instanceof Error ? err.message : String(err));
     }
@@ -408,6 +441,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
     client,
     connected,
     snapshot,
+    settingsOverride,
     projects,
     agentDefinitions,
     agentInstances,
