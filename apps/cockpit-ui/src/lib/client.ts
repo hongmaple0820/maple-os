@@ -5,10 +5,10 @@ import type {
   HudSettings,
   LlmProviderRecord,
   ProjectRecord,
-  SessionTranscriptPayload,
   UnifiedSession,
 } from "../contracts/types";
 import type {
+  AddSessionAttachmentPayload,
   AgentDefinitionCreatePayload,
   AgentInstanceSpawnPayload,
   AutomationRule,
@@ -35,6 +35,8 @@ import type {
   DispatchCollabPayload,
   FilePreviewPayload,
   FileTreeEntry,
+  ForkSessionPayload,
+  ForkSessionResponse,
   GatewayPermissionLevel,
   GatewayPolicy,
   GatewayPolicyUpdatePayload,
@@ -84,13 +86,17 @@ import type {
   PtySessionItem,
   RunSnapshot,
   ScaleAdapterStatus,
+  SessionAttachmentRecord,
   SessionChatPayload,
+  SessionLineageInfo,
   SessionModelPayload,
   SessionSearchParams,
   SessionSearchResponse,
+  SessionTranscriptResponse,
   SkillEntry,
   SupervisedLogResponse,
   TreeEntryItem,
+  UpdateSessionPayload,
   UpsertBotGroupPayload,
   UpsertBotPayload,
   UpsertPetBindingPayload,
@@ -307,11 +313,75 @@ export class DeckClient {
     );
   }
 
-  getSessionTranscript(
-    id: string
-  ): Promise<{ ok: boolean; transcript: SessionTranscriptPayload }> {
-    return this.request<{ ok: boolean; transcript: SessionTranscriptPayload }>(
+  getSessionTranscript(id: string): Promise<SessionTranscriptResponse> {
+    return this.request<SessionTranscriptResponse>(
       `/api/sessions/${encodeURIComponent(id)}/transcript`
+    );
+  }
+
+  updateSession(
+    id: string,
+    body: UpdateSessionPayload
+  ): Promise<{ ok: boolean; sessionId: string; lineage?: SessionLineageInfo | null }> {
+    return this.request<{ ok: boolean; sessionId: string; lineage?: SessionLineageInfo | null }>(
+      `/api/sessions/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  deleteSession(
+    id: string
+  ): Promise<{ ok: boolean; deleted: boolean; sessionId: string }> {
+    return this.request<{ ok: boolean; deleted: boolean; sessionId: string }>(
+      `/api/sessions/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  forkSession(
+    id: string,
+    body: ForkSessionPayload = {}
+  ): Promise<ForkSessionResponse> {
+    return this.request<ForkSessionResponse>(
+      `/api/sessions/${encodeURIComponent(id)}/fork`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  listSessionAttachments(
+    id: string
+  ): Promise<{ ok: boolean; sessionId: string; attachments: SessionAttachmentRecord[] }> {
+    return this.request<{ ok: boolean; sessionId: string; attachments: SessionAttachmentRecord[] }>(
+      `/api/sessions/${encodeURIComponent(id)}/attachments`
+    );
+  }
+
+  addSessionAttachment(
+    id: string,
+    body: AddSessionAttachmentPayload
+  ): Promise<{ ok: boolean; attachment: SessionAttachmentRecord }> {
+    return this.request<{ ok: boolean; attachment: SessionAttachmentRecord }>(
+      `/api/sessions/${encodeURIComponent(id)}/attachments`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  deleteSessionAttachment(
+    id: string,
+    attachmentId: string
+  ): Promise<{ ok: boolean; deleted: boolean; sessionId: string; attachmentId: string }> {
+    return this.request<{ ok: boolean; deleted: boolean; sessionId: string; attachmentId: string }>(
+      `/api/sessions/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`,
+      { method: "DELETE" }
     );
   }
 

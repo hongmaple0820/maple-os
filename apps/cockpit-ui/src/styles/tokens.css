@@ -1,76 +1,100 @@
-/* Magpie Deck (鹊枢 2.0) 统一设计系统 Token — Obsidian / Ceramic
- * 全面继承并升级 magpie-hud 视觉语言：三层表面层级、语义色板、tabular-nums 与克制微动效。
+/* MapleOS 统一 iOS 毛玻璃设计系统 Token — Frosted Glass (Light Default + Dark)
+ * 支持用户实时调节亮度、透明度、模糊强度、阴影层次与暗角氛围。
  */
 :root,
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #141518;
-  --bg-sidebar: #101114;
-  --card: #1c1d22;
-  --card-2: #24262e;
-  --card-hover: #2a2d36;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.15);
-  --fg: #f4f4f7;
-  --fg-2: #c8cad2;
-  --muted: #8b8e9a;
-  --primary: #3b82f6;
-  --primary-soft: rgba(59, 130, 246, 0.16);
-  --ok: #34d399;
-  --ok-soft: rgba(52, 211, 153, 0.15);
-  --warn: #f59e0b;
-  --warn-soft: rgba(245, 158, 11, 0.16);
-  --bad: #f87171;
-  --bad-soft: rgba(248, 113, 113, 0.16);
-  --purple: #a78bfa;
-  --purple-soft: rgba(167, 139, 250, 0.15);
-
-  --hud-rgb: 20, 21, 26;
-  --hud-border: rgba(255, 255, 255, 0.12);
-  --hud-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --hud-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.24);
-  --track: rgba(255, 255, 255, 0.09);
-  --security-bg: linear-gradient(180deg, rgba(245, 158, 11, 0.12), rgba(24, 25, 32, 0.96));
-  --security-border: rgba(245, 158, 11, 0.45);
-
-  --r-xl: 14px;
-  --r-lg: 12px;
-  --r-md: 9px;
-  --r-sm: 6px;
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
-}
-
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f5f8;
-  --bg-sidebar: #ebedf2;
-  --card: #ffffff;
-  --card-2: #f1f3f7;
-  --card-hover: #e6e9f0;
-  --line: rgba(15, 23, 42, 0.08);
-  --line-strong: rgba(15, 23, 42, 0.15);
-  --fg: #14161a;
-  --fg-2: #3c4250;
-  --muted: #69707d;
+  --glass-brightness: 1;
+  --glass-opacity: 0.78;
+  --glass-blur: 24px;
+  --glass-shadow-lift: 1;
+  --glass-vignette: 0.05;
+
+  --bg: #eef2f8;
+  --bg-canvas: radial-gradient(circle at 12% 14%, rgba(96, 165, 250, 0.24), transparent 44%),
+    radial-gradient(circle at 86% 18%, rgba(167, 139, 250, 0.20), transparent 42%),
+    radial-gradient(circle at 52% 92%, rgba(52, 211, 153, 0.16), transparent 48%),
+    linear-gradient(155deg, #f5f7fc 0%, #eaeff7 50%, #f1f4fa 100%);
+  --bg-sidebar-rgb: 248, 250, 254;
+  --card-rgb: 255, 255, 255;
+  --bg-sidebar: rgba(var(--bg-sidebar-rgb), calc(var(--glass-opacity) * 0.94));
+  --card: rgba(var(--card-rgb), var(--glass-opacity));
+  --card-2: rgba(244, 247, 252, calc(var(--glass-opacity) * 0.92));
+  --card-hover: rgba(235, 241, 250, 0.88);
+  --line: rgba(15, 23, 42, 0.09);
+  --line-strong: rgba(15, 23, 42, 0.16);
+  --fg: #111827;
+  --fg-2: #334155;
+  --muted: #64748b;
   --primary: #007aff;
-  --primary-soft: rgba(0, 122, 255, 0.12);
-  --ok: #10b981;
+  --primary-soft: rgba(0, 122, 255, 0.13);
+  --ok: #059669;
   --ok-soft: rgba(16, 185, 129, 0.14);
   --warn: #d97706;
-  --warn-soft: rgba(217, 119, 6, 0.14);
+  --warn-soft: rgba(245, 158, 11, 0.15);
   --bad: #dc2626;
-  --bad-soft: rgba(220, 38, 38, 0.13);
+  --bad-soft: rgba(239, 68, 68, 0.13);
   --purple: #7c3aed;
   --purple-soft: rgba(124, 58, 237, 0.12);
 
-  --hud-rgb: 252, 252, 254;
-  --hud-border: rgba(15, 23, 42, 0.11);
-  --hud-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --hud-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
-  --track: rgba(15, 23, 42, 0.09);
-  --security-bg: linear-gradient(180deg, rgba(217, 119, 6, 0.09), rgba(255, 255, 255, 0.98));
+  --hud-rgb: 248, 250, 254;
+  --hud-border: rgba(255, 255, 255, 0.78);
+  --hud-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --hud-shadow: 0 calc(10px * var(--glass-shadow-lift)) calc(32px * var(--glass-shadow-lift)) rgba(15, 23, 42, calc(0.11 * var(--glass-shadow-lift))),
+    0 2px calc(8px * var(--glass-shadow-lift)) rgba(15, 23, 42, calc(0.06 * var(--glass-shadow-lift)));
+  --track: rgba(15, 23, 42, 0.1);
+  --code-bg: rgba(15, 23, 42, 0.055);
+  --security-bg: linear-gradient(180deg, rgba(245, 158, 11, 0.11), rgba(255, 255, 255, 0.88));
   --security-border: rgba(217, 119, 6, 0.42);
+
+  --r-xl: 18px;
+  --r-lg: 14px;
+  --r-md: 10px;
+  --r-sm: 7px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --glass-opacity: 0.76;
+
+  --bg: #111319;
+  --bg-canvas: radial-gradient(circle at 14% 12%, rgba(59, 130, 246, 0.18), transparent 45%),
+    radial-gradient(circle at 86% 20%, rgba(167, 139, 250, 0.14), transparent 42%),
+    radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.1), transparent 46%),
+    linear-gradient(155deg, #101218 0%, #151822 55%, #0e1015 100%);
+  --bg-sidebar-rgb: 18, 20, 27;
+  --card-rgb: 28, 31, 40;
+  --bg-sidebar: rgba(var(--bg-sidebar-rgb), calc(var(--glass-opacity) * 0.96));
+  --card: rgba(var(--card-rgb), var(--glass-opacity));
+  --card-2: rgba(38, 42, 54, calc(var(--glass-opacity) * 0.9));
+  --card-hover: rgba(48, 53, 68, 0.88);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.17);
+  --fg: #f4f6fa;
+  --fg-2: #cbd5e1;
+  --muted: #94a3b8;
+  --primary: #3b82f6;
+  --primary-soft: rgba(59, 130, 246, 0.18);
+  --ok: #34d399;
+  --ok-soft: rgba(52, 211, 153, 0.16);
+  --warn: #fbbf24;
+  --warn-soft: rgba(245, 158, 11, 0.18);
+  --bad: #f87171;
+  --bad-soft: rgba(248, 113, 113, 0.18);
+  --purple: #a78bfa;
+  --purple-soft: rgba(167, 139, 250, 0.17);
+
+  --hud-rgb: 20, 22, 30;
+  --hud-border: rgba(255, 255, 255, 0.14);
+  --hud-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --hud-shadow: 0 calc(10px * var(--glass-shadow-lift)) calc(32px * var(--glass-shadow-lift)) rgba(0, 0, 0, calc(0.42 * var(--glass-shadow-lift))),
+    0 2px calc(8px * var(--glass-shadow-lift)) rgba(0, 0, 0, calc(0.24 * var(--glass-shadow-lift)));
+  --track: rgba(255, 255, 255, 0.11);
+  --code-bg: rgba(0, 0, 0, 0.28);
+  --security-bg: linear-gradient(180deg, rgba(245, 158, 11, 0.14), rgba(24, 26, 35, 0.94));
+  --security-border: rgba(245, 158, 11, 0.45);
 }
 
 *, *::before, *::after {
@@ -84,6 +108,10 @@ html, body {
   color: var(--fg);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+}
+
+html[data-view="cockpit"] body {
+  filter: brightness(var(--glass-brightness));
 }
 
 html[data-view="hud"],
@@ -190,6 +218,7 @@ html.privacy .privacy-blur:hover {
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
+  backdrop-filter: blur(12px);
   transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease, transform 80ms ease;
 }
 
@@ -219,13 +248,13 @@ html.privacy .privacy-blur:hover {
 
 .md-btn.ok {
   background: var(--ok-soft);
-  border-color: rgba(52, 211, 153, 0.35);
+  border-color: rgba(16, 185, 129, 0.35);
   color: var(--ok);
 }
 
 .md-btn.danger {
   background: var(--bad-soft);
-  border-color: rgba(248, 113, 113, 0.35);
+  border-color: rgba(239, 68, 68, 0.35);
   color: var(--bad);
 }
 
@@ -273,8 +302,8 @@ input[type="range"]::-webkit-slider-thumb {
   height: 14px;
   border-radius: 50%;
   background: var(--primary);
-  border: 2px solid var(--card);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.3);
 }
 
 input[type="checkbox"] {

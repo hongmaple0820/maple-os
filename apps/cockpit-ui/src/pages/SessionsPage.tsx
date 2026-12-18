@@ -14,19 +14,22 @@ import type {
   InstalledRuntimeInfo,
   ModelCatalogGroup,
   ScannedSessionItem,
+  SessionAttachmentRecord,
+  SessionLineageInfo,
 } from "../lib/apiTypes";
 import { DeckClient } from "../lib/client";
 import {
   fmtClientLabel,
   fmtRelativeTime,
   phaseBadgeClass,
-  riskBadgeClass,
 } from "../lib/format";
 import { t, type Lang } from "../lib/i18n";
 import { jumpToSessionWindow } from "../lib/tauriBridge";
 import type { SessionStreamEvent } from "../lib/useCockpitData";
 import { FilePreviewer } from "../components/FilePreviewer";
+import { HudApprovalCard } from "../components/HudApprovalCard";
 import { SessionGatewayToolsDrawer } from "../components/SessionGatewayToolsDrawer";
+import { SessionInspectorDrawer } from "../components/SessionInspectorDrawer";
 import { SessionListRail } from "../components/SessionListRail";
 import { WorkbenchPanel } from "../components/WorkbenchPanel";
 
@@ -71,6 +74,10 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
 }) => {
   const zh = lang === "zh";
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [busyLifecycle, setBusyLifecycle] = useState(false);
+  const [lineage, setLineage] = useState<SessionLineageInfo | null>(null);
+  const [sessionAttachments, setSessionAttachments] = useState<SessionAttachmentRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [clientFilter, setClientFilter] = useState("all");
   const [activeOnly, setActiveOnly] = useState(false);
@@ -216,6 +223,8 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
       try {
         const res = await client.getSessionTranscript(sid);
         setTranscript(res.transcript);
+        setLineage(res.lineage ?? null);
+        setSessionAttachments(res.attachments ?? []);
         if (res.transcript.ptyId) {
           setSessionPtyId(res.transcript.ptyId);
         }
@@ -231,6 +240,8 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
   useEffect(() => {
     if (!activeSession) {
       setTranscript(null);
+      setLineage(null);
+      setSessionAttachments([]);
       return;
     }
     setSessionPtyId(null);
@@ -510,6 +521,126 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
   const toggleGroup = (key: "active" | "recent" | "archive") =>
     setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
+  const handleRenameSession = async (newTitle: string, worktreePath: string) => {
+    if (!client || !activeSession) return;
+    setBusyLifecycle(true);
+    try {
+      await client.updateSession(activeSession.id, {
+        title: newTitle,
+        worktreePath,
+      });
+      await fetchSessions();
+      await loadTranscript(activeSession.id);
+      await onRefresh();
+      onNotice(zh ? `会话元数据已更新：${newTitle}` : `Session updated: ${newTitle}`);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyLifecycle(false);
+    }
+  };
+
+  const handleToggleArchive = async (archived: boolean) => {
+    if (!client || !activeSession) return;
+    setBusyLifecycle(true);
+    try {
+      const res = await client.updateSession(activeSession.id, { archived });
+      setLineage(res.lineage ?? { archived });
+      await fetchSessions();
+      onNotice(
+        archived
+          ? zh ? "会话已归档" : "Session archived"
+          : zh ? "已取消归档" : "Session unarchived"
+      );
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyLifecycle(false);
+    }
+  };
+
+  const handleForkSession = async (title?: string, fromTurnId?: string) => {
+    if (!client || !activeSession) return;
+    setBusyLifecycle(true);
+    try {
+      const res = await client.forkSession(activeSession.id, {
+        title,
+        fromTurnId,
+      });
+      await fetchSessions();
+      await onRefresh();
+      setSelectedId(res.session.id);
+      setMode("chat");
+      onNotice(
+        zh
+          ? `已分叉新会话（继承 ${res.copiedTurns} 轮 / ${res.copiedAttachments} 附件）`
+          : `Forked session (${res.copiedTurns} turns / ${res.copiedAttachments} attachments)`
+      );
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyLifecycle(false);
+    }
+  };
+
+  const handleDeleteSession = async () => {
+    if (!client || !activeSession) return;
+    setBusyLifecycle(true);
+    try {
+      const targetTitle = activeSession.title;
+      await client.deleteSession(activeSession.id);
+      setSelectedId("");
+      setTranscript(null);
+      setLineage(null);
+      setSessionAttachments([]);
+      await fetchSessions();
+      await onRefresh();
+      onNotice(zh ? `已删除会话：${targetTitle}` : `Deleted session: ${targetTitle}`);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyLifecycle(false);
+    }
+  };
+
+  const handleUploadAttachmentFile = async (file: File) => {
+    if (!client || !activeSession) return;
+    if (file.size > 4 * 1024 * 1024) {
+      onNotice(zh ? "附件不能超过 4 MB" : "Attachment exceeds 4 MB limit");
+      return;
+    }
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("Failed to read file"));
+        reader.readAsDataURL(file);
+      });
+      const commaIdx = dataUrl.indexOf(",");
+      const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+      await client.addSessionAttachment(activeSession.id, {
+        name: file.name,
+        mimeType: file.type || "application/octet-stream",
+        contentBase64: b64,
+      });
+      await loadTranscript(activeSession.id);
+      onNotice(zh ? `已上传附件：${file.name}` : `Uploaded attachment: ${file.name}`);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDeleteAttachment = async (attId: string) => {
+    if (!client || !activeSession) return;
+    try {
+      await client.deleteSessionAttachment(activeSession.id, attId);
+      await loadTranscript(activeSession.id);
+      onNotice(zh ? "已移除会话附件" : "Attachment removed");
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const renderTurn = (turn: ChatTurnRecord) => {
     const isUser = turn.role === "user";
     const isSystem = turn.role === "system";
@@ -529,6 +660,15 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
           <span className="muted" style={{ marginLeft: "auto" }}>
             {fmtRelativeTime(turn.createdAt, lang)}
           </span>
+          <button
+            type="button"
+            className="hud-approval-toggle"
+            disabled={busyLifecycle}
+            title={zh ? "从本回合派生分叉会话" : "Fork session from this turn"}
+            onClick={() => void handleForkSession(`${activeSession?.title ?? "Session"} (Fork)`, turn.id)}
+          >
+            {zh ? "⑂ 分叉" : "⑂ Fork"}
+          </button>
         </div>
 
         {turn.reasoning && (
@@ -577,7 +717,11 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
   );
 
   return (
-    <section className={`session-workspace${railCollapsed ? " rail-collapsed" : ""}`}>
+    <section
+      className={`session-workspace${railCollapsed ? " rail-collapsed" : ""}${
+        !inspectorOpen || !activeSession ? " inspector-collapsed" : ""
+      }`}
+    >
       <SessionListRail
         lang={lang}
         railCollapsed={railCollapsed}
@@ -726,6 +870,30 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
                     {t(lang, "jumpWindow")}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  className="md-btn sm"
+                  disabled={busyLifecycle}
+                  onClick={() => void handleForkSession(`${activeSession.title} (Fork)`)}
+                  title={zh ? "复制当前会话与附件创建分叉" : "Fork session and attachments"}
+                >
+                  {zh ? "⑂ 分叉" : "⑂ Fork"}
+                </button>
+
+                <button
+                  type="button"
+                  className={`md-btn sm${inspectorOpen ? " primary" : ""}`}
+                  onClick={() => setInspectorOpen((v) => !v)}
+                  title={zh ? "显隐右侧工作区检查器" : "Toggle Inspector Drawer"}
+                >
+                  {zh ? "检查器" : "Inspector"}
+                  {activeAsks.length > 0 && (
+                    <span className="md-pill warn tabular-nums" style={{ marginLeft: 4 }}>
+                      {activeAsks.length}
+                    </span>
+                  )}
+                </button>
               </div>
             </header>
 
@@ -811,77 +979,18 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
 
                   {activeAsks.length > 0 && (
                     <div className="md-inline-asks">
-                      {activeAsks.map((ask) => (
-                        <div key={ask.askId} className="md-ask-card">
-                          <div className="row-between">
-                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                              <span className={riskBadgeClass(ask.riskLevel)}>{ask.riskLevel}</span>
-                              <strong>{ask.toolName}</strong>
-                            </div>
-                            <span className="mono muted">
-                              {t(lang, "fenceLabel")}: #{ask.fenceToken}
-                            </span>
-                          </div>
-                          <div className="md-chat-body" style={{ marginTop: 6 }}>
-                            {ask.summary}
-                          </div>
-                          {ask.kind === "question" ? (
-                            <div className="reply-row" style={{ marginTop: 8 }}>
-                              <input
-                                className="input"
-                                value={askDrafts[ask.askId] ?? ""}
-                                onChange={(e) =>
-                                  setAskDrafts((d) => ({ ...d, [ask.askId]: e.target.value }))
-                                }
-                                placeholder={zh ? "输入回答内容…" : "Type answer…"}
-                              />
-                              <button
-                                type="button"
-                                className="btn btn-primary"
-                                onClick={() =>
-                                  void onDecideAsk(
-                                    ask.askId,
-                                    ask.fenceToken,
-                                    "answer",
-                                    askDrafts[ask.askId] ?? ""
-                                  )
-                                }
-                              >
-                                {t(lang, "answer")}
-                              </button>
-                            </div>
-                          ) : (
-                            <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                              <button
-                                type="button"
-                                className="btn btn-ok"
-                                onClick={() =>
-                                  void onDecideAsk(ask.askId, ask.fenceToken, "allow-once")
-                                }
-                              >
-                                {t(lang, "allowOnce")}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn"
-                                onClick={() =>
-                                  void onDecideAsk(ask.askId, ask.fenceToken, "allow-always")
-                                }
-                              >
-                                {t(lang, "allowAlways")}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-bad"
-                                onClick={() =>
-                                  void onDecideAsk(ask.askId, ask.fenceToken, "deny")
-                                }
-                              >
-                                {t(lang, "deny")}
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                      {activeAsks.map((ask, idx) => (
+                        <HudApprovalCard
+                          key={ask.askId}
+                          ask={ask}
+                          index={idx}
+                          lang={lang}
+                          draftValue={askDrafts[ask.askId] ?? ""}
+                          onDraftChange={(val) =>
+                            setAskDrafts((d) => ({ ...d, [ask.askId]: val }))
+                          }
+                          onDecide={onDecideAsk}
+                        />
                       ))}
                     </div>
                   )}
@@ -1076,6 +1185,32 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
           </div>
         )}
       </div>
+
+      {activeSession && inspectorOpen && (
+        <SessionInspectorDrawer
+          lang={lang}
+          session={activeSession}
+          transcript={transcript}
+          lineage={lineage}
+          attachments={sessionAttachments}
+          sessionAsks={activeAsks}
+          busyAction={busyLifecycle}
+          onSelectSession={(sid) => setSelectedId(sid)}
+          onRenameSession={handleRenameSession}
+          onToggleArchive={handleToggleArchive}
+          onForkSession={handleForkSession}
+          onDeleteSession={handleDeleteSession}
+          onUploadAttachmentFile={handleUploadAttachmentFile}
+          onDeleteAttachment={handleDeleteAttachment}
+          onInjectAttachmentToDraft={(attPath) => {
+            setAttachments((prev) => (prev.includes(attPath) ? prev : [...prev, attPath]));
+            setMode("chat");
+            onNotice(zh ? "已将附件路径加入对话输入" : "Attachment added to composer");
+          }}
+          onDecideAsk={onDecideAsk}
+          onClose={() => setInspectorOpen(false)}
+        />
+      )}
     </section>
   );
 };

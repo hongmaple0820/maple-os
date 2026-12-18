@@ -1,8 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  applyGlassPrefs,
+  GLASS_PREFS_STORAGE_KEY,
+  loadGlassPrefs,
+} from "../components/GlassControlsPopover";
+import { HudApprovalCard } from "../components/HudApprovalCard";
 import type { HudMode, HudPosition } from "../contracts/types";
 import type { HudSnapshotPayload, ScannedSessionItem } from "../lib/apiTypes";
 import { DeckClient } from "../lib/client";
-import { fmtClientLabel, riskBadgeClass } from "../lib/format";
+import { fmtClientLabel } from "../lib/format";
 import { normalizeLang, t } from "../lib/i18n";
 import {
   jumpToSessionWindow,
@@ -38,36 +44,38 @@ function resolveHudWindowBox(
   mode: HudMode,
   position: HudPosition | undefined,
   expanded: boolean,
-  hasFlight: boolean
+  hasFlight: boolean,
+  hasPendingAsks = false
 ): { w: number; h: number; anchor: string } {
   const extraFlight = hasFlight && !expanded ? 28 : 0;
+  const askBoost = expanded && hasPendingAsks ? 64 : 0;
   if (mode === "dock") {
     const anchor = position === "left" ? "left" : "right";
     return expanded
-      ? { w: 396, h: 374, anchor }
+      ? { w: 396, h: 374 + askBoost, anchor }
       : { w: 74, h: 248, anchor };
   }
   if (mode === "orb") {
     const anchor =
       position && position !== "top-center" ? position : "top-right";
     return expanded
-      ? { w: 410, h: 430, anchor }
+      ? { w: 410, h: 430 + askBoost, anchor }
       : { w: 96, h: 96 + extraFlight, anchor };
   }
   if (mode === "notch") {
     return expanded
-      ? { w: 524, h: 416, anchor: "notch" }
+      ? { w: 524, h: 416 + askBoost, anchor: "notch" }
       : { w: 524, h: 56 + extraFlight, anchor: "notch" };
   }
   if (mode === "simple") {
     const anchor = position ?? "top-center";
     return expanded
-      ? { w: 430, h: 390, anchor }
+      ? { w: 430, h: 390 + askBoost, anchor }
       : { w: 316, h: 48 + extraFlight, anchor };
   }
   const anchor = position ?? "top-center";
   return expanded
-    ? { w: 492, h: 420, anchor }
+    ? { w: 492, h: 420 + askBoost, anchor }
     : { w: 488, h: 60 + extraFlight, anchor };
 }
 
@@ -231,7 +239,18 @@ export const HudView: React.FC = () => {
   }, [refresh, showToast]);
 
   useEffect(() => {
-    const rawTheme = snapshot?.settings.theme;
+    applyGlassPrefs(loadGlassPrefs());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === GLASS_PREFS_STORAGE_KEY) {
+        applyGlassPrefs(loadGlassPrefs());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  useEffect(() => {
+    const rawTheme = snapshot?.settings.theme ?? "light";
     const isLight =
       rawTheme === "light" ||
       (rawTheme === "auto" &&
@@ -312,7 +331,13 @@ export const HudView: React.FC = () => {
   // Dynamically resize & anchor the native Tauri HUD window whenever mode/position/expanded changes
   useEffect(() => {
     if (draggingHud) return;
-    const box = resolveHudWindowBox(hudMode, settings?.position, expanded, Boolean(latestFlight));
+    const box = resolveHudWindowBox(
+      hudMode,
+      settings?.position,
+      expanded,
+      Boolean(latestFlight),
+      asks.length > 0
+    );
     void sendStageMsg({
       cmd: "resize_hud",
       monitorId: "primary",
@@ -335,6 +360,7 @@ export const HudView: React.FC = () => {
     settings?.y,
     expanded,
     latestFlight,
+    asks.length,
     draggingHud,
     reportHitRects,
   ]);
@@ -915,100 +941,30 @@ export const HudView: React.FC = () => {
                     </span>
                   </div>
                   {asks.map((ask, idx) => (
-                    <div
+                    <HudApprovalCard
                       key={ask.askId}
-                      className={`hud-ask-item ${
-                        highlightedAskId === ask.askId ? "highlighted" : ""
-                      }`}
-                    >
-                      <div className="hud-row">
-                        <span className="md-pill mono">#{idx + 1}</span>
-                        <span className={riskBadgeClass(ask.riskLevel)}>{ask.riskLevel}</span>
-                        <span className="hud-ask-summary" title={ask.summary}>
-                          {ask.summary || ask.toolName}
-                        </span>
-                        <span className="md-pill mono tabular-nums">f:{ask.fenceToken}</span>
-                      </div>
-                      {ask.kind === "question" ? (
-                        <div className="reply-row" style={{ marginTop: 4 }}>
-                          <input
-                            className="md-input"
-                            style={{ height: 26, fontSize: 11 }}
-                            placeholder={t(lang, "answer")}
-                            value={answerDrafts[ask.askId] ?? ""}
-                            onFocus={() => {
-                              inputFocusedRef.current = true;
-                              void sendStageMsg({
-                                cmd: "request_focus_for_input",
-                                reason: "reply-box",
-                              });
-                            }}
-                            onBlur={() => {
-                              inputFocusedRef.current = false;
-                              void sendStageMsg({ cmd: "restore_previous_foreground" });
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                void decideAskSafe(
-                                  ask.askId,
-                                  ask.fenceToken,
-                                  "answer",
-                                  answerDrafts[ask.askId]
-                                );
-                              }
-                            }}
-                            onChange={(e) =>
-                              setAnswerDrafts((d) => ({ ...d, [ask.askId]: e.target.value }))
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="md-btn sm primary"
-                            onClick={() =>
-                              void decideAskSafe(
-                                ask.askId,
-                                ask.fenceToken,
-                                "answer",
-                                answerDrafts[ask.askId]
-                              )
-                            }
-                          >
-                            {t(lang, "answer")}
-                          </button>
-                        </div>
-                      ) : (
-                        <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            className="md-btn sm ok"
-                            onClick={() =>
-                              void decideAskSafe(ask.askId, ask.fenceToken, "allow-once")
-                            }
-                          >
-                            {t(lang, "allowOnce")}
-                          </button>
-                          <button
-                            type="button"
-                            className="md-btn sm"
-                            onClick={() =>
-                              void decideAskSafe(ask.askId, ask.fenceToken, "allow-always")
-                            }
-                          >
-                            {t(lang, "allowAlways")}
-                          </button>
-                          <button
-                            type="button"
-                            className="md-btn sm danger"
-                            onClick={() =>
-                              void decideAskSafe(ask.askId, ask.fenceToken, "deny")
-                            }
-                          >
-                            {t(lang, "deny")}
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                      ask={ask}
+                      index={idx}
+                      lang={lang}
+                      compact
+                      highlighted={highlightedAskId === ask.askId}
+                      draftValue={answerDrafts[ask.askId] ?? ""}
+                      onDraftChange={(val) =>
+                        setAnswerDrafts((d) => ({ ...d, [ask.askId]: val }))
+                      }
+                      onInputFocus={() => {
+                        inputFocusedRef.current = true;
+                        void sendStageMsg({
+                          cmd: "request_focus_for_input",
+                          reason: "reply-box",
+                        });
+                      }}
+                      onInputBlur={() => {
+                        inputFocusedRef.current = false;
+                        void sendStageMsg({ cmd: "restore_previous_foreground" });
+                      }}
+                      onDecide={decideAskSafe}
+                    />
                   ))}
                 </div>
               )}

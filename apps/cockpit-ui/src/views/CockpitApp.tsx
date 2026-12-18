@@ -1,6 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { CommandPalette } from "../components/CommandPalette";
 import { GatewayPolicyCard } from "../components/GatewayPolicyCard";
+import {
+  applyGlassPrefs,
+  GLASS_PREFS_STORAGE_KEY,
+  GlassControlsPopover,
+  loadGlassPrefs,
+  saveGlassPrefs,
+  type GlassThemeMode,
+  type GlassVisualPrefs,
+} from "../components/GlassControlsPopover";
 import type { HudSettings } from "../contracts/types";
 import { normalizeLang, t } from "../lib/i18n";
 import { onTauriStageEvent, toggleWindow } from "../lib/tauriBridge";
@@ -94,14 +103,35 @@ export const CockpitApp: React.FC = () => {
   const settings: HudSettings | undefined = data.snapshot?.settings;
   const lang = normalizeLang(settings?.language);
   const zh = lang === "zh";
+  const themeMode: GlassThemeMode = settings?.theme ?? "light";
   const theme: "dark" | "light" =
-    settings?.theme === "light"
-      ? "light"
-      : settings?.theme === "auto"
+    themeMode === "dark"
+      ? "dark"
+      : themeMode === "auto"
       ? systemLight
         ? "light"
         : "dark"
-      : "dark";
+      : "light";
+  const [glassPrefs, setGlassPrefs] = useState<GlassVisualPrefs>(() => loadGlassPrefs());
+
+  useEffect(() => {
+    applyGlassPrefs(glassPrefs);
+  }, [glassPrefs]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === GLASS_PREFS_STORAGE_KEY) {
+        setGlassPrefs(loadGlassPrefs());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const handleUpdateGlassPrefs = (next: GlassVisualPrefs) => {
+    setGlassPrefs(next);
+    saveGlassPrefs(next);
+  };
 
   useEffect(() => {
     const mq = window.matchMedia?.("(prefers-color-scheme: light)");
@@ -546,9 +576,13 @@ export const CockpitApp: React.FC = () => {
               <span>{t(lang, "commandPaletteTrigger")}</span>
               <span className="md-pill mono">Ctrl+K</span>
             </button>
-            <button type="button" className="md-btn sm" onClick={() => void data.updateSettings({ theme: theme === "dark" ? "light" : "dark" })}>
-              {theme === "dark" ? t(lang, "themeDark") : t(lang, "themeLight")}
-            </button>
+            <GlassControlsPopover
+              lang={lang}
+              themeMode={themeMode}
+              prefs={glassPrefs}
+              onChangePrefs={handleUpdateGlassPrefs}
+              onChangeTheme={(mode) => void data.updateSettings({ theme: mode })}
+            />
             <button type="button" className="md-btn sm" onClick={() => void data.updateSettings({ language: lang === "zh" ? "en" : "zh" })}>
               {lang === "zh" ? "中文 / EN" : "EN / 中文"}
             </button>
@@ -558,7 +592,7 @@ export const CockpitApp: React.FC = () => {
           </div>
         </header>
 
-        <div className="cockpit-body">
+        <div className={`cockpit-body${section === "workspace" && workspaceSub === "sessions" ? " is-fluid" : ""}`}>
           {section === "workspace" && workspaceSub === "pulse" && (
             <ControlRoomPage
               client={data.client}

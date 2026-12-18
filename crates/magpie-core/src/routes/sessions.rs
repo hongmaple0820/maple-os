@@ -7,6 +7,8 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine as _;
 use magpie_contracts::approvals::DecisionRequest;
 use magpie_contracts::bridge::{
     BridgeHandshakeRequest, BridgeHandshakeResponse, ALL_10_MCP_TOOLS, BRIDGE_PROTOCOL_VERSION,
@@ -33,7 +35,7 @@ use crate::server::{
     get_cached_or_fresh_sessions_with_remote, now_ms, perform_send_message, sync_channel_asks,
     AppState,
 };
-use crate::storage::StoredMessage;
+use crate::storage::{SessionAttachmentRecord, StoredMessage};
 
 #[derive(Deserialize, Default)]
 pub struct RefreshQuery {
@@ -116,12 +118,14 @@ pub async fn handle_search_sessions(
     let offset = q.offset.unwrap_or(0);
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
     let page: Vec<ScannedSession> = matched.into_iter().skip(offset).take(limit).collect();
+    let lineages = state.storage.list_all_session_lineages().unwrap_or_default();
 
     Json(json!({
         "at": now_ms(),
         "total": total,
         "activeCount": active_count,
         "sessions": page,
+        "lineages": lineages,
     }))
 }
 
@@ -638,9 +642,14 @@ pub async fn handle_session_transcript(
         turns,
     };
 
+    let lineage = state.storage.get_session_lineage(&id).ok();
+    let attachments = state.storage.list_session_attachments(&id).unwrap_or_default();
+
     Json(json!({
         "ok": true,
         "transcript": payload,
+        "lineage": lineage,
+        "attachments": attachments,
     }))
     .into_response()
 }
@@ -1516,6 +1525,498 @@ pub async fn handle_open_session_pty(
         }
         Err(err) => (
             StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSessionBody {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub project_path: Option<String>,
+    #[serde(default)]
+    pub worktree_path: Option<String>,
+    #[serde(default)]
+    pub archived: Option<bool>,
+}
+
+pub async fn handle_update_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<UpdateSessionBody>,
+) -> Response {
+    let wt_opt = body.worktree_path.as_deref().map(|s| {
+        let t = s.trim();
+        if t.is_empty() { None } else { Some(t) }
+    });
+    match state.storage.update_session_metadata(
+        &id,
+        body.title.as_deref(),
+        body.project_path.as_deref(),
+        wt_opt,
+        body.archived,
+    ) {
+        Ok(true) => {
+            let lineage = state.storage.get_session_lineage(&id).ok();
+            state.event_bus.publish_with_meta(
+                "sessions",
+                Some(&id),
+                json!({
+                    "action": "updated",
+                    "sessionId": id,
+                    "title": body.title,
+                    "archived": body.archived,
+                    "lineage": lineage,
+                }),
+                None,
+            );
+            Json(json!({
+                "ok": true,
+                "sessionId": id,
+                "lineage": lineage,
+            }))
+            .into_response()
+        }
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("session `{id}` not found in managed store") })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_delete_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let safe_sid: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    match state.storage.delete_session_cascade(&id) {
+        Ok(true) => {
+            if !safe_sid.is_empty() {
+                let att_dir = state.config.deck_home.join("attachments").join(&safe_sid);
+                let _ = fs::remove_dir_all(att_dir);
+            }
+            state.event_bus.publish_with_meta(
+                "sessions",
+                Some(&id),
+                json!({ "action": "deleted", "sessionId": id }),
+                None,
+            );
+            Json(json!({
+                "ok": true,
+                "deleted": true,
+                "sessionId": id,
+            }))
+            .into_response()
+        }
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("session `{id}` not found") })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkSessionBody {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub from_turn_id: Option<String>,
+    #[serde(default)]
+    pub worktree_path: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub provider_id: Option<String>,
+}
+
+pub async fn handle_fork_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<ForkSessionBody>,
+) -> Response {
+    let Some(source) = find_session_by_id(&state, &id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("source session `{id}` not found") })),
+        )
+            .into_response();
+    };
+
+    let overrides = state
+        .storage
+        .get_session_override(&id)
+        .ok()
+        .flatten()
+        .unwrap_or((None, None, None, None, None));
+
+    let source_turns = build_merged_turns(
+        &state,
+        &id,
+        &source.session.client,
+        source.file.as_deref(),
+    )
+    .await;
+
+    let slice_turns: Vec<ChatTurnRecord> = if let Some(ref stop_turn) = body.from_turn_id {
+        let stop_trimmed = stop_turn.trim();
+        if let Some(pos) = source_turns.iter().position(|t| t.id == stop_trimmed) {
+            source_turns.into_iter().take(pos + 1).collect()
+        } else {
+            source_turns
+        }
+    } else {
+        source_turns
+    };
+
+    let new_session_id = format!("sess_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let new_title = body
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{} (Fork)", source.session.title));
+    let new_wt = body
+        .worktree_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(source.session.worktree_path.as_deref());
+    let model = body
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(overrides.0.as_deref());
+    let provider_id = body
+        .provider_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(overrides.2.as_deref());
+
+    let forked = match state.storage.upsert_managed_session(
+        &new_session_id,
+        &state.config.environment_id,
+        &state.config.host_name,
+        &source.session.client,
+        &new_title,
+        &source.session.project_path,
+        new_wt,
+        SessionPhase::Idle,
+        model,
+        overrides.1.as_deref(),
+        provider_id,
+        None,
+    ) {
+        Ok(s) => s,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": err })),
+            )
+                .into_response()
+        }
+    };
+
+    let _ = state.storage.set_session_lineage(
+        &new_session_id,
+        Some(&id),
+        body.from_turn_id.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    );
+
+    let mut copied_turns = 0usize;
+    let base_ts = now_ms();
+    for (idx, mut turn) in slice_turns.into_iter().enumerate() {
+        turn.id = format!("turn_{}", Uuid::new_v4().simple());
+        turn.session_id = new_session_id.clone();
+        if turn.created_at == 0 {
+            turn.created_at = base_ts + idx as u64;
+        }
+        if state.storage.append_chat_message(&turn).is_ok() {
+            copied_turns += 1;
+        }
+    }
+
+    let source_atts = state.storage.list_session_attachments(&id).unwrap_or_default();
+    let mut copied_attachments = 0usize;
+    for mut att in source_atts {
+        att.id = format!("att_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        att.session_id = new_session_id.clone();
+        if state.storage.add_session_attachment(&att).is_ok() {
+            copied_attachments += 1;
+        }
+    }
+
+    let lineage = state.storage.get_session_lineage(&new_session_id).ok();
+    state.event_bus.publish_with_meta(
+        "sessions",
+        Some(&new_session_id),
+        json!({
+            "action": "forked",
+            "parentSessionId": id,
+            "session": forked,
+            "copiedTurns": copied_turns,
+            "lineage": lineage,
+        }),
+        None,
+    );
+
+    Json(json!({
+        "ok": true,
+        "session": forked,
+        "parentSessionId": id,
+        "copiedTurns": copied_turns,
+        "copiedAttachments": copied_attachments,
+        "lineage": lineage,
+    }))
+    .into_response()
+}
+
+const MAX_ATTACHMENT_UPLOAD_BYTES: usize = 4 * 1024 * 1024;
+
+fn is_forbidden_attachment_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    lower.contains("..")
+        || lower == ".env"
+        || lower.starts_with(".env.")
+        || lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || lower.ends_with(".p12")
+        || lower.ends_with(".jks")
+        || lower.contains("id_rsa")
+        || lower.contains("daemon.token")
+}
+
+pub async fn handle_list_session_attachments(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    match state.storage.list_session_attachments(&id) {
+        Ok(attachments) => Json(json!({
+            "ok": true,
+            "sessionId": id,
+            "attachments": attachments,
+        }))
+        .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddSessionAttachmentBody {
+    pub name: String,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub content_base64: Option<String>,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+pub async fn handle_add_session_attachment(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<AddSessionAttachmentBody>,
+) -> Response {
+    let raw_name = body.name.trim();
+    if raw_name.is_empty() || raw_name.len() > 180 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "attachment name must be 1..180 chars" })),
+        )
+            .into_response();
+    }
+    if is_forbidden_attachment_name(raw_name)
+        || body
+            .path
+            .as_deref()
+            .is_some_and(is_forbidden_attachment_name)
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "ok": false,
+                "code": "SECRET_OR_TRAVERSAL_BLOCKED",
+                "error": "Attaching sensitive key/secret files or path traversal is forbidden"
+            })),
+        )
+            .into_response();
+    }
+
+    let att_id = format!("att_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let safe_sid: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let safe_fname: String = Path::new(raw_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file.bin")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+
+    let (stored_path, byte_size) = if let Some(b64) = body
+        .content_base64
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let decoded = match BASE64_STANDARD.decode(b64.as_bytes()) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": format!("invalid contentBase64: {err}") })),
+                )
+                    .into_response()
+            }
+        };
+        if decoded.len() > MAX_ATTACHMENT_UPLOAD_BYTES {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(json!({ "ok": false, "error": "attachment exceeds 4 MiB limit" })),
+            )
+                .into_response();
+        }
+        let dir = state
+            .config
+            .deck_home
+            .join("attachments")
+            .join(if safe_sid.is_empty() { "common" } else { &safe_sid });
+        if let Err(err) = fs::create_dir_all(&dir) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": format!("create attachment dir failed: {err}") })),
+            )
+                .into_response();
+        }
+        let dest = dir.join(format!("{att_id}_{safe_fname}"));
+        if let Err(err) = fs::write(&dest, &decoded) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": format!("write attachment failed: {err}") })),
+            )
+                .into_response();
+        }
+        (dest.to_string_lossy().to_string(), decoded.len() as u64)
+    } else if let Some(rel_path) = body.path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let size = fs::metadata(rel_path).map(|m| m.len()).unwrap_or(0);
+        (rel_path.to_string(), size)
+    } else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "either `path` or `contentBase64` is required" })),
+        )
+            .into_response();
+    };
+
+    let mime_type = body
+        .mime_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("application/octet-stream")
+        .to_string();
+    let kind = body
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if mime_type.starts_with("image/") {
+                "image"
+            } else if mime_type.starts_with("audio/") {
+                "audio"
+            } else {
+                "file"
+            }
+        })
+        .to_string();
+
+    let rec = SessionAttachmentRecord {
+        id: att_id,
+        session_id: id.clone(),
+        name: raw_name.to_string(),
+        path: stored_path,
+        kind,
+        mime_type,
+        byte_size,
+        created_at: now_ms(),
+    };
+    if let Err(err) = state.storage.add_session_attachment(&rec) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response();
+    }
+    state.event_bus.publish_with_meta(
+        "sessions",
+        Some(&id),
+        json!({ "action": "attachment-added", "sessionId": id, "attachment": rec }),
+        None,
+    );
+    Json(json!({
+        "ok": true,
+        "attachment": rec,
+    }))
+    .into_response()
+}
+
+pub async fn handle_delete_session_attachment(
+    State(state): State<AppState>,
+    AxumPath((id, att_id)): AxumPath<(String, String)>,
+) -> Response {
+    match state.storage.delete_session_attachment(&id, &att_id) {
+        Ok(true) => Json(json!({
+            "ok": true,
+            "deleted": true,
+            "sessionId": id,
+            "attachmentId": att_id,
+        }))
+        .into_response(),
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": "attachment not found" })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "ok": false, "error": err })),
         )
             .into_response(),

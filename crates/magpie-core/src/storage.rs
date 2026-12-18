@@ -50,6 +50,30 @@ pub struct StoredMessage {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct SessionAttachmentRecord {
+    pub id: String,
+    pub session_id: String,
+    pub name: String,
+    pub path: String,
+    pub kind: String,
+    pub mime_type: String,
+    pub byte_size: u64,
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLineageInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_from_turn_id: Option<String>,
+    #[serde(default)]
+    pub archived: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct GatewayToolInvocationRecord {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -447,6 +471,20 @@ impl Storage {
 
              CREATE INDEX IF NOT EXISTS idx_pet_conversations_pet
                ON pet_conversations (pet_id, created_at);
+
+             CREATE TABLE IF NOT EXISTS session_attachments (
+               id           TEXT PRIMARY KEY,
+               session_id   TEXT NOT NULL,
+               name         TEXT NOT NULL,
+               path         TEXT NOT NULL,
+               kind         TEXT NOT NULL DEFAULT 'file',
+               mime_type    TEXT NOT NULL DEFAULT 'application/octet-stream',
+               byte_size    INTEGER NOT NULL DEFAULT 0,
+               created_at   INTEGER NOT NULL
+             );
+
+             CREATE INDEX IF NOT EXISTS idx_session_attachments_session
+               ON session_attachments (session_id, created_at);
 
              CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(
                session_id UNINDEXED,
@@ -1069,6 +1107,9 @@ impl Storage {
         Self::ensure_column(conn, "sessions", "reasoning_effort", "TEXT")?;
         Self::ensure_column(conn, "sessions", "provider_id", "TEXT")?;
         Self::ensure_column(conn, "sessions", "instance_id", "TEXT")?;
+        Self::ensure_column(conn, "sessions", "parent_session_id", "TEXT")?;
+        Self::ensure_column(conn, "sessions", "fork_from_turn_id", "TEXT")?;
+        Self::ensure_column(conn, "sessions", "archived", "INTEGER NOT NULL DEFAULT 0")?;
         Ok(())
     }
 
@@ -2244,6 +2285,217 @@ impl Storage {
         )
         .optional()
         .map_err(|e| e.to_string())
+    }
+
+    pub fn get_session_lineage(&self, session_id: &str) -> Result<SessionLineageInfo, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let row: Option<(Option<String>, Option<String>, i64)> = conn
+            .query_row(
+                "SELECT parent_session_id, fork_from_turn_id, COALESCE(archived, 0) FROM sessions WHERE session_id = ?1",
+                [session_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        Ok(match row {
+            Some((parent_session_id, fork_from_turn_id, archived)) => SessionLineageInfo {
+                parent_session_id,
+                fork_from_turn_id,
+                archived: archived != 0,
+            },
+            None => SessionLineageInfo {
+                parent_session_id: None,
+                fork_from_turn_id: None,
+                archived: false,
+            },
+        })
+    }
+
+    pub fn set_session_lineage(
+        &self,
+        session_id: &str,
+        parent_session_id: Option<&str>,
+        fork_from_turn_id: Option<&str>,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "UPDATE sessions SET parent_session_id = ?1, fork_from_turn_id = ?2 WHERE session_id = ?3",
+            params![parent_session_id, fork_from_turn_id, session_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_all_session_lineages(&self) -> Result<HashMap<String, SessionLineageInfo>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT session_id, parent_session_id, fork_from_turn_id, COALESCE(archived, 0)
+                 FROM sessions
+                 WHERE parent_session_id IS NOT NULL OR COALESCE(archived, 0) != 0",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    SessionLineageInfo {
+                        parent_session_id: r.get(1)?,
+                        fork_from_turn_id: r.get(2)?,
+                        archived: r.get::<_, i64>(3)? != 0,
+                    },
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut map = HashMap::new();
+        for item in rows.flatten() {
+            map.insert(item.0, item.1);
+        }
+        Ok(map)
+    }
+
+    pub fn update_session_metadata(
+        &self,
+        session_id: &str,
+        title: Option<&str>,
+        project_path: Option<&str>,
+        worktree_path: Option<Option<&str>>,
+        archived: Option<bool>,
+    ) -> Result<bool, String> {
+        let mut conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let existing: Option<(String, String, Option<String>, String, i64, String)> = conn
+            .query_row(
+                "SELECT title, project_path, worktree_path, phase, COALESCE(archived, 0), client FROM sessions WHERE session_id = ?1",
+                [session_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some((cur_title, cur_proj, cur_wt, cur_phase, cur_arch, client)) = existing else {
+            return Ok(false);
+        };
+        let next_title = title
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&cur_title)
+            .to_string();
+        let next_proj = project_path
+            .map(str::trim)
+            .unwrap_or(&cur_proj)
+            .to_string();
+        let next_wt = match worktree_path {
+            Some(Some(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+            Some(_) => None,
+            None => cur_wt,
+        };
+        let next_arch = archived.map(|b| if b { 1 } else { 0 }).unwrap_or(cur_arch);
+        let next_phase = match archived {
+            Some(true) => "ended".to_string(),
+            Some(false) if cur_phase == "ended" => "idle".to_string(),
+            _ => cur_phase,
+        };
+        let now = Self::now_ms() as i64;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "UPDATE sessions
+             SET title = ?1, project_path = ?2, worktree_path = ?3, phase = ?4, archived = ?5, updated_at = ?6
+             WHERE session_id = ?7",
+            params![next_title, next_proj, next_wt, next_phase, next_arch, now, session_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM sessions_fts WHERE session_id = ?1", [session_id])
+            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO sessions_fts (session_id, title, client, project_path) VALUES (?1, ?2, ?3, ?4)",
+            params![session_id, next_title, client, next_proj],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub fn delete_session_cascade(&self, session_id: &str) -> Result<bool, String> {
+        let mut conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let affected = tx
+            .execute("DELETE FROM sessions WHERE session_id = ?1", [session_id])
+            .map_err(|e| e.to_string())?;
+        if affected == 0 {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM sessions_fts WHERE session_id = ?1", [session_id])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat_messages WHERE session_id = ?1", [session_id])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM session_overrides WHERE session_id = ?1", [session_id])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM session_attachments WHERE session_id = ?1", [session_id])
+            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "UPDATE sessions SET parent_session_id = NULL WHERE parent_session_id = ?1",
+            [session_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub fn add_session_attachment(&self, att: &SessionAttachmentRecord) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT OR REPLACE INTO session_attachments (id, session_id, name, path, kind, mime_type, byte_size, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                att.id,
+                att.session_id,
+                att.name,
+                att.path,
+                att.kind,
+                att.mime_type,
+                att.byte_size as i64,
+                att.created_at as i64,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_session_attachments(&self, session_id: &str) -> Result<Vec<SessionAttachmentRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, session_id, name, path, kind, mime_type, byte_size, created_at
+                 FROM session_attachments
+                 WHERE session_id = ?1
+                 ORDER BY created_at ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([session_id], |r| {
+                Ok(SessionAttachmentRecord {
+                    id: r.get(0)?,
+                    session_id: r.get(1)?,
+                    name: r.get(2)?,
+                    path: r.get(3)?,
+                    kind: r.get(4)?,
+                    mime_type: r.get(5)?,
+                    byte_size: r.get::<_, i64>(6)?.max(0) as u64,
+                    created_at: r.get::<_, i64>(7)?.max(0) as u64,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn delete_session_attachment(&self, session_id: &str, att_id: &str) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let n = conn
+            .execute(
+                "DELETE FROM session_attachments WHERE session_id = ?1 AND id = ?2",
+                params![session_id, att_id],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(n > 0)
     }
 
     pub fn insert_usage_ledger_entry(&self, entry: &UsageLedgerEntry) -> Result<usize, String> {

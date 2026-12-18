@@ -53,10 +53,11 @@
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  background: rgba(var(--hud-rgb), 0.92);
+  background: rgba(var(--hud-rgb), calc(var(--glass-opacity) + 0.1));
   border: 1px solid var(--hud-border);
   box-shadow: var(--hud-highlight), var(--hud-shadow);
-  backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(180%);
   color: var(--fg);
   font-size: 12px;
   overflow: hidden;
@@ -128,9 +129,9 @@
   height: 100%;
   flex-shrink: 0;
   padding: 0 10px;
-  background: rgba(6, 9, 14, 0.78);
-  border-left: 1px solid rgba(255, 255, 255, 0.06);
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--code-bg);
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
   border-radius: 0 0 12px 12px;
   cursor: grab;
 }
@@ -503,4 +504,151 @@
   border: 1px solid var(--warn);
   background: rgba(245, 158, 11, 0.12);
   color: var(--fg);
+}
+
+/* --- MVP-0: Shared Three-State Approval Cards (Tool / Plan / Question) --- */
+.hud-approval-card {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--hud-highlight);
+}
+
+.hud-approval-card.kind-tool {
+  border-left: 3px solid var(--warn);
+}
+
+.hud-approval-card.kind-plan {
+  border-left: 3px solid var(--purple);
+}
+
+.hud-approval-card.kind-question {
+  border-left: 3px solid var(--primary);
+}
+
+.hud-approval-card.is-high-risk {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.hud-approval-card.highlighted {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+}
+
+.hud-approval-card.is-compact {
+  padding: 8px 9px;
+  gap: 5px;
+}
+
+.hud-approval-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hud-approval-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.hud-approval-tool {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+
+.hud-approval-summary {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg);
+  word-break: break-word;
+}
+
+.hud-approval-guard-note {
+  font-size: 10.5px;
+  color: var(--bad);
+  background: var(--bad-soft);
+  padding: 3px 6px;
+  border-radius: 5px;
+}
+
+.hud-approval-cmd {
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  color: var(--fg);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.hud-approval-plan-list {
+  margin: 0;
+  padding: 6px 8px 6px 22px;
+  border-radius: 6px;
+  background: var(--purple-soft);
+  font-size: 11.5px;
+  color: var(--fg);
+  display: grid;
+  gap: 3px;
+}
+
+.hud-approval-toggle {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0;
+  cursor: pointer;
+}
+
+.hud-approval-toggle:hover {
+  text-decoration: underline;
+}
+
+.hud-approval-args {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  max-height: 130px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  font-size: 10.5px;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.hud-approval-question-box {
+  display: grid;
+  gap: 6px;
+}
+
+.hud-approval-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hud-approval-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }

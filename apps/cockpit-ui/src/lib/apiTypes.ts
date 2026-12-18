@@ -1211,6 +1211,62 @@ export interface VoiceSttOutcome {
   model?: string | null;
 }
 
+export interface SessionAttachmentRecord {
+  id: string;
+  sessionId: string;
+  name: string;
+  path: string;
+  kind: string;
+  mimeType: string;
+  byteSize: number;
+  createdAt: number;
+}
+
+export interface SessionLineageInfo {
+  parentSessionId?: string | null;
+  forkFromTurnId?: string | null;
+  archived: boolean;
+}
+
+export interface SessionTranscriptResponse {
+  ok: boolean;
+  transcript: SessionTranscriptPayload;
+  lineage?: SessionLineageInfo | null;
+  attachments?: SessionAttachmentRecord[];
+}
+
+export interface UpdateSessionPayload {
+  title?: string;
+  projectPath?: string;
+  worktreePath?: string;
+  archived?: boolean;
+}
+
+export interface ForkSessionPayload {
+  title?: string;
+  fromTurnId?: string;
+  worktreePath?: string;
+  model?: string;
+  providerId?: string;
+}
+
+export interface ForkSessionResponse {
+  ok: boolean;
+  session: UnifiedSession;
+  parentSessionId: string;
+  copiedTurns: number;
+  copiedAttachments: number;
+  lineage?: SessionLineageInfo | null;
+}
+
+export interface AddSessionAttachmentPayload {
+  name: string;
+  path?: string;
+  contentBase64?: string;
+  mimeType?: string;
+  kind?: string;
+}
+
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,

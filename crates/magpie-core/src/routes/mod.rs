@@ -16,7 +16,7 @@ pub mod usage;
 pub mod workbench;
 pub mod workflows;
 
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::Router;
 
 use crate::server::AppState;
@@ -77,6 +77,20 @@ pub fn protected_router() -> Router<AppState> {
         .route("/api/models/catalog", get(llm::handle_models_catalog))
         .route("/api/sessions/search", get(sessions::handle_search_sessions))
         .route("/api/sessions/create", post(sessions::handle_create_session))
+        .route(
+            "/api/sessions/{id}",
+            patch(sessions::handle_update_session).delete(sessions::handle_delete_session),
+        )
+        .route("/api/sessions/{id}/fork", post(sessions::handle_fork_session))
+        .route(
+            "/api/sessions/{id}/attachments",
+            get(sessions::handle_list_session_attachments)
+                .post(sessions::handle_add_session_attachment),
+        )
+        .route(
+            "/api/sessions/{id}/attachments/{att_id}",
+            delete(sessions::handle_delete_session_attachment),
+        )
         .route(
             "/api/sessions/{id}/transcript",
             get(sessions::handle_session_transcript),
