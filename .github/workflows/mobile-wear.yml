@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist-mobile
-          VERSION="3.0.0-rc.1"
+          VERSION="3.0.0"
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           fi
@@ -90,6 +90,7 @@ jobs:
       - name: Attach Android APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist-mobile/*
 
   ios-build-check:

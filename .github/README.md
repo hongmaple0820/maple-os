@@ -1,6 +1,6 @@
 <div align="center">
 
-# MapleOS (`v3.0.0-rc.1`)
+# MapleOS (`v3.0.0`)
 
 **Pure Rust + Tauri 2 Local-First Cross-Device Multi-Agent Workstation, Native MCP Gateway, SCALE Workflows, Multi-Pet Offline Voice Center, IM Bot Bus & Non-ADB Android Companion**
 
@@ -12,9 +12,9 @@
 
 ---
 
-## Core Guarantees (`v3.0.0-rc.1`)
+## Core Guarantees (`v3.0.0`)
 
-**MapleOS (`v3.0.0-rc.1`)** is a local-first AI agent monitoring, approval, workflow governance, IM bot, offline voice, and multi-pet companion workstation built as a **15-crate Rust Cargo Workspace + Tauri 2 native shell + React 19 / TypeScript Obsidian/Ceramic UI + Flutter & Kotlin Android Companion + Watch/Band companions**:
+**MapleOS (`v3.0.0`)** is a local-first AI agent monitoring, approval, workflow governance, IM bot, offline voice, and multi-pet companion workstation built as a **15-crate Rust Cargo Workspace + Tauri 2 native shell + React 19 / TypeScript Obsidian/Ceramic UI + Flutter & Kotlin Android Companion + Watch/Band companions**:
 
 - **Double-Zero-Interference**: Never reads, mutates, or stores your coding agent model providers, API keys, prompt templates, or gateway routing—cleanly inherits your native Claude Code, Codex, OpenCode, Gemini CLI, Qwen, or DeepSeek Harness login state.
 - **7-State Truth Honesty**: Scans **27 client formats** and **108+ agent definitions** (including WSL sync). `source.kind === "mtime"` unconditionally downgrades `phase` to `"unknown"` (`verified = false`); unpriced models preserve `costUsd = null` (`"—"`), and unavailable quotas preserve `null` / `255` sentinel—never fabricating `$0.00` or `0%`.
@@ -27,14 +27,14 @@
 ## Installation (4 Paths)
 
 1. **Native Installers (Recommended — zero Node.js runtime needed)**:
-   - Windows: `MapleOS_3.0.0-rc.1_x64-setup.exe` (NSIS wizard) / `MapleOS_3.0.0-rc.1_x64_en-US.msi`
-   - macOS: `MapleOS_3.0.0-rc.1_universal.dmg` · Linux: `.AppImage` / `.deb`
-   - Android: `MapleOS-3.0.0-rc.1-android-universal.apk`
+   - Windows: `MapleOS_3.0.0_x64-setup.exe` (NSIS wizard) / `MapleOS_3.0.0_x64_en-US.msi`
+   - macOS: `MapleOS_3.0.0_aarch64.dmg` / `MapleOS_3.0.0_x64.dmg` · Linux: `.AppImage` / `.deb`
+   - Android: `MapleOS-3.0.0-android-universal.apk`
 2. **Package Managers**:
    - Windows: `winget install hongmaple.MapleOS`
    - macOS: `brew install --cask hongmaple0820/tap/maple-os`
 3. **Offline Portable Archive**:
-   - Download `MapleOS-v3.0.0-rc.1-win-x64-portable.zip`, extract, and launch `magpie-deck.exe` (automatically migrates `~/.magpie-agents` settings non-destructively into `~/.magpie-deck/`).
+   - Download `MapleOS-v3.0.0-win-x64-portable.zip`, extract, and launch `magpie-deck.exe` (automatically migrates `~/.magpie-agents` settings non-destructively into `~/.magpie-deck/`).
 4. **Build & Verify from Source** (`Rust stable` + `Node.js >= 22` + `Tauri 2 OS deps`):
 
 ```powershell

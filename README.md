@@ -1,6 +1,6 @@
 <div align="center">
 
-# MapleOS（v3.0.0-rc.1）
+# MapleOS（v3.0.0）
 
 **纯 Rust 微内核 + Tauri 2 原生跨端 AI Agent 实时指挥工作站、原生 MCP 网关、SCALE 工作流治理、多桌宠离线语音中心、IM 机器人总线与 Android 非 ADB 伴侣**
 
@@ -12,9 +12,9 @@
 
 ---
 
-## 核心特性与工程红线（v3.0.0-rc.1）
+## 核心特性与工程红线（v3.0.0）
 
-**MapleOS（`v3.0.0-rc.1`）** 是一款本地优先、全栈模块化的跨端 AI Agent 工作站操作系统，基于 **15 个 Rust Cargo Crate + Tauri 2 原生壳 + React 19 / TypeScript Obsidian/Ceramic 驾驶舱 + Flutter & Kotlin 原生 Android 伴侣 + 手环/手表微端**：
+**MapleOS（`v3.0.0`）** 是一款本地优先、全栈模块化的跨端 AI Agent 工作站操作系统，基于 **15 个 Rust Cargo Crate + Tauri 2 原生壳 + React 19 / TypeScript Obsidian/Ceramic 驾驶舱 + Flutter & Kotlin 原生 Android 伴侣 + 手环/手表微端**：
 
 - **双零干涉原则**：绝不读取、写入、修改或托管任何外部编码 Agent 的模型供应商、API Key、Prompt 模板或网关路由，原样继承你本机的 Claude Code / Codex / OpenCode / Gemini CLI / Qwen / DeepSeek Harness 登录环境。
 - **7 态真相诚实性**：`27` 类扫描器 + `108+` Agent 注册表（含 WSL 动态同步）；`source.kind === "mtime"` 强制降级为 `unknown`（`verified = false`）；未收录价格表模型保留 `costUsd = null`（展示 `—`），缺失额度保持 `—` / `255` 哨兵值，绝不伪造 `$0.00` 或 `0%`。
@@ -43,10 +43,10 @@
 ### 1. 原生桌面安装包（推荐 · 零 Node.js 依赖）
 
 前往 [GitHub Releases](https://github.com/hongmaple0820/maple-os/releases) 下载对应平台安装器：
-- **Windows**：`MapleOS_3.0.0-rc.1_x64-setup.exe`（NSIS 向导，支持中英文、系统“应用和功能”卸载）或 `.msi`
-- **macOS**：`MapleOS_3.0.0-rc.1_universal.dmg`
-- **Linux**：`.AppImage` / `.deb`
-- **Android**：`MapleOS-3.0.0-rc.1-android-universal.apk`（含悬浮桌宠与非 ADB Companion Agent）
+- **Windows**：`MapleOS_3.0.0_x64-setup.exe`（NSIS 向导，支持中英文、系统“应用和功能”卸载）或 `MapleOS_3.0.0_x64_en-US.msi`
+- **macOS**：`MapleOS_3.0.0_aarch64.dmg`（Apple Silicon） / `MapleOS_3.0.0_x64.dmg`（Intel）
+- **Linux**：`MapleOS_3.0.0_amd64.AppImage` / `MapleOS_3.0.0_amd64.deb`
+- **Android**：`MapleOS-3.0.0-android-universal.apk`（含悬浮桌宠与非 ADB Companion Agent）
 
 ### 2. 包管理器安装
 
@@ -60,7 +60,7 @@ brew install --cask hongmaple0820/tap/maple-os
 
 ### 3. 离线便携包（`.zip`）
 
-从 Releases 下载 `MapleOS-v3.0.0-rc.1-win-x64-portable.zip` 解压，直接运行 `magpie-deck.exe`（内置 `magpie-deckd.exe` 托管，无需预装 Node.js，数据保存于 `~/.magpie-deck/`，首次启动自动无损迁移 `~/.magpie-agents` 设置）。
+从 Releases 下载 `MapleOS-v3.0.0-win-x64-portable.zip` 解压，直接运行 `magpie-deck.exe`（内置 `magpie-deckd.exe` 托管，无需预装 Node.js，数据保存于 `~/.magpie-deck/`，首次启动自动无损迁移 `~/.magpie-agents` 设置）。
 
 ### 4. 源码构建与全量验证
 

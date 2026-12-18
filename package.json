@@ -1,6 +1,6 @@
 {
   "name": "magpie-deck",
-  "version": "3.0.0-rc.1",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "MapleOS — cross-device multi-agent command workstation, desktop HUD, multi-pet voice center, native MCP Gateway, and pure Rust microkernel",

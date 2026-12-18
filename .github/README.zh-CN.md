@@ -1,6 +1,6 @@
 <div align="center">
 
-# MapleOS（`v3.0.0-rc.1`）
+# MapleOS（`v3.0.0`）
 
 **纯 Rust 微内核 + Tauri 2 原生跨端 AI Agent 工作站、原生 MCP 网关、SCALE 工作流、多桌宠离线语音中心、IM 总线与 Android 伴侣**
 
@@ -12,9 +12,9 @@
 
 ---
 
-## 核心定位与工程铁律（`v3.0.0-rc.1`）
+## 核心定位与工程铁律（`v3.0.0`）
 
-**MapleOS（`v3.0.0-rc.1`）** 是一款本地优先、纯 Rust 驱动的独立桌面控制台与跨设备 AI Agent 工作站中枢：
+**MapleOS（`v3.0.0`）** 是一款本地优先、纯 Rust 驱动的独立桌面控制台与跨设备 AI Agent 工作站中枢：
 
 - **双零干涉**：绝不读取、写入、修改或托管任何 Agent 的模型供应商、API Key 或 Prompt 模板；
 - **7 态真值诚实性**：`27` 类扫描器 + `108+` Agent 发现；`mtime` 来源强制降级 `unknown`，缺省额度与未定价模型保持 `null`（`—`），绝不伪造 `$0.00` 或 `0%`；
@@ -28,9 +28,9 @@
 
 ## 4 种安装与构建路径
 
-1. **原生安装包（推荐，无需 Node.js）**：Windows `MapleOS_3.0.0-rc.1_x64-setup.exe` / `.msi`，macOS `.dmg`，Linux `.AppImage` / `.deb`，Android `MapleOS-3.0.0-rc.1-android-universal.apk`；
+1. **原生安装包（推荐，无需 Node.js）**：Windows `MapleOS_3.0.0_x64-setup.exe` / `MapleOS_3.0.0_x64_en-US.msi`，macOS `.dmg`，Linux `.AppImage` / `.deb`，Android `MapleOS-3.0.0-android-universal.apk`；
 2. **包管理器**：`winget install hongmaple.MapleOS` / `brew install --cask hongmaple0820/tap/maple-os`；
-3. **离线便携包**：`MapleOS-v3.0.0-rc.1-win-x64-portable.zip` 解压即用，首次运行无损迁移 `~/.magpie-agents`；
+3. **离线便携包**：`MapleOS-v3.0.0-win-x64-portable.zip` 解压即用，首次运行无损迁移 `~/.magpie-agents`；
 4. **源码构建与校验**：
 
 ```powershell

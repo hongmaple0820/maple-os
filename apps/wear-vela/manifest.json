@@ -1,8 +1,8 @@
 {
   "package": "top.hongmaple.magpiedeck.vela",
   "name": "MapleOS",
-  "versionName": "3.0.0-rc.1",
-  "versionCode": 300,
+  "versionName": "3.0.0",
+  "versionCode": 301,
   "minPlatformVersion": 1000,
   "icon": "/common/logo.png",
   "features": [
