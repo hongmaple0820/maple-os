@@ -1406,6 +1406,117 @@ textarea.input {
   background: var(--card-2);
 }
 
+/* MVP-3: Scoped MCP Gateway Clients & SCALE Workflow Gate Governance */
+.gw-token-banner {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--ok);
+  background: var(--ok-soft);
+}
+
+.gw-token-code {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  font-family: var(--mono);
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--fg);
+}
+
+.gw-client-card {
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--card-2);
+}
+
+.gw-client-card.is-revoked {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.wf-runs-layout {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.wf-run-item {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.wf-run-item:hover {
+  border-color: var(--line-strong);
+  background: var(--card-hover);
+}
+
+.wf-run-item.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.wf-gate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.wf-gate-card {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--card-2);
+}
+
+.wf-gate-card.status-passed {
+  border-left: 3px solid var(--ok);
+}
+
+.wf-gate-card.status-failed {
+  border-left: 3px solid var(--bad);
+}
+
+.wf-gate-card.status-missing {
+  border-left: 3px solid var(--warn);
+}
+
+.wf-blocked-banner {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--bad);
+  background: var(--bad-soft);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+@media (max-width: 980px) {
+  .wf-runs-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1040px) {
   .bot-workspace {
     grid-template-columns: 1fr;

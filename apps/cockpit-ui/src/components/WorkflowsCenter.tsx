@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import type { LlmProviderRecord, ProjectRecord } from "../contracts/types";
 import type {
+  AdvanceWorkflowRunOutcome,
   CoreWorkflowDefinition,
   InstalledRuntimeInfo,
   ScaleAdapterStatus,
   WorkflowEvidenceRecord,
+  WorkflowGateVerification,
+  WorkflowRunRecord,
 } from "../lib/apiTypes";
 import type { DeckClient } from "../lib/client";
 import { fmtRelativeTime } from "../lib/format";
@@ -21,6 +24,20 @@ interface WorkflowsCenterProps {
   onNotice: (msg: string) => void;
 }
 
+function runStatusPill(status: string): string {
+  switch (status) {
+    case "completed":
+      return "md-pill ok";
+    case "awaiting_gates":
+      return "md-pill warn";
+    case "failed":
+    case "cancelled":
+      return "md-pill bad";
+    default:
+      return "md-pill live";
+  }
+}
+
 export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
   client,
   lang,
@@ -35,6 +52,7 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
   const [workflows, setWorkflows] = useState<CoreWorkflowDefinition[]>([]);
   const [scaleAdapter, setScaleAdapter] = useState<ScaleAdapterStatus | null>(null);
   const [evidence, setEvidence] = useState<WorkflowEvidenceRecord[]>([]);
+  const [runs, setRuns] = useState<WorkflowRunRecord[]>([]);
   const [loading, setLoading] = useState(false);
 
   const [selectedWfId, setSelectedWfId] = useState<string>("software-delivery");
@@ -48,6 +66,22 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
   const [checkingGates, setCheckingGates] = useState(false);
   const [runningPreflight, setRunningPreflight] = useState(false);
 
+  // MVP-3: Persisted Run Inspector, Gate Verification & Acceptance Advancement
+  const [selectedRunId, setSelectedRunId] = useState<string>("");
+  const [selectedVerification, setSelectedVerification] =
+    useState<WorkflowGateVerification | null>(null);
+  const [selectedRunEvidence, setSelectedRunEvidence] = useState<WorkflowEvidenceRecord[]>([]);
+  const [loadingRunDetail, setLoadingRunDetail] = useState(false);
+  const [verifyingGates, setVerifyingGates] = useState(false);
+  const [advancingRun, setAdvancingRun] = useState(false);
+  const [blockedOutcome, setBlockedOutcome] = useState<AdvanceWorkflowRunOutcome | null>(null);
+
+  // Manual gate evidence recorder
+  const [evGate, setEvGate] = useState<string>("");
+  const [evPassed, setEvPassed] = useState<boolean>(true);
+  const [evSummary, setEvSummary] = useState<string>("");
+  const [recordingEvidence, setRecordingEvidence] = useState(false);
+
   const selectedProject = projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
 
   useEffect(() => {
@@ -56,20 +90,56 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
     }
   }, [projects, projectId]);
 
+  const loadRunDetail = useCallback(
+    async (runId: string) => {
+      if (!client || !runId) {
+        setSelectedVerification(null);
+        setSelectedRunEvidence([]);
+        return;
+      }
+      setLoadingRunDetail(true);
+      try {
+        const res = await client.getWorkflowRun(runId);
+        setSelectedVerification(res.verification);
+        setSelectedRunEvidence(res.evidence);
+        setRuns((prev) => prev.map((r) => (r.runId === res.run.runId ? res.run : r)));
+        const nextPendingGate =
+          res.verification.failedGates[0] ??
+          res.verification.missingGates[0] ??
+          res.run.requiredGates[0] ??
+          "";
+        setEvGate((prev) =>
+          prev && res.run.requiredGates.includes(prev) ? prev : nextPendingGate
+        );
+      } catch (err) {
+        onNotice(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoadingRunDetail(false);
+      }
+    },
+    [client, onNotice]
+  );
+
   const loadAll = useCallback(async () => {
     if (!client) return;
     setLoading(true);
     try {
-      const [tplRes, evRes] = await Promise.all([
+      const [tplRes, evRes, runsRes] = await Promise.all([
         client.listWorkflowTemplates(false),
         client.listWorkflowEvidence({
           dir: selectedProject?.rootPath,
           limit: 30,
         }),
+        client.listWorkflowRuns(50).catch(() => ({ at: 0, count: 0, runs: [] })),
       ]);
       setWorkflows(tplRes.workflows);
       setScaleAdapter(tplRes.scaleAdapter);
       setEvidence(evRes.evidence);
+      setRuns(runsRes.runs);
+      setSelectedRunId((prev) => {
+        if (prev && runsRes.runs.some((r) => r.runId === prev)) return prev;
+        return runsRes.runs[0]?.runId ?? "";
+      });
     } catch (err) {
       onNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -81,7 +151,18 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
     void loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    setBlockedOutcome(null);
+    if (selectedRunId) {
+      void loadRunDetail(selectedRunId);
+    } else {
+      setSelectedVerification(null);
+      setSelectedRunEvidence([]);
+    }
+  }, [selectedRunId, loadRunDetail]);
+
   const activeWorkflow = workflows.find((w) => w.id === selectedWfId) ?? workflows[0] ?? null;
+  const selectedRun = runs.find((r) => r.runId === selectedRunId) ?? null;
 
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,15 +177,18 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
         autoStart,
         runScaleGateCheck: Boolean(scaleAdapter?.available && selectedProject?.rootPath),
       });
+      const newRunId = res.snapshot.run.id;
       setObjective("");
+      setBlockedOutcome(null);
       await onRefresh();
       await loadAll();
+      setSelectedRunId(newRunId);
+      await loadRunDetail(newRunId);
       onNotice(
         zh
-          ? `已启动「${activeWorkflow.nameZh}」(${res.snapshot.tasks.length} 个 DAG 节点)`
-          : `Launched "${activeWorkflow.name}" (${res.snapshot.tasks.length} DAG tasks)`
+          ? `已启动「${activeWorkflow.nameZh}」(${res.snapshot.tasks.length} 个 DAG 节点，已落盘门禁追踪)`
+          : `Launched "${activeWorkflow.name}" (${res.snapshot.tasks.length} DAG tasks, persisted)`
       );
-      onWorkflowLaunched(res.snapshot.run.id);
     } catch (err) {
       onNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -139,9 +223,11 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
       const res = await client.runScalePreflight({
         projectDir: selectedProject.rootPath,
         preflightProfile: "quick",
-        workflowId: activeWorkflow?.id,
+        runId: selectedRun?.runId,
+        workflowId: selectedRun?.workflowId ?? activeWorkflow?.id,
       });
       await loadAll();
+      if (selectedRun?.runId) await loadRunDetail(selectedRun.runId);
       onNotice(
         zh
           ? `SCALE Preflight 执行完成：${res.passed ? "通过" : "未通过"}（已写入证据账本）`
@@ -151,6 +237,110 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
       onNotice(err instanceof Error ? err.message : String(err));
     } finally {
       setRunningPreflight(false);
+    }
+  };
+
+  const handleVerifyGates = async () => {
+    if (!client || !selectedRun) return;
+    setVerifyingGates(true);
+    try {
+      const res = await client.verifyWorkflowRunGates(selectedRun.runId);
+      setSelectedVerification(res.verification);
+      setRuns((prev) => prev.map((r) => (r.runId === res.run.runId ? res.run : r)));
+      if (res.verification.allPassed) {
+        setBlockedOutcome(null);
+      }
+      onNotice(
+        res.verification.allPassed
+          ? zh
+            ? `门禁校验全部通过 (${res.verification.passedGates.length}/${res.run.requiredGates.length})`
+            : `All ${res.verification.passedGates.length} required gates passed`
+          : zh
+            ? `尚有门禁未满足：缺失 ${res.verification.missingGates.length}，失败 ${res.verification.failedGates.length}`
+            : `Gates incomplete: ${res.verification.missingGates.length} missing, ${res.verification.failedGates.length} failed`
+      );
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setVerifyingGates(false);
+    }
+  };
+
+  const handleRecordGateEvidence = async (gate: string, passed: boolean, summary: string) => {
+    if (!client || !selectedRun || !gate.trim() || !summary.trim()) return;
+    setRecordingEvidence(true);
+    try {
+      await client.recordWorkflowEvidence({
+        runId: selectedRun.runId,
+        workflowId: selectedRun.workflowId,
+        gate: gate.trim(),
+        status: passed ? "passed" : "failed",
+        passed,
+        summary: summary.trim(),
+      });
+      setBlockedOutcome(null);
+      await loadRunDetail(selectedRun.runId);
+      await loadAll();
+      onNotice(
+        zh
+          ? `已记录门禁 ${gate.trim()} 证据：${passed ? "通过" : "失败"}`
+          : `Recorded ${gate.trim()} evidence: ${passed ? "passed" : "failed"}`
+      );
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRecordingEvidence(false);
+    }
+  };
+
+  const handleSubmitEvidenceForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await handleRecordGateEvidence(evGate, evPassed, evSummary);
+    setEvSummary("");
+  };
+
+  const handleAdvanceRun = async (targetStatus: "completed" | "cancelled") => {
+    if (!client || !selectedRun) return;
+    setAdvancingRun(true);
+    try {
+      const outcome = await client.advanceWorkflowRun(selectedRun.runId, {
+        targetStatus,
+        note:
+          targetStatus === "completed"
+            ? zh
+              ? "Cockpit 门禁校验全部通过，确认验收完成"
+              : "All SCALE gates verified and accepted via Cockpit"
+            : undefined,
+      });
+      if (outcome.verification) {
+        setSelectedVerification(outcome.verification);
+      }
+      if (outcome.blocked) {
+        setBlockedOutcome(outcome);
+        onNotice(
+          zh
+            ? `验收被门禁阻断 (${outcome.code ?? "EVIDENCE_GATE_BLOCKED"})`
+            : `Completion blocked by gate (${outcome.code ?? "EVIDENCE_GATE_BLOCKED"})`
+        );
+        return;
+      }
+      setBlockedOutcome(null);
+      await loadRunDetail(selectedRun.runId);
+      await loadAll();
+      await onRefresh();
+      onNotice(
+        targetStatus === "completed"
+          ? zh
+            ? `工作流「${selectedRun.workflowName}」已通过全部门禁并验收完成`
+            : `Workflow "${selectedRun.workflowName}" accepted and completed`
+          : zh
+            ? `已中止工作流运行 ${selectedRun.runId}`
+            : `Cancelled workflow run ${selectedRun.runId}`
+      );
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAdvancingRun(false);
     }
   };
 
@@ -165,8 +355,8 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
               ? scaleAdapter.available
                 ? `v${scaleAdapter.version ?? "?"} · ${scaleAdapter.invocationKind}`
                 : zh
-                  ? "未检测到 SCALE CLI（原生 DAG 可用）"
-                  : "SCALE CLI unavailable (Native DAG active)"
+                  ? "未检测到 SCALE CLI（原生 DAG + 证据门禁可用）"
+                  : "SCALE CLI unavailable (Native DAG + Gate Engine active)"
               : "—"}
           </span>
           {scaleAdapter?.presetCount != null && (
@@ -335,6 +525,332 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
               </button>
             </div>
           </form>
+        )}
+      </div>
+
+      {/* MVP-3: Persisted SCALE Workflow Runs, Gate Verification & Acceptance Engine */}
+      <div className="card" data-testid="wf-runs-panel">
+        <div className="card-head">
+          <div>
+            <h3 className="card-title">
+              {zh
+                ? "持久化工作流运行与 SCALE 门禁验收引擎"
+                : "Persisted Workflow Runs & SCALE Gate Verification"}
+            </h3>
+            <div className="muted" style={{ fontSize: 11 }}>
+              {zh
+                ? "所有必选 SCALE 门禁通过且无未决人工审批门后，方可推进至验收完成（否则 412 EVIDENCE_GATE_BLOCKED 拦截）。"
+                : "Completion requires all required SCALE gates to pass with zero pending decision gates (enforced via HTTP 412)."}
+            </div>
+          </div>
+          <span className="md-pill tabular-nums">{runs.length}</span>
+        </div>
+
+        {runs.length === 0 ? (
+          <div className="empty-box">
+            {zh
+              ? "暂无持久化工作流运行记录。在上方选择一个模板并点击“启动工作流”即可开始门禁追踪。"
+              : "No persisted workflow runs yet. Launch a workflow above to track SCALE gates."}
+          </div>
+        ) : (
+          <div className="wf-runs-layout">
+            <div style={{ display: "grid", gap: 8 }} data-testid="wf-runs-list">
+              {runs.map((r) => {
+                const active = r.runId === selectedRunId;
+                const pct =
+                  r.evidenceTotalCount > 0
+                    ? Math.round((r.evidencePassedCount / r.evidenceTotalCount) * 100)
+                    : 100;
+                return (
+                  <button
+                    key={r.runId}
+                    type="button"
+                    className={`wf-run-item${active ? " active" : ""}`}
+                    onClick={() => setSelectedRunId(r.runId)}
+                  >
+                    <div className="session-top">
+                      <strong style={{ fontSize: 12.5 }}>{r.workflowName}</strong>
+                      <span className={runStatusPill(r.status)}>{r.status}</span>
+                    </div>
+                    <div style={{ fontSize: 12 }}>{r.objective}</div>
+                    <div className="session-meta mono tabular-nums">
+                      <span>{r.workflowId}</span>
+                      <span>
+                        · {zh ? "门禁" : "gates"} {r.evidencePassedCount}/{r.evidenceTotalCount} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="md-meter">
+                      <i
+                        className={
+                          r.status === "completed"
+                            ? "ok"
+                            : r.status === "failed" || r.status === "cancelled"
+                              ? "bad"
+                              : "warn"
+                        }
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedRun && (
+              <div
+                className="session-card"
+                data-testid="wf-run-inspector"
+                style={{ display: "grid", gap: 12 }}
+              >
+                <div className="session-top">
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: 13.5 }}>{selectedRun.workflowName}</strong>
+                      <span className={runStatusPill(selectedRun.status)}>{selectedRun.status}</span>
+                      <span className="md-pill mono">{selectedRun.runId}</span>
+                    </div>
+                    <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                      {selectedRun.objective}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="md-btn sm"
+                      disabled={verifyingGates || loadingRunDetail}
+                      onClick={() => void handleVerifyGates()}
+                    >
+                      {verifyingGates ? "…" : zh ? "校验门禁" : "Verify Gates"}
+                    </button>
+                    <button
+                      type="button"
+                      className="md-btn sm primary"
+                      disabled={advancingRun || selectedRun.status === "completed"}
+                      onClick={() => void handleAdvanceRun("completed")}
+                    >
+                      {advancingRun ? "…" : zh ? "推进验收完成" : "Advance & Accept"}
+                    </button>
+                    {selectedRun.status !== "completed" && selectedRun.status !== "cancelled" && (
+                      <button
+                        type="button"
+                        className="md-btn sm danger"
+                        disabled={advancingRun}
+                        onClick={() => void handleAdvanceRun("cancelled")}
+                      >
+                        {zh ? "中止" : "Cancel"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="md-btn sm"
+                      onClick={() => onWorkflowLaunched(selectedRun.runId)}
+                    >
+                      {zh ? "查看协作 DAG ↗" : "Open DAG ↗"}
+                    </button>
+                  </div>
+                </div>
+
+                {blockedOutcome && (
+                  <div className="wf-blocked-banner" data-testid="wf-gate-blocked-banner">
+                    <div className="session-top">
+                      <strong className="mono">
+                        412 {blockedOutcome.code || "EVIDENCE_GATE_BLOCKED"}
+                      </strong>
+                      <button
+                        type="button"
+                        className="md-btn sm"
+                        onClick={() => setBlockedOutcome(null)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <div>{blockedOutcome.error}</div>
+                    {blockedOutcome.verification && (
+                      <div className="mono" style={{ fontSize: 11 }}>
+                        {zh ? "缺失门禁" : "Missing"}:{" "}
+                        {blockedOutcome.verification.missingGates.join(", ") || "—"} ·{" "}
+                        {zh ? "失败门禁" : "Failed"}:{" "}
+                        {blockedOutcome.verification.failedGates.join(", ") || "—"} ·{" "}
+                        {zh ? "待批决策门" : "Pending Decision Gates"}:{" "}
+                        {blockedOutcome.verification.pendingDecisionGates}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {selectedVerification && (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    <div className="session-top">
+                      <strong style={{ fontSize: 12 }}>
+                        {zh ? "SCALE 必选门禁矩阵" : "Required SCALE Gate Matrix"}
+                      </strong>
+                      <span
+                        className={`md-pill tabular-nums ${
+                          selectedVerification.allPassed ? "ok" : "warn"
+                        }`}
+                      >
+                        {selectedVerification.passedGates.length}/{selectedVerification.items.length}{" "}
+                        {selectedVerification.allPassed
+                          ? zh
+                            ? "全部就绪"
+                            : "READY"
+                          : zh
+                            ? "待补齐"
+                            : "PENDING"}
+                      </span>
+                    </div>
+
+                    <div className="wf-gate-grid" data-testid="wf-gate-matrix">
+                      {selectedVerification.items.map((item) => (
+                        <div
+                          key={item.gate}
+                          className={`wf-gate-card status-${item.status}`}
+                          data-testid={`wf-gate-${item.gate}`}
+                        >
+                          <div className="session-top">
+                            <strong className="mono" style={{ fontSize: 12 }}>
+                              {item.gate}
+                            </strong>
+                            <span
+                              className={`md-pill ${
+                                item.status === "passed"
+                                  ? "ok"
+                                  : item.status === "failed"
+                                    ? "bad"
+                                    : "warn"
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                          </div>
+                          <div className="muted" style={{ fontSize: 11 }}>
+                            {item.summary || (zh ? "尚未提交验证证据" : "No evidence recorded yet")}
+                          </div>
+                          {selectedRun.status !== "completed" && (
+                            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                              <button
+                                type="button"
+                                className="md-btn sm ok"
+                                disabled={recordingEvidence}
+                                onClick={() =>
+                                  void handleRecordGateEvidence(
+                                    item.gate,
+                                    true,
+                                    zh
+                                      ? `门禁 ${item.gate} 已在 Cockpit 核验通过`
+                                      : `Gate ${item.gate} verified in Cockpit`
+                                  )
+                                }
+                              >
+                                {zh ? "记录通过 ✓" : "Pass ✓"}
+                              </button>
+                              <button
+                                type="button"
+                                className="md-btn sm danger"
+                                disabled={recordingEvidence}
+                                onClick={() =>
+                                  void handleRecordGateEvidence(
+                                    item.gate,
+                                    false,
+                                    zh
+                                      ? `门禁 ${item.gate} 核验未通过，待修复`
+                                      : `Gate ${item.gate} check failed`
+                                  )
+                                }
+                              >
+                                {zh ? "标记失败 ✗" : "Fail ✗"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedRun.status !== "completed" && (
+                  <form
+                    onSubmit={handleSubmitEvidenceForm}
+                    style={{
+                      display: "grid",
+                      gap: 8,
+                      paddingTop: 8,
+                      borderTop: "1px dashed var(--line)",
+                    }}
+                  >
+                    <strong style={{ fontSize: 12 }}>
+                      {zh ? "录入自定义门禁证据" : "Record Custom Gate Evidence"}
+                    </strong>
+                    <div className="form-grid">
+                      <select
+                        className="md-select"
+                        aria-label={zh ? "选择门禁" : "Select Gate"}
+                        value={evGate}
+                        onChange={(e) => setEvGate(e.target.value)}
+                      >
+                        {selectedRun.requiredGates.map((g) => (
+                          <option key={g} value={g}>
+                            {g}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        className="md-select"
+                        aria-label={zh ? "门禁结论" : "Gate Verdict"}
+                        value={evPassed ? "passed" : "failed"}
+                        onChange={(e) => setEvPassed(e.target.value === "passed")}
+                      >
+                        <option value="passed">{zh ? "通过 (passed)" : "Passed"}</option>
+                        <option value="failed">{zh ? "失败 (failed)" : "Failed"}</option>
+                      </select>
+                    </div>
+                    <div className="reply-row">
+                      <input
+                        className="md-input"
+                        value={evSummary}
+                        onChange={(e) => setEvSummary(e.target.value)}
+                        placeholder={
+                          zh
+                            ? "填写命令输出、测试通过数或审查结论…"
+                            : "Enter command output, test summary, or review evidence…"
+                        }
+                      />
+                      <button
+                        type="submit"
+                        className="md-btn sm primary"
+                        disabled={recordingEvidence || !evGate.trim() || !evSummary.trim()}
+                      >
+                        {recordingEvidence ? "…" : zh ? "记录证据" : "Record"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {selectedRunEvidence.length > 0 && (
+                  <div style={{ display: "grid", gap: 6, paddingTop: 6, borderTop: "1px solid var(--line)" }}>
+                    <span className="muted" style={{ fontSize: 11, fontWeight: 600 }}>
+                      {zh
+                        ? `当前运行证据流 (${selectedRunEvidence.length})`
+                        : `Run Evidence History (${selectedRunEvidence.length})`}
+                    </span>
+                    {selectedRunEvidence.slice(0, 6).map((ev) => (
+                      <div key={ev.id} className="switch-row" style={{ fontSize: 11.5 }}>
+                        <div style={{ display: "flex", gap: 6, alignItems: "center", minWidth: 0 }}>
+                          <span className={`md-pill ${ev.passed ? "ok" : "bad"}`}>{ev.gate}</span>
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {ev.summary}
+                          </span>
+                        </div>
+                        <span className="muted mono" style={{ fontSize: 10.5 }}>
+                          {ev.source} · {fmtRelativeTime(ev.createdAt, lang)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         )}
       </div>
 

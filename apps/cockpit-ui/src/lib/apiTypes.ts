@@ -900,11 +900,60 @@ export interface GatewayStatusPayload {
   hostName: string;
   policy: GatewayPolicy;
   activeMcpSessions: number;
+  scopedClientsCount?: number;
+  activeScopedClientsCount?: number;
   exposedToolCount: number;
   totalBuiltinTools: number;
   activeSessionsCount: number;
   pendingApprovalsCount: number;
   pairedPeersCount: number;
+}
+
+export type GatewayToolProfile = "all" | "core" | "coding" | "ops" | "workflows";
+
+export interface GatewayClientRecord {
+  clientId: string;
+  name: string;
+  tokenPrefix: string;
+  maxLevel: GatewayPermissionLevel | string;
+  activeLevel: GatewayPermissionLevel | string;
+  toolProfile: GatewayToolProfile | string;
+  allowedWorkspaces: string[];
+  disabledTools: string[];
+  revoked: boolean;
+  expiresAt?: number | null;
+  lastUsedAt?: number | null;
+  requestCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CreateGatewayClientPayload {
+  name: string;
+  maxLevel?: GatewayPermissionLevel;
+  activeLevel?: GatewayPermissionLevel;
+  toolProfile?: GatewayToolProfile;
+  allowedWorkspaces?: string[];
+  disabledTools?: string[];
+  ttlSecs?: number;
+  expiresAt?: number;
+}
+
+export interface UpdateGatewayClientPayload {
+  name?: string;
+  maxLevel?: GatewayPermissionLevel;
+  activeLevel?: GatewayPermissionLevel;
+  toolProfile?: GatewayToolProfile;
+  allowedWorkspaces?: string[];
+  disabledTools?: string[];
+  revoked?: boolean;
+  expiresAt?: number;
+}
+
+export interface GatewayClientTokenResponse {
+  ok: boolean;
+  client: GatewayClientRecord | null;
+  bearerToken: string;
 }
 
 export interface GatewayToolDescriptor {
@@ -1022,6 +1071,76 @@ export interface WorkflowEvidenceRecord {
   summary: string;
   detailsJson?: string | null;
   createdAt: number;
+}
+
+export interface WorkflowRunRecord {
+  runId: string;
+  workflowId: string;
+  workflowName: string;
+  projectId: string;
+  objective: string;
+  requiredGates: string[];
+  status: "running" | "awaiting_gates" | "completed" | "failed" | "cancelled" | string;
+  currentStageKey?: string | null;
+  evidencePassedCount: number;
+  evidenceTotalCount: number;
+  createdAt: number;
+  updatedAt: number;
+  completedAt?: number | null;
+}
+
+export interface GateCheckItem {
+  gate: string;
+  status: "passed" | "failed" | "missing" | string;
+  latestEvidenceId?: string | null;
+  summary?: string | null;
+  updatedAt?: number | null;
+}
+
+export interface WorkflowGateVerification {
+  runId: string;
+  workflowId: string;
+  allPassed: boolean;
+  passedGates: string[];
+  failedGates: string[];
+  missingGates: string[];
+  pendingDecisionGates: number;
+  items: GateCheckItem[];
+}
+
+export interface WorkflowRunDetailResponse {
+  ok: boolean;
+  at: number;
+  run: WorkflowRunRecord;
+  verification: WorkflowGateVerification;
+  snapshot?: RunSnapshot | null;
+  evidence: WorkflowEvidenceRecord[];
+}
+
+export interface RecordWorkflowEvidencePayload {
+  runId?: string;
+  workflowId?: string;
+  gate: string;
+  status: string;
+  passed: boolean;
+  summary: string;
+  details?: Record<string, unknown>;
+}
+
+export interface AdvanceWorkflowRunPayload {
+  targetStatus?: "completed" | "running" | "awaiting_gates" | "cancelled" | "failed" | string;
+  stageKey?: string;
+  note?: string;
+}
+
+export interface AdvanceWorkflowRunOutcome {
+  ok: boolean;
+  blocked: boolean;
+  code?: string;
+  error?: string;
+  run?: WorkflowRunRecord;
+  verification?: WorkflowGateVerification;
+  acceptanceEvidence?: WorkflowEvidenceRecord | null;
 }
 
 export interface LaunchWorkflowPayload {

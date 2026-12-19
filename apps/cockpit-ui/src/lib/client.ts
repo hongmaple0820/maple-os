@@ -9,6 +9,8 @@ import type {
 } from "../contracts/types";
 import type {
   AddSessionAttachmentPayload,
+  AdvanceWorkflowRunOutcome,
+  AdvanceWorkflowRunPayload,
   AgentDefinitionCreatePayload,
   AgentInstanceSpawnPayload,
   AutomationRule,
@@ -26,6 +28,7 @@ import type {
   CreateAutomationPayload,
   CreateCollabRunPayload,
   CreateCollabTaskPayload,
+  CreateGatewayClientPayload,
   CreateMcpServerPayload,
   CreateSessionPayload,
   DecideCollabGatePayload,
@@ -39,6 +42,8 @@ import type {
   ForkBotThreadPayload,
   ForkSessionPayload,
   ForkSessionResponse,
+  GatewayClientRecord,
+  GatewayClientTokenResponse,
   GatewayPermissionLevel,
   GatewayPolicy,
   GatewayPolicyUpdatePayload,
@@ -87,6 +92,7 @@ import type {
   PostCollabMessagePayload,
   ProjectCreatePayload,
   PtySessionItem,
+  RecordWorkflowEvidencePayload,
   RunSnapshot,
   ScaleAdapterStatus,
   SessionAttachmentRecord,
@@ -101,6 +107,7 @@ import type {
   SkillEntry,
   SupervisedLogResponse,
   TreeEntryItem,
+  UpdateGatewayClientPayload,
   UpdateSessionPayload,
   UpsertBotGroupPayload,
   UpsertBotPayload,
@@ -112,6 +119,9 @@ import type {
   WearableFramePayload,
   WorkbenchStatusPayload,
   WorkflowEvidenceRecord,
+  WorkflowGateVerification,
+  WorkflowRunDetailResponse,
+  WorkflowRunRecord,
   WorktreeItem,
 } from "./apiTypes";
 
@@ -1450,6 +1460,48 @@ export class DeckClient {
     });
   }
 
+  // --- MVP-3: External Scoped MCP Gateway Clients ---
+
+  listGatewayClients(): Promise<{ at: number; count: number; clients: GatewayClientRecord[] }> {
+    return this.request<{ at: number; count: number; clients: GatewayClientRecord[] }>(
+      "/api/gateway/clients"
+    );
+  }
+
+  createGatewayClient(body: CreateGatewayClientPayload): Promise<GatewayClientTokenResponse> {
+    return this.request<GatewayClientTokenResponse>("/api/gateway/clients", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  updateGatewayClient(
+    id: string,
+    body: UpdateGatewayClientPayload
+  ): Promise<{ ok: boolean; client: GatewayClientRecord }> {
+    return this.request<{ ok: boolean; client: GatewayClientRecord }>(
+      `/api/gateway/clients/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  rotateGatewayClientToken(id: string): Promise<GatewayClientTokenResponse> {
+    return this.request<GatewayClientTokenResponse>(
+      `/api/gateway/clients/${encodeURIComponent(id)}/rotate`,
+      { method: "POST" }
+    );
+  }
+
+  deleteGatewayClient(id: string): Promise<{ ok: boolean; deleted: boolean; clientId: string }> {
+    return this.request<{ ok: boolean; deleted: boolean; clientId: string }>(
+      `/api/gateway/clients/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
   listFilesTree(
     root: string,
     limit = 300
@@ -1533,6 +1585,83 @@ export class DeckClient {
     if (params?.limit) qs.set("limit", String(params.limit));
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request(`/api/workflows/evidence${suffix}`);
+  }
+
+  recordWorkflowEvidence(
+    body: RecordWorkflowEvidencePayload
+  ): Promise<{ ok: boolean; evidence: WorkflowEvidenceRecord }> {
+    return this.request("/api/workflows/evidence", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  listWorkflowRuns(
+    limit = 50
+  ): Promise<{ at: number; count: number; runs: WorkflowRunRecord[] }> {
+    return this.request(`/api/workflows/runs?limit=${encodeURIComponent(String(limit))}`);
+  }
+
+  getWorkflowRun(runId: string): Promise<WorkflowRunDetailResponse> {
+    return this.request(`/api/workflows/runs/${encodeURIComponent(runId)}`);
+  }
+
+  verifyWorkflowRunGates(runId: string): Promise<{
+    ok: boolean;
+    at: number;
+    run: WorkflowRunRecord;
+    verification: WorkflowGateVerification;
+  }> {
+    return this.request(`/api/workflows/runs/${encodeURIComponent(runId)}/verify-gates`, {
+      method: "POST",
+    });
+  }
+
+  async advanceWorkflowRun(
+    runId: string,
+    body: AdvanceWorkflowRunPayload = { targetStatus: "completed" }
+  ): Promise<AdvanceWorkflowRunOutcome> {
+    const res = await fetch(
+      `${this.baseUrl}/api/workflows/runs/${encodeURIComponent(runId)}/advance`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }
+    );
+    const text = await res.text();
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    } catch {
+      parsed = { error: text };
+    }
+    if (res.status === 412) {
+      return {
+        ok: false,
+        blocked: true,
+        code: typeof parsed.code === "string" ? parsed.code : "EVIDENCE_GATE_BLOCKED",
+        error: typeof parsed.error === "string" ? parsed.error : "Evidence gate blocked",
+        verification: parsed.verification as WorkflowGateVerification | undefined,
+      };
+    }
+    if (!res.ok) {
+      throw new Error(
+        (typeof parsed.error === "string" && parsed.error) ||
+          (typeof parsed.code === "string" && parsed.code) ||
+          `HTTP ${res.status}`
+      );
+    }
+    return {
+      ok: true,
+      blocked: false,
+      run: parsed.run as WorkflowRunRecord | undefined,
+      verification: parsed.verification as WorkflowGateVerification | undefined,
+      acceptanceEvidence: (parsed.acceptanceEvidence as WorkflowEvidenceRecord | null) ?? null,
+    };
   }
 
   ptyWsUrl(id: string, offset = 0): string {
