@@ -2515,6 +2515,7 @@ dependencies = [
  "magpie-usage",
  "magpie-wearable",
  "magpie-workbench",
+ "maple-relay",
  "rand 0.8.8",
  "reqwest",
  "rusqlite",

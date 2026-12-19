@@ -72,6 +72,7 @@ pub fn is_allowed_device_task_action(action: &str) -> bool {
 pub async fn handle_mesh_status(State(state): State<AppState>) -> impl IntoResponse {
     let discovery = state.mesh.discovery_report(false);
     let peers = state.mesh.list_peer_statuses();
+    let relay_host = state.mesh.relay_host_status();
     Json(json!({
         "at": now_ms(),
         "environmentId": state.mesh.identity.environment_id,
@@ -81,6 +82,7 @@ pub async fn handle_mesh_status(State(state): State<AppState>) -> impl IntoRespo
         "meshPort": state.mesh.mesh_port,
         "discovery": discovery,
         "peers": peers,
+        "relayHost": relay_host,
     }))
 }
 

@@ -32,6 +32,9 @@ use crate::protocol::{
     sign_device_task_payload, sign_prompt_payload, sign_pty_spawn_payload,
     validate_pairing_against_local, MeshWireMessage, NodeSnapshotPayload,
 };
+use crate::relay_host::{
+    run_relay_host_loop, validate_relay_host_url, RelayHostConfig, RelayHostStatus,
+};
 use crate::tls::{build_pinned_client_config, build_server_config};
 
 fn now_ms() -> u64 {
@@ -197,6 +200,8 @@ pub struct MeshNode {
     epoch: AtomicU64,
     seq: AtomicU64,
     shutdown_tx: watch::Sender<bool>,
+    relay_status: RwLock<RelayHostStatus>,
+    relay_broadcast_tx: Mutex<Option<mpsc::UnboundedSender<MeshWireMessage>>>,
 }
 
 impl MeshNode {
@@ -270,6 +275,8 @@ impl MeshNode {
             epoch: AtomicU64::new(initial_epoch),
             seq: AtomicU64::new(0),
             shutdown_tx,
+            relay_status: RwLock::new(RelayHostStatus::default()),
+            relay_broadcast_tx: Mutex::new(None),
         });
 
         // Accept inbound encrypted WSS peers
@@ -309,6 +316,67 @@ impl MeshNode {
 
     pub fn shutdown(&self) {
         let _ = self.shutdown_tx.send(true);
+    }
+
+    pub(crate) fn subscribe_shutdown(&self) -> watch::Receiver<bool> {
+        self.shutdown_tx.subscribe()
+    }
+
+    pub fn register_trusted_peer(&self, peer: MeshPeer) {
+        if let Ok(mut guard) = self.trusted_peers.write() {
+            guard.insert(peer.environment_id.clone(), peer.clone());
+        }
+        if let Ok(mut statuses) = self.peer_statuses.write() {
+            statuses
+                .entry(peer.environment_id.clone())
+                .and_modify(|s| s.peer = peer.clone())
+                .or_insert_with(|| RemotePeerStatus {
+                    peer,
+                    connected: false,
+                    latency_ms: None,
+                    snapshot: None,
+                    last_error: None,
+                });
+        }
+    }
+
+    pub(crate) fn trusted_peer_public_key(&self, env_id: &str) -> Option<String> {
+        self.trusted_peers
+            .read()
+            .ok()
+            .and_then(|g| g.get(env_id).map(|p| p.public_key_hex.clone()))
+    }
+
+    pub(crate) fn set_relay_status(&self, status: RelayHostStatus) {
+        if let Ok(mut guard) = self.relay_status.write() {
+            *guard = status;
+        }
+    }
+
+    pub fn relay_host_status(&self) -> RelayHostStatus {
+        self.relay_status
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn set_relay_broadcast_tx(
+        &self,
+        tx: Option<mpsc::UnboundedSender<MeshWireMessage>>,
+    ) {
+        if let Ok(mut guard) = self.relay_broadcast_tx.lock() {
+            *guard = tx;
+        }
+    }
+
+    /// Starts the persistent Zero-Trust E2EE Relay Host client task in the background.
+    pub fn start_relay_host(self: &Arc<Self>, cfg: RelayHostConfig) -> Result<(), String> {
+        validate_relay_host_url(&cfg.url)?;
+        let node = Arc::clone(self);
+        tokio::spawn(async move {
+            run_relay_host_loop(node, cfg).await;
+        });
+        Ok(())
     }
 
     pub fn outbox(&self) -> &Arc<SyncOutbox> {
@@ -355,11 +423,17 @@ impl MeshNode {
         }
 
         let mut routes = report.routes;
-        let relay = std::env::var("MAPLE_RELAY_URL")
-            .ok()
-            .map(|u| u.trim().to_string())
+        let relay_url_candidate = self
+            .relay_host_status()
+            .url
             .filter(|u| u.starts_with("wss://"))
-            .map(|url| {
+            .or_else(|| {
+                std::env::var("MAPLE_RELAY_URL")
+                    .ok()
+                    .map(|u| u.trim().to_string())
+                    .filter(|u| u.starts_with("wss://"))
+            });
+        let relay = relay_url_candidate.map(|url| {
                 let mailbox_id = crate::e2ee::compute_mailbox_id(&self.identity.public_key_hex);
                 let relay_token = std::env::var("MAPLE_RELAY_TOKEN")
                     .ok()
@@ -479,11 +553,15 @@ impl MeshNode {
 
     pub fn broadcast_snapshot(&self, snapshot: NodeSnapshotPayload) {
         let stamped = self.stamped_snapshot(snapshot);
+        let msg = MeshWireMessage::SnapshotSync { snapshot: stamped };
         if let Ok(txs) = self.connected_txs.lock() {
             for tx in txs.values() {
-                let _ = tx.send(MeshWireMessage::SnapshotSync {
-                    snapshot: stamped.clone(),
-                });
+                let _ = tx.send(msg.clone());
+            }
+        }
+        if let Ok(guard) = self.relay_broadcast_tx.lock() {
+            if let Some(tx) = guard.as_ref() {
+                let _ = tx.send(msg);
             }
         }
     }
@@ -503,6 +581,11 @@ impl MeshNode {
         if let Ok(txs) = self.connected_txs.lock() {
             for tx in txs.values() {
                 let _ = tx.send(msg.clone());
+            }
+        }
+        if let Ok(guard) = self.relay_broadcast_tx.lock() {
+            if let Some(tx) = guard.as_ref() {
+                let _ = tx.send(msg);
             }
         }
     }
@@ -1283,7 +1366,7 @@ impl MeshNode {
         loop_res
     }
 
-    fn handle_wire_message(
+    pub(crate) fn handle_wire_message(
         &self,
         peer_env_id: &str,
         msg: MeshWireMessage,

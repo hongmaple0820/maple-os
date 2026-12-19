@@ -42,3 +42,4 @@ base64.workspace = true
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true
+maple-relay = { path = "../maple-relay" }

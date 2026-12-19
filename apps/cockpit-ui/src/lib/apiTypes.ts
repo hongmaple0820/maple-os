@@ -335,6 +335,17 @@ export interface RemotePeerStatusItem {
   lastError?: string;
 }
 
+export interface RelayHostStatusItem {
+  configured: boolean;
+  connected: boolean;
+  url?: string;
+  mailboxId?: string;
+  activeE2eeSessions: number;
+  reconnectAttempts: number;
+  lastConnectedAt?: number;
+  lastError?: string;
+}
+
 export interface MeshStatusPayload {
   at: number;
   environmentId: string;
@@ -352,6 +363,7 @@ export interface MeshStatusPayload {
     routes: MeshRouteItem[];
   };
   peers: RemotePeerStatusItem[];
+  relayHost?: RelayHostStatusItem;
 }
 
 export interface MeshPairQrPayload {

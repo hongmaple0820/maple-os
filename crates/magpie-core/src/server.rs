@@ -244,46 +244,91 @@ impl MeshDelegate for CoreMeshDelegate {
 
     fn handle_remote_prompt(&self, session_id: String, text: String) -> PromptRpcOutcome {
         let now = now_ms();
+        // Fast path: check MapleOS managed sessions in SQLite first (<1ms) before filesystem scan.
+        if let Ok(managed_list) = self.storage.list_managed_sessions(&self.host_name) {
+            if let Some(managed) = managed_list.into_iter().find(|s| s.id == session_id) {
+                let msg_id = format!("msg_{}", uuid::Uuid::new_v4().simple());
+                let turn = magpie_contracts::domain::ChatTurnRecord {
+                    id: msg_id.clone(),
+                    session_id: session_id.clone(),
+                    role: "user".to_string(),
+                    content: text.clone(),
+                    reasoning: None,
+                    tool_calls: Vec::new(),
+                    model: None,
+                    provider_id: None,
+                    tokens_in: None,
+                    tokens_out: None,
+                    created_at: now,
+                };
+                let _ = self.storage.append_chat_message(&turn);
+                let stored = StoredMessage {
+                    id: msg_id.clone(),
+                    session_id: session_id.clone(),
+                    client: managed.client.clone(),
+                    text,
+                    state: "queued".to_string(),
+                    reason: None,
+                    created_at: now,
+                };
+                let _ = self.storage.save_message(&stored);
+                self.event_bus.publish_with_meta(
+                    "sessions",
+                    Some(&session_id),
+                    json!({ "action": "remote-prompt", "sessionId": session_id, "messageId": msg_id }),
+                    None,
+                );
+                self.event_bus
+                    .publish("channel", json!({ "action": "prompt", "id": msg_id }));
+                return PromptRpcOutcome {
+                    ok: true,
+                    state: "queued".to_string(),
+                    message_id: Some(msg_id),
+                    reason: None,
+                };
+            }
+        }
+
         let sessions = self
             .scanner
             .lock()
             .map(|mut s| s.scan_all(&self.scan_config, now))
             .unwrap_or_default();
-        let target = sessions.into_iter().find(|s| s.session.id == session_id);
-        let Some(s) = target else {
-            return PromptRpcOutcome {
-                ok: false,
-                state: "refused".to_string(),
-                message_id: None,
-                reason: Some(format!("session `{session_id}` not found on {}", self.host_name)),
+        if let Some(s) = sessions.into_iter().find(|s| s.session.id == session_id) {
+            let project_path = (!s.session.project_path.is_empty())
+                .then(|| PathBuf::from(&s.session.project_path));
+            let outcome = self.delivery.send_to_session(
+                &s.session.client,
+                &session_id,
+                &text,
+                project_path.as_ref(),
+            );
+            let ok = matches!(outcome.state.as_str(), "queued" | "started");
+            let stored = StoredMessage {
+                id: outcome.id.clone(),
+                session_id,
+                client: s.session.client,
+                text,
+                state: outcome.state.clone(),
+                reason: outcome.reason.clone(),
+                created_at: now,
             };
-        };
-        let project_path =
-            (!s.session.project_path.is_empty()).then(|| PathBuf::from(&s.session.project_path));
-        let outcome = self.delivery.send_to_session(
-            &s.session.client,
-            &session_id,
-            &text,
-            project_path.as_ref(),
-        );
-        let ok = matches!(outcome.state.as_str(), "queued" | "started");
-        let stored = StoredMessage {
-            id: outcome.id.clone(),
-            session_id,
-            client: s.session.client,
-            text,
-            state: outcome.state.clone(),
-            reason: outcome.reason.clone(),
-            created_at: now,
-        };
-        let _ = self.storage.save_message(&stored);
-        self.event_bus
-            .publish("channel", json!({ "action": "prompt", "id": outcome.id }));
+            let _ = self.storage.save_message(&stored);
+            self.event_bus
+                .publish("channel", json!({ "action": "prompt", "id": outcome.id }));
+            return PromptRpcOutcome {
+                ok,
+                state: outcome.state,
+                message_id: Some(outcome.id),
+                reason: outcome.reason,
+            };
+        }
+
         PromptRpcOutcome {
-            ok,
-            state: outcome.state,
-            message_id: Some(outcome.id),
-            reason: outcome.reason,
+            ok: false,
+            state: "refused".to_string(),
+            message_id: None,
+            reason: Some(format!("session `{session_id}` not found on {}", self.host_name)),
         }
     }
 
@@ -791,6 +836,9 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         }
     };
     let mesh_port = mesh.mesh_port;
+    if let Some(relay_cfg) = magpie_mesh::RelayHostConfig::from_env() {
+        let _ = mesh.start_relay_host(relay_cfg);
+    }
     let pets = Arc::new(Mutex::new(PetDirector::new(960.0)));
     let im_delegate_cell: Arc<Mutex<Option<AppState>>> = Arc::new(Mutex::new(None));
     let im_delegate = Arc::new(CoreImDelegate {
