@@ -633,6 +633,7 @@ pub struct AppState {
     pub mcp_gateway: Arc<crate::mcp_gateway::McpGatewayRuntime>,
     pub agent_runtime: Arc<crate::agent_runtime::AgentRuntimeManager>,
     pub ecosystem: Arc<crate::ecosystem::EcosystemManager>,
+    pub computer_use: Arc<crate::computer_use::ComputerUseEngine>,
     pub scan_config: ScanConfig,
     pub scanners_active: Arc<Mutex<bool>>,
     pub usage_active: Arc<Mutex<bool>>,
@@ -872,6 +873,9 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         &config.deck_home,
     )?);
     let ecosystem = Arc::new(crate::ecosystem::EcosystemManager::new(&config.deck_home));
+    let computer_use = Arc::new(crate::computer_use::ComputerUseEngine::new(
+        agent_runtime.leases.clone(),
+    ));
 
     let state = AppState {
         config: config.clone(),
@@ -894,6 +898,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         mcp_gateway,
         agent_runtime,
         ecosystem,
+        computer_use,
         scan_config,
         scanners_active,
         usage_active,

@@ -272,3 +272,50 @@
 .pet-menu-emote-pill:hover {
   border-color: var(--primary);
 }
+
+/* Stage 4: OBS Transparent Source & 6-Tier Quota Panic Visuals */
+.pet-strip-root.obs-mode {
+  background: transparent !important;
+  pointer-events: none;
+}
+
+.pet-strip-root.obs-mode .pet-actor {
+  cursor: default;
+}
+
+.pet-quota-badge {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.pet-quota-badge.tier-3 {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.pet-quota-badge.tier-4,
+.pet-quota-badge.tier-5 {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.pet-actor.quota-tier-4 .pet-svg,
+.pet-actor.quota-tier-5 .pet-svg {
+  animation: md-pet-quota-panic 0.55s ease-in-out infinite;
+}
+
+@keyframes md-pet-quota-panic {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2px) rotate(-3deg);
+  }
+  75% {
+    transform: translateY(-2px) rotate(3deg);
+  }
+}

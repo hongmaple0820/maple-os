@@ -1119,3 +1119,104 @@ pub async fn handle_voice_tts(
         Err((status, err)) => (status, Json(json!({ "ok": false, "error": err }))).into_response(),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetToolActivityBody {
+    #[serde(default)]
+    pub pet_id: Option<String>,
+    pub tool_name: String,
+    #[serde(default)]
+    pub detail: String,
+    #[serde(default)]
+    pub tts_duration_ms: Option<u64>,
+}
+
+pub async fn handle_pet_tool_activity(
+    State(state): State<AppState>,
+    Json(body): Json<PetToolActivityBody>,
+) -> impl IntoResponse {
+    let lang = state
+        .storage
+        .load_settings()
+        .ok()
+        .flatten()
+        .map(|s| s.language)
+        .unwrap_or_else(|| "zh".to_string());
+    let now = now_ms();
+    let (bubble, stage) = match state.pets.lock() {
+        Ok(mut pets) => {
+            let text = pets.announce_tool_activity(
+                body.pet_id.as_deref(),
+                &body.tool_name,
+                &body.detail,
+                &lang,
+                body.tts_duration_ms,
+                now,
+            );
+            (text, pets.stage_state())
+        }
+        Err(_) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": "pet director lock poisoned" })),
+            )
+                .into_response();
+        }
+    };
+    state
+        .event_bus
+        .publish("pets", json!({ "action": "tool-activity", "bubble": bubble, "stage": stage }));
+    Json(json!({ "ok": true, "bubble": bubble, "stage": stage })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetQuotaMoodBody {
+    #[serde(default)]
+    pub remaining_pct: Option<u8>,
+    #[serde(default = "default_true")]
+    pub announce: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+pub async fn handle_pet_quota_mood(
+    State(state): State<AppState>,
+    Json(body): Json<PetQuotaMoodBody>,
+) -> impl IntoResponse {
+    let lang = state
+        .storage
+        .load_settings()
+        .ok()
+        .flatten()
+        .map(|s| s.language)
+        .unwrap_or_else(|| "zh".to_string());
+    let now = now_ms();
+    let (tier_info, stage) = match state.pets.lock() {
+        Ok(mut pets) => {
+            let info = pets.update_quota_panic(body.remaining_pct, &lang, body.announce, now);
+            (info, pets.stage_state())
+        }
+        Err(_) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": "pet director lock poisoned" })),
+            )
+                .into_response();
+        }
+    };
+    state
+        .event_bus
+        .publish("pets", json!({ "action": "quota-mood", "stage": stage }));
+    Json(json!({
+        "ok": true,
+        "tier": tier_info.as_ref().map(|t| t.tier),
+        "code": tier_info.as_ref().map(|t| t.code),
+        "label": tier_info.as_ref().map(|t| t.label),
+        "stage": stage,
+    }))
+    .into_response()
+}

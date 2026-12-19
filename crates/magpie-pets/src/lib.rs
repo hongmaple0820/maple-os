@@ -80,6 +80,14 @@ pub struct PetActor {
     pub bubble_x: f64,
     pub bubble_until: u64,
     pub last_say_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_tier: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_tool_hint: Option<String>,
+    #[serde(default)]
+    pub tts_hold_until: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -254,6 +262,10 @@ fn new_pet_actor(
         bubble_x: x,
         bubble_until: 0,
         last_say_at: 0,
+        quota_tier: None,
+        quota_label: None,
+        active_tool_hint: None,
+        tts_hold_until: 0,
     }
 }
 
@@ -297,6 +309,85 @@ impl PetDirector {
                 }
             }
         }
+    }
+
+    /// Announces live semantic tool activity on a target pet (or Pip if unspecified), keeping the
+    /// bubble open at least through `tts_duration_ms` so bubbles wait for TTS playback to finish.
+    pub fn announce_tool_activity(
+        &mut self,
+        pet_id: Option<&str>,
+        tool_name: &str,
+        detail: &str,
+        lang: &str,
+        tts_duration_ms: Option<u64>,
+        now_ms: u64,
+    ) -> String {
+        let bubble_text = tool_copy::format_semantic_tool_bubble(tool_name, detail, lang);
+        let hold_ms = tts_duration_ms.unwrap_or(4_200).clamp(1_500, 30_000);
+        let target_key = pet_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("pip")
+            .to_ascii_lowercase();
+
+        let idx = self
+            .pets
+            .iter()
+            .position(|p| {
+                p.pet_id.eq_ignore_ascii_case(&target_key)
+                    || p.client.eq_ignore_ascii_case(&target_key)
+            })
+            .unwrap_or(0);
+
+        if let Some(pet) = self.pets.get_mut(idx) {
+            if !pet.sleep_manual {
+                pet.mood = "working".to_string();
+                pet.active_tool_hint = Some(tool_name.to_string());
+                pet.bubble = Some(bubble_text.clone());
+                pet.bubble_until = now_ms.saturating_add(hold_ms);
+                pet.tts_hold_until = now_ms.saturating_add(tts_duration_ms.unwrap_or(0));
+                pet.last_say_at = now_ms;
+            }
+        }
+        bubble_text
+    }
+
+    /// Updates 6-tier quota panic state across stage pets from honest remaining quota percent
+    /// (`None` clears fabricated panic state; `0..=100` sets tier `0..=5` + label).
+    pub fn update_quota_panic(
+        &mut self,
+        remaining_pct: Option<u8>,
+        lang: &str,
+        announce: bool,
+        now_ms: u64,
+    ) -> Option<tool_copy::QuotaPanicInfo> {
+        let info = tool_copy::classify_quota_panic_tier(remaining_pct, lang);
+        for pet in &mut self.pets {
+            match &info {
+                Some(q) => {
+                    pet.quota_tier = Some(q.tier);
+                    pet.quota_label = Some(q.label.to_string());
+                    if q.tier >= 4 && !pet.sleep_manual {
+                        pet.emote = q.emote_hint.map(str::to_string);
+                        pet.emote_until = now_ms.saturating_add(6_000);
+                        if announce && pet.pet_id == "pip" {
+                            let pct_val = remaining_pct.unwrap_or(0);
+                            pet.bubble = Some(if lang != "en" {
+                                format!("{}（剩余 {}%）", q.label, pct_val)
+                            } else {
+                                format!("{} ({}% left)", q.label, pct_val)
+                            });
+                            pet.bubble_until = now_ms.saturating_add(6_000);
+                        }
+                    }
+                }
+                None => {
+                    pet.quota_tier = None;
+                    pet.quota_label = None;
+                }
+            }
+        }
+        info
     }
 
     /// Synchronizes formation from real `UnifiedSession[]` and `ApprovalAsk[]` (max 6 pets).
@@ -1538,5 +1629,45 @@ mod tests {
         // Distinct collab paper plane even for generic coordinator -> reviewer strings
         let p = dir.trigger_paper_plane("coordinator", "reviewer", "audit", 99_000);
         assert_ne!(p.from_pet, p.to_pet);
+    }
+
+    #[test]
+    fn semantic_tool_bubbles_and_six_tier_quota_panic_work_honestly() {
+        let b1 = tool_copy::format_semantic_tool_bubble(
+            "read_file",
+            "crates/magpie-core/src/computer_use.rs TOKEN=secret_val",
+            "zh",
+        );
+        assert!(b1.contains("computer_use.rs"));
+        assert!(!b1.contains("secret_val"));
+
+        let b2 = tool_copy::format_semantic_tool_bubble("write_file", "apps/cockpit-ui/src/views/HudView.tsx", "zh");
+        assert!(b2.contains("HudView.tsx"));
+
+        let b3 = tool_copy::format_semantic_tool_bubble("run_shell", "git push origin main", "zh");
+        assert!(b3.contains("推上去"));
+
+        // 6-tier quota panic (every 20% + exact 0% empty; None stays None!)
+        assert!(tool_copy::classify_quota_panic_tier(None, "zh").is_none());
+        assert_eq!(tool_copy::classify_quota_panic_tier(Some(95), "zh").unwrap().tier, 0);
+        assert_eq!(tool_copy::classify_quota_panic_tier(Some(72), "zh").unwrap().tier, 1);
+        assert_eq!(tool_copy::classify_quota_panic_tier(Some(50), "zh").unwrap().tier, 2);
+        assert_eq!(tool_copy::classify_quota_panic_tier(Some(30), "zh").unwrap().tier, 3);
+        assert_eq!(tool_copy::classify_quota_panic_tier(Some(10), "zh").unwrap().tier, 4);
+        assert_eq!(tool_copy::classify_quota_panic_tier(Some(0), "zh").unwrap().tier, 5);
+
+        let mut dir = PetDirector::new(960.0);
+        let said = dir.announce_tool_activity(Some("pip"), "read_file", "src/main.rs", "zh", Some(5_000), 10_000);
+        assert!(said.contains("main.rs"));
+        assert_eq!(dir.stage_state().pets[0].tts_hold_until, 15_000);
+
+        let q = dir.update_quota_panic(Some(12), "zh", true, 12_000).unwrap();
+        assert_eq!(q.tier, 4);
+        assert_eq!(dir.stage_state().pets[0].quota_tier, Some(4));
+        assert_eq!(dir.stage_state().pets[0].quota_label.as_deref(), Some("袋空如洗"));
+
+        // Unknown quota clears panic state honestly
+        assert!(dir.update_quota_panic(None, "zh", false, 13_000).is_none());
+        assert_eq!(dir.stage_state().pets[0].quota_tier, None);
     }
 }

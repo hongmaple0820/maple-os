@@ -285,6 +285,10 @@ export interface PetActor {
   bubbleX: number;
   bubbleUntil: number;
   lastSayAt: number;
+  quotaTier?: number | null;
+  quotaLabel?: string | null;
+  activeToolHint?: string | null;
+  ttsHoldUntil?: number;
 }
 
 export interface PetInteractPayload {
@@ -1558,6 +1562,74 @@ export interface ExternalManifestInfo {
   rootDir: string;
   hookRules: ExternalPluginHookRule[];
   hasMcpConfig: boolean;
+}
+
+// --- Stage 4: Freefall + WinNative Safe Computer-Use Engine ---
+
+export type ComputerUseMode = "dry-run" | "background" | "drive" | "guide";
+
+export interface DesktopWindowRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export interface DesktopWindowInfo {
+  hwnd: number;
+  pid: number;
+  title: string;
+  className: string;
+  rect: DesktopWindowRect;
+  foreground: boolean;
+  minimized: boolean;
+}
+
+export interface SixClockMetrics {
+  observeMs: number;
+  parseMs: number;
+  dispatchMs: number;
+  totalMs: number;
+}
+
+export interface GuideOverlayAnnotation {
+  id: string;
+  x: number;
+  y: number;
+  hint: string;
+  mode: ComputerUseMode;
+  createdAt: number;
+}
+
+export interface ComputerUseAuditEntry {
+  id: string;
+  at: number;
+  actorId: string;
+  mode: ComputerUseMode;
+  targetHwnd?: number | null;
+  targetPid?: number | null;
+  rawCommand?: string | null;
+  action: Record<string, unknown>;
+  executedOsInput: boolean;
+  ok: boolean;
+  code: string;
+  message: string;
+  clocks: SixClockMetrics;
+}
+
+export interface ComputerUseStatus {
+  mode: ComputerUseMode;
+  emergencyStopActive: boolean;
+  emergencyStopReason?: string | null;
+  emergencyStopAt?: number | null;
+  leaseHeld: boolean;
+  leaseHolder?: string | null;
+  platformBackend: string;
+  lastGuide?: GuideOverlayAnnotation | null;
+  auditCount: number;
+  recentAudits: ComputerUseAuditEntry[];
 }
 
 export type {

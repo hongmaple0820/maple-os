@@ -117,7 +117,9 @@ html[data-view="cockpit"] body {
 html[data-view="hud"],
 html[data-view="hud"] body,
 html[data-view="pet-strip"],
-html[data-view="pet-strip"] body {
+html[data-view="pet-strip"] body,
+html[data-view="pet-obs"],
+html[data-view="pet-obs"] body {
   background: transparent !important;
   overflow: hidden;
   user-select: none;

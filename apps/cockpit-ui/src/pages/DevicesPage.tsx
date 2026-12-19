@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { ComputerUsePanel } from "../components/ComputerUsePanel";
 import { PeerDeviceTaskPanel } from "../components/PeerDeviceTaskPanel";
 import type {
   MeshPairQrPayload,
@@ -125,6 +126,9 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Stage 4: Freefall × WinNative Safe Computer-Use Engine */}
+      <ComputerUsePanel client={client} lang={lang} onNotice={onNotice} />
 
       {/* Discovery Routes: Tailscale + mDNS */}
       <div className="card">

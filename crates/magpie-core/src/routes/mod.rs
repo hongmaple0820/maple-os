@@ -2,6 +2,7 @@ pub mod agents;
 pub mod bots;
 pub mod capabilities;
 pub mod collab;
+pub mod computer_use;
 pub mod ecosystem;
 pub mod files;
 pub mod gateway;
@@ -184,6 +185,38 @@ pub fn protected_router() -> Router<AppState> {
             post(pets_voice::handle_pet_converse),
         )
         .route("/api/pets/voice/wake", post(pets_voice::handle_voice_wake))
+        .route(
+            "/api/pets/tool-activity",
+            post(pets_voice::handle_pet_tool_activity),
+        )
+        .route(
+            "/api/pets/quota-mood",
+            post(pets_voice::handle_pet_quota_mood),
+        )
+        .route(
+            "/api/computer-use/status",
+            get(computer_use::handle_computer_use_status),
+        )
+        .route(
+            "/api/computer-use/mode",
+            post(computer_use::handle_computer_use_set_mode),
+        )
+        .route(
+            "/api/computer-use/windows",
+            get(computer_use::handle_computer_use_windows),
+        )
+        .route(
+            "/api/computer-use/command",
+            post(computer_use::handle_computer_use_command),
+        )
+        .route(
+            "/api/computer-use/emergency-stop",
+            post(computer_use::handle_computer_use_emergency_stop),
+        )
+        .route(
+            "/api/computer-use/reset",
+            post(computer_use::handle_computer_use_reset),
+        )
         .route(
             "/api/voice/capabilities",
             get(pets_voice::handle_voice_capabilities),

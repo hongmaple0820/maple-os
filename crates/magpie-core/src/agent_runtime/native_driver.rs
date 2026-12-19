@@ -10,8 +10,8 @@ use std::time::Duration;
 use magpie_contracts::approvals::{ApprovalAsk, AskKind, AskStatus, RiskLevel};
 use maple_agent_kernel::{
     AgentKernel, ApprovalDecision, ApprovalHandler, BoxFuture, InboxQueue, KernelRunConfig,
-    LocalExecHost, ModelBackend, ModelStepOutput, ModelStepRequest, ModelStreamEvent, SpillManager,
-    ToolPipeline,
+    LocalExecHost, ModelBackend, ModelStepOutput, ModelStepRequest, ModelStreamEvent,
+    PostExecuteEffect, PostExecuteHook, SpillManager, ToolPipeline,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -144,6 +144,58 @@ impl ApprovalHandler for CoreApprovalBridge {
     }
 }
 
+/// Announces live semantic tool bubbles onto the Pet Stage whenever NativeKernelDriver executes a tool.
+struct PetToolBubblePostHook {
+    state: AppState,
+    actor_id: String,
+}
+
+impl PostExecuteHook for PetToolBubblePostHook {
+    fn name(&self) -> &str {
+        "pets.semantic_tool_bubble"
+    }
+
+    fn on_post_execute(
+        &self,
+        tool_name: &str,
+        args: &Value,
+        _content: &str,
+        _is_error: bool,
+    ) -> PostExecuteEffect {
+        if !self.state.pets_active.lock().map(|g| *g).unwrap_or(true) {
+            return PostExecuteEffect::default();
+        }
+        let detail = args
+            .get("path")
+            .or_else(|| args.get("command"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let lang = self
+            .state
+            .storage
+            .load_settings()
+            .ok()
+            .flatten()
+            .map(|s| s.language)
+            .unwrap_or_else(|| "zh".to_string());
+        if let Ok(mut pets) = self.state.pets.lock() {
+            pets.announce_tool_activity(
+                Some(&self.actor_id),
+                tool_name,
+                detail,
+                &lang,
+                Some(4_200),
+                now_ms(),
+            );
+            let stage = pets.stage_state();
+            self.state
+                .event_bus
+                .publish("pets", json!({ "action": "tool-activity", "stage": stage }));
+        }
+        PostExecuteEffect::default()
+    }
+}
+
 pub async fn run_native_kernel_turn<F>(
     state: &AppState,
     req: &AgentDriverRequest,
@@ -178,6 +230,10 @@ where
     .with_approval(approval);
     // Attach external Claude/ZCode/Antigravity PreToolUse hooks into Native Agent Kernel
     raw_pipeline.add_pre_hook(Arc::new(state.ecosystem.compat.active_pre_execute_adapter()));
+    raw_pipeline.add_post_hook(Arc::new(PetToolBubblePostHook {
+        state: state.clone(),
+        actor_id: req.actor_id.clone(),
+    }));
     let pipeline = Arc::new(raw_pipeline);
     let exec_host = Arc::new(LocalExecHost::new(
         state.config.environment_id.clone(),

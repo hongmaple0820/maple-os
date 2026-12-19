@@ -251,3 +251,194 @@ impl CompletionSettler {
         ready
     }
 }
+
+/// Extracts a short file basename (never full local path) from a redacted detail string.
+fn short_file_target(detail: &str) -> Option<String> {
+    for tok in detail.split_whitespace() {
+        let clean = tok.trim_matches(|c| matches!(c, '"' | '\'' | '`' | ',' | ';' | '(' | ')' | '{' | '}'));
+        if clean.is_empty() || clean.starts_with('-') || clean.starts_with("http") {
+            continue;
+        }
+        if clean.contains('/') || clean.contains('\\') || clean.contains('.') {
+            let base = clean.rsplit(['/', '\\']).next().unwrap_or(clean);
+            if !base.is_empty() && base.len() <= 36 {
+                return Some(base.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Conversational human-friendly tool bubble copy (inspired by `dsh-pet`), strictly secret-redacted.
+pub fn format_semantic_tool_bubble(tool_name: &str, detail: &str, lang: &str) -> String {
+    let zh = lang != "en";
+    let clean_tool = compact_whitespace(&redact_sensitive_args(tool_name));
+    let clean_detail = compact_whitespace(&redact_sensitive_args(detail));
+    let tool_lc = clean_tool.to_ascii_lowercase();
+    let detail_lc = clean_detail.to_ascii_lowercase();
+    let file = short_file_target(&clean_detail);
+
+    if detail_lc.contains("git push") {
+        return if zh {
+            "该推上去了吧，我来咯".to_string()
+        } else {
+            "Pushing commits up!".to_string()
+        };
+    }
+    if detail_lc.contains("git commit") {
+        return if zh {
+            "变更收拾利索，提交一下".to_string()
+        } else {
+            "Committing clean changes".to_string()
+        };
+    }
+    if detail_lc.contains("cargo test") {
+        return if zh {
+            "跑一下 cargo test 验验货".to_string()
+        } else {
+            "Running cargo test suite".to_string()
+        };
+    }
+    if contains_any(&detail_lc, &["npm test", "pnpm test", "vitest", "pytest"]) {
+        return if zh {
+            "跑一遍测试，稳住别慌".to_string()
+        } else {
+            "Running tests now".to_string()
+        };
+    }
+    if contains_any(&tool_lc, &["read", "cat", "view", "head", "tail"]) {
+        return match file {
+            Some(f) => {
+                if zh {
+                    format!("翻翻 {f} 看看嘛")
+                } else {
+                    format!("Peeking into {f}")
+                }
+            }
+            None => {
+                if zh {
+                    "翻翻代码看看嘛".to_string()
+                } else {
+                    "Reading code files".to_string()
+                }
+            }
+        };
+    }
+    if contains_any(&tool_lc, &["edit", "write", "patch", "replace"]) {
+        return match file {
+            Some(f) => {
+                if zh {
+                    format!("{f} 得改改啦")
+                } else {
+                    format!("Updating {f}")
+                }
+            }
+            None => {
+                if zh {
+                    "正在动手改代码啦".to_string()
+                } else {
+                    "Editing workspace files".to_string()
+                }
+            }
+        };
+    }
+    if contains_any(&tool_lc, &["grep", "search", "ripgrep", "glob", "find"]) {
+        let needle = truncate_chars(&clean_detail, 20);
+        return if needle.is_empty() {
+            if zh {
+                "搜搜线索藏哪儿了呢".to_string()
+            } else {
+                "Searching for clues".to_string()
+            }
+        } else if zh {
+            format!("找找「{needle}」藏哪儿了")
+        } else {
+            format!("Searching for \"{needle}\"")
+        };
+    }
+    if contains_any(&tool_lc, &["shell", "bash", "exec", "run_command", "terminal"]) {
+        let cmd_short = truncate_chars(&clean_detail, 22);
+        return if cmd_short.is_empty() {
+            if zh {
+                "跑条命令试试看".to_string()
+            } else {
+                "Running a quick command".to_string()
+            }
+        } else if zh {
+            format!("跑一下 {cmd_short} 咯")
+        } else {
+            format!("Running {cmd_short}")
+        };
+    }
+    if contains_any(&tool_lc, &["computer_use", "gui", "click", "scroll"]) {
+        return if zh {
+            "后台悄悄帮你点一下".to_string()
+        } else {
+            "Quietly clicking in background".to_string()
+        };
+    }
+
+    translate_tool_speech(&clean_tool, &clean_detail, lang)
+}
+
+/// 6-tier quota / balance panic descriptor (every 20% + exact 0% empty; `None` if unknown).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuotaPanicInfo {
+    /// `0` (overflowing, 81–100%) .. `5` (penniless, exact 0%)
+    pub tier: u8,
+    pub code: &'static str,
+    pub label: &'static str,
+    pub mood_hint: &'static str,
+    pub emote_hint: Option<&'static str>,
+}
+
+/// Maps remaining quota percent (`0..=100`) into 6 deterministic panic tiers (`dsh-pet` spirit).
+/// Returns `None` when remaining percent is unknown so we NEVER fabricate a 0% panic state.
+pub fn classify_quota_panic_tier(remaining_pct: Option<u8>, lang: &str) -> Option<QuotaPanicInfo> {
+    let pct = remaining_pct?;
+    let zh = lang != "en";
+    Some(match pct {
+        81..=100 => QuotaPanicInfo {
+            tier: 0,
+            code: "overflowing",
+            label: if zh { "钱袋满溢" } else { "Overflowing" },
+            mood_hint: "happy",
+            emote_hint: Some("sparkle"),
+        },
+        61..=80 => QuotaPanicInfo {
+            tier: 1,
+            code: "jingle",
+            label: if zh { "金袋叮当" } else { "Plentiful" },
+            mood_hint: "idle",
+            emote_hint: None,
+        },
+        41..=60 => QuotaPanicInfo {
+            tier: 2,
+            code: "steady",
+            label: if zh { "钱袋如常" } else { "Steady" },
+            mood_hint: "idle",
+            emote_hint: None,
+        },
+        21..=40 => QuotaPanicInfo {
+            tier: 3,
+            code: "frowning",
+            label: if zh { "数金皱眉" } else { "Running Low" },
+            mood_hint: "working",
+            emote_hint: Some("sweat"),
+        },
+        1..=20 => QuotaPanicInfo {
+            tier: 4,
+            code: "nearly-empty",
+            label: if zh { "袋空如洗" } else { "Nearly Empty" },
+            mood_hint: "waiting",
+            emote_hint: Some("sweat"),
+        },
+        _ => QuotaPanicInfo {
+            tier: 5,
+            code: "penniless",
+            label: if zh { "分文不剩" } else { "Depleted" },
+            mood_hint: "waiting",
+            emote_hint: Some("alert"),
+        },
+    })
+}

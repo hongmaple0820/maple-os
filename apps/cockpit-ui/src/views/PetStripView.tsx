@@ -53,7 +53,12 @@ const STRIP_EXPANDED_HEIGHT = 340;
 const GRAVITY_PX_S2 = -980;
 const MAX_AIR_Y = 230;
 
-export const PetStripView: React.FC = () => {
+export interface PetStripViewProps {
+  /** Transparent OBS Browser Source overlay mode (`/#/pet-obs`): hides chrome & disables dragging. */
+  obsMode?: boolean;
+}
+
+export const PetStripView: React.FC<PetStripViewProps> = ({ obsMode = false }) => {
   const [client, setClient] = useState<DeckClient | null>(null);
   const [stage, setStage] = useState<PetStageState>({
     focusShield: false,
@@ -454,9 +459,10 @@ export const PetStripView: React.FC = () => {
   return (
     <div
       ref={rootRef}
-      className={`pet-strip-root ${stage.focusShield ? "focus-shield" : ""} ${
-        anyActiveMotion ? "" : "stage-idle"
-      }`}
+      data-testid={obsMode ? "pet-obs-stage" : "pet-strip-stage"}
+      className={`pet-strip-root ${obsMode ? "obs-mode" : ""} ${
+        stage.focusShield && !obsMode ? "focus-shield" : ""
+      } ${anyActiveMotion ? "" : "stage-idle"}`}
       onPointerDown={() => {
         if (contextMenu) setContextMenu(null);
       }}
@@ -525,9 +531,10 @@ export const PetStripView: React.FC = () => {
               data-hit-id={`pet-${pet.petId}`}
               className={`pet-actor ${isDragging ? "dragging" : ""} ${
                 isAirborne ? "airborne" : ""
-              }`}
+              } ${typeof pet.quotaTier === "number" ? `quota-tier-${pet.quotaTier}` : ""}`}
               style={{ left: px, bottom: 10 + py }}
               onContextMenu={(e) => {
+                if (obsMode) return;
                 e.preventDefault();
                 e.stopPropagation();
                 const stageW = rootRef.current?.clientWidth || 960;
@@ -535,7 +542,7 @@ export const PetStripView: React.FC = () => {
                 setContextMenu({ petId: pet.petId, x: menuX, y: 12 });
               }}
               onPointerDown={(e) => {
-                if (e.button !== 0) return;
+                if (obsMode || e.button !== 0) return;
                 e.stopPropagation();
                 setContextMenu(null);
                 setDraggingId(pet.petId);
@@ -615,7 +622,15 @@ export const PetStripView: React.FC = () => {
               )}
               <span className="pet-actor-label">
                 <span>{resolvePetDisplayName(pet)}</span>
-                {typeof pet.energy === "number" && (
+                {typeof pet.quotaTier === "number" && pet.quotaLabel && (
+                  <span
+                    className={`pet-quota-badge tier-${pet.quotaTier}`}
+                    data-testid={`pet-quota-tier-${pet.petId}`}
+                  >
+                    {pet.quotaLabel}
+                  </span>
+                )}
+                {!obsMode && typeof pet.energy === "number" && (
                   <span className="pet-actor-energy">⚡{pet.energy}</span>
                 )}
               </span>
@@ -624,8 +639,8 @@ export const PetStripView: React.FC = () => {
         );
       })}
 
-      {/* Right-Click Interactive Context Menu */}
-      {menuPet && contextMenu && (
+      {/* Right-Click Interactive Context Menu (omitted in clean OBS Browser Source mode) */}
+      {!obsMode && menuPet && contextMenu && (
         <div
           data-hit-id="pet-menu"
           className="pet-context-menu"
@@ -715,6 +730,18 @@ export const PetStripView: React.FC = () => {
           >
             <span>{zh ? "唤醒语音对话" : "Voice Talk"}</span>
             <span>🎙</span>
+          </button>
+          <button
+            type="button"
+            className="pet-menu-btn"
+            onClick={() => {
+              setContextMenu(null);
+              const obsUrl = `${window.location.origin}${window.location.pathname}${window.location.search}#/pet-obs`;
+              void navigator.clipboard?.writeText(obsUrl);
+            }}
+          >
+            <span>{zh ? "复制 OBS 透明源链接" : "Copy OBS Source URL"}</span>
+            <span>📺</span>
           </button>
           <button
             type="button"

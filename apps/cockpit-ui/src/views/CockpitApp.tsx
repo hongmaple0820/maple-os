@@ -192,6 +192,7 @@ export const CockpitApp: React.FC = () => {
       }));
     };
 
+    let lastEscAt = 0;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -199,6 +200,25 @@ export const CockpitApp: React.FC = () => {
       } else if (e.ctrlKey && e.altKey && !e.shiftKey && e.key.toLowerCase() === "v") {
         e.preventDefault();
         triggerLocalVoiceWake(null, "Ctrl+Alt+V", "in-app-hotkey");
+      } else if (e.key === "Escape" && !e.repeat) {
+        const now = Date.now();
+        if (now - lastEscAt <= 500) {
+          lastEscAt = 0;
+          if (data.client) {
+            void data.client
+              .triggerComputerUseEmergencyStop("Global Double-Esc (Esc×2) in Cockpit")
+              .then(() => {
+                data.setStatusBanner(
+                  zh
+                    ? "■ 双击 Esc 急停已触发：所有控机操作已暂停并释放 gui:desktop 租约"
+                    : "■ Double-Esc Emergency Stop engaged: computer-use halted & lease released"
+                );
+              })
+              .catch(() => {});
+          }
+        } else {
+          lastEscAt = now;
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -221,7 +241,7 @@ export const CockpitApp: React.FC = () => {
       unlistenTauri?.();
       unsubSseWake();
     };
-  }, [data.subscribeVoiceWake]);
+  }, [data.subscribeVoiceWake, data.client, data.setStatusBanner, zh]);
 
   const rawSessions = data.snapshot?.state.sessions ?? [];
   const rawAsks = data.snapshot?.asks ?? [];

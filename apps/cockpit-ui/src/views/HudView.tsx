@@ -5,8 +5,9 @@ import {
   loadGlassPrefs,
 } from "../components/GlassControlsPopover";
 import { HudApprovalCard } from "../components/HudApprovalCard";
+import { Receipt3D } from "../components/Receipt3D";
 import type { HudMode, HudPosition } from "../contracts/types";
-import type { HudSnapshotPayload, ScannedSessionItem } from "../lib/apiTypes";
+import type { ComputerUseStatus, HudSnapshotPayload, ScannedSessionItem } from "../lib/apiTypes";
 import { DeckClient } from "../lib/client";
 import { fmtClientLabel } from "../lib/format";
 import { normalizeLang, t } from "../lib/i18n";
@@ -91,6 +92,8 @@ export const HudView: React.FC = () => {
   const [replyDraft, setReplyDraft] = useState("");
   const [hudToast, setHudToast] = useState<string | null>(null);
   const [highlightedAskId, setHighlightedAskId] = useState<string | null>(null);
+  const [cuStatus, setCuStatus] = useState<ComputerUseStatus | null>(null);
+  const [showReceipt, setShowReceipt] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -135,8 +138,12 @@ export const HudView: React.FC = () => {
 
   const refresh = useCallback(async (dc: DeckClient) => {
     try {
-      const snap = await dc.getSnapshot("24h");
+      const [snap, cuRes] = await Promise.all([
+        dc.getSnapshot("24h"),
+        dc.getComputerUseStatus().catch(() => null),
+      ]);
       setSnapshot(snap);
+      if (cuRes) setCuStatus(cuRes.computerUse);
       setConnected(true);
     } catch {
       setConnected(false);
@@ -929,6 +936,89 @@ export const HudView: React.FC = () => {
               </div>
 
               {hudToast && <div className="hud-toast">{hudToast}</div>}
+
+              {/* Stage 4: Live Safe Computer-Use Strip & Honest Quota Pulse inside HUD */}
+              <div
+                className="hud-row"
+                data-testid="hud-stage4-strip"
+                style={{ gap: 6, flexWrap: "wrap", padding: "4px 6px", borderRadius: 8, background: "var(--card-2)", border: "1px solid var(--line)" }}
+              >
+                <span className={`md-pill mono ${cuStatus?.emergencyStopActive ? "bad" : "ok"}`}>
+                  CU:{cuStatus?.emergencyStopActive ? "STOPPED" : cuStatus?.mode ?? "dry-run"}
+                </span>
+                {snapshot?.quotas?.providers?.slice(0, 2).map((p) => {
+                  const pct = p.windows?.[0]?.percent;
+                  const rem = typeof pct === "number" && Number.isFinite(pct) ? Math.max(0, Math.round(100 - pct)) : null;
+                  return (
+                    <span
+                      key={p.provider}
+                      className={`md-pill mono tabular-nums ${rem !== null && rem <= 20 ? "bad" : ""}`}
+                    >
+                      {p.name || p.provider}: {rem !== null ? `${rem}%` : "—"}
+                    </span>
+                  );
+                })}
+                <div style={{ display: "flex", gap: 4, marginLeft: "auto" }}>
+                  <button
+                    type="button"
+                    className={`md-btn sm ${showReceipt ? "primary" : ""}`}
+                    data-testid="hud-receipt-toggle"
+                    onClick={() => setShowReceipt((v) => !v)}
+                  >
+                    {zh ? "3D 小票" : "Receipt"}
+                  </button>
+                  {client && (
+                    <button
+                      type="button"
+                      className={`md-btn sm ${cuStatus?.emergencyStopActive ? "primary" : "danger"}`}
+                      data-testid="hud-cu-estop-btn"
+                      onClick={() => {
+                        if (cuStatus?.emergencyStopActive) {
+                          void client
+                            .resetComputerUseEmergencyStop()
+                            .then((r) => {
+                              setCuStatus(r.computerUse);
+                              showToast(zh ? "已解除控机急停" : "Computer-use reset");
+                            })
+                            .catch(() => {});
+                        } else {
+                          void client
+                            .triggerComputerUseEmergencyStop("HUD Emergency Stop")
+                            .then((r) => {
+                              setCuStatus(r.computerUse);
+                              showToast(zh ? "■ 已触发控机急停" : "■ Emergency Stop active");
+                            })
+                            .catch(() => {});
+                        }
+                      }}
+                    >
+                      {cuStatus?.emergencyStopActive
+                        ? zh
+                          ? "恢复"
+                          : "Reset"
+                        : zh
+                          ? "急停"
+                          : "Stop"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {showReceipt && snapshot && (
+                <div data-testid="hud-receipt-drawer" style={{ margin: "4px 0" }}>
+                  <Receipt3D
+                    hostLabel={snapshot.state.hostLabel || "local"}
+                    usage={snapshot.tokens}
+                    quotas={snapshot.quotas?.providers ?? []}
+                    sessionsTotal={snapshot.state.sessions.length}
+                    sessionsRunning={liveCount}
+                    theme={settings?.receiptTheme === "cyber" ? "cyber" : "thermal"}
+                    currency={settings?.currency === "CNY" ? "CNY" : "USD"}
+                    cnyRate={settings?.cnyRate ?? 7.25}
+                    lang={lang}
+                  />
+                </div>
+              )}
 
               {asks.length > 0 && (
                 <div className="security-surface hud-security-box">

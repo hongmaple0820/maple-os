@@ -15,10 +15,11 @@ const PetStripView = lazy(() =>
   import("./views/PetStripView").then((m) => ({ default: m.PetStripView }))
 );
 
-function resolveRoute(): "hud" | "pet-strip" | "cockpit" {
+function resolveRoute(): "hud" | "pet-strip" | "pet-obs" | "cockpit" {
   const hash = window.location.hash.toLowerCase();
   const path = window.location.pathname.toLowerCase();
   if (hash.startsWith("#/hud") || path.endsWith("/hud")) return "hud";
+  if (hash.startsWith("#/pet-obs") || path.endsWith("/pet-obs")) return "pet-obs";
   if (hash.startsWith("#/pet-strip") || path.endsWith("/pet-strip")) return "pet-strip";
   return "cockpit";
 }
@@ -33,6 +34,8 @@ if (rootEl) {
       <Suspense fallback={<div className="route-loading-shell">MapleOS…</div>}>
         {route === "hud" ? (
           <HudView />
+        ) : route === "pet-obs" ? (
+          <PetStripView obsMode />
         ) : route === "pet-strip" ? (
           <PetStripView />
         ) : (

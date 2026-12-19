@@ -24,6 +24,9 @@ import type {
   CheckpointItem,
   CollabMessage,
   CollabTask,
+  ComputerUseAuditEntry,
+  ComputerUseMode,
+  ComputerUseStatus,
   CoreWorkflowDefinition,
   CreateAutomationPayload,
   CreateCollabRunPayload,
@@ -33,6 +36,7 @@ import type {
   CreateSessionPayload,
   DecideCollabGatePayload,
   DecisionGate,
+  DesktopWindowInfo,
   DeviceTaskDispatchPayload,
   DeviceTaskDispatchResponse,
   DiffFileItem,
@@ -1681,6 +1685,105 @@ export class DeckClient {
         body: JSON.stringify({ path: pathStr }),
       }
     );
+  }
+
+  // --- Stage 4: Freefall Safe Computer-Use & Pet Semantic/Quota Linkage ---
+
+  getComputerUseStatus(): Promise<{ at: number; computerUse: ComputerUseStatus }> {
+    return this.request<{ at: number; computerUse: ComputerUseStatus }>(
+      "/api/computer-use/status"
+    );
+  }
+
+  setComputerUseMode(
+    mode: ComputerUseMode
+  ): Promise<{ ok: boolean; computerUse: ComputerUseStatus }> {
+    return this.request<{ ok: boolean; computerUse: ComputerUseStatus }>(
+      "/api/computer-use/mode",
+      {
+        method: "POST",
+        body: JSON.stringify({ mode }),
+      }
+    );
+  }
+
+  listComputerUseWindows(
+    query?: string,
+    includeMinimized = false,
+    limit = 40
+  ): Promise<{ at: number; count: number; windows: DesktopWindowInfo[] }> {
+    const qs = new URLSearchParams();
+    if (query?.trim()) qs.set("query", query.trim());
+    if (includeMinimized) qs.set("includeMinimized", "true");
+    qs.set("limit", String(limit));
+    return this.request<{ at: number; count: number; windows: DesktopWindowInfo[] }>(
+      `/api/computer-use/windows?${qs.toString()}`
+    );
+  }
+
+  runComputerUseCommand(body: {
+    command?: string;
+    action?: Record<string, unknown>;
+    mode?: ComputerUseMode;
+    targetHwnd?: number;
+    targetPid?: number;
+    actorId?: string;
+  }): Promise<{
+    ok: boolean;
+    entry: ComputerUseAuditEntry;
+    computerUse: ComputerUseStatus;
+  }> {
+    return this.request("/api/computer-use/command", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  triggerComputerUseEmergencyStop(
+    reason?: string
+  ): Promise<{ ok: boolean; computerUse: ComputerUseStatus }> {
+    return this.request<{ ok: boolean; computerUse: ComputerUseStatus }>(
+      "/api/computer-use/emergency-stop",
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      }
+    );
+  }
+
+  resetComputerUseEmergencyStop(): Promise<{ ok: boolean; computerUse: ComputerUseStatus }> {
+    return this.request<{ ok: boolean; computerUse: ComputerUseStatus }>(
+      "/api/computer-use/reset",
+      { method: "POST" }
+    );
+  }
+
+  announcePetToolActivity(body: {
+    petId?: string;
+    toolName: string;
+    detail?: string;
+    ttsDurationMs?: number;
+  }): Promise<{ ok: boolean; bubble: string; stage: PetStageState }> {
+    return this.request("/api/pets/tool-activity", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  updatePetQuotaMood(body: {
+    remainingPct?: number | null;
+    announce?: boolean;
+  }): Promise<{
+    ok: boolean;
+    tier?: number | null;
+    code?: string | null;
+    label?: string | null;
+    stage: PetStageState;
+  }> {
+    return this.request("/api/pets/quota-mood", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
   }
 
   listFilesTree(
