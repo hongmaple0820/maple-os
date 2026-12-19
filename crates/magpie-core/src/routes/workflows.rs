@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use axum::extract::{Query, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -9,9 +9,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::scale_workflow::{
-    builtin_core_workflows, fetch_scale_presets, inspect_scale_gates, launch_builtin_workflow,
-    probe_scale_status, read_project_scale_evidence, run_scale_preflight, LaunchWorkflowRequest,
-    ScalePreflightRequest,
+    advance_workflow_run, builtin_core_workflows, fetch_scale_presets, inspect_scale_gates,
+    launch_builtin_workflow, probe_scale_status, read_project_scale_evidence, run_scale_preflight,
+    sync_workflow_run_gate_counters, verify_workflow_run_gates, AdvanceWorkflowError,
+    AdvanceWorkflowRequest, LaunchWorkflowRequest, ScalePreflightRequest,
 };
 use crate::server::{now_ms, AppState};
 use crate::storage::WorkflowEvidenceRecord;
@@ -202,6 +203,9 @@ pub async fn handle_record_workflow_evidence(
     };
     match state.storage.insert_workflow_evidence(&rec) {
         Ok(()) => {
+            if let Some(ref rid) = rec.run_id {
+                let _ = sync_workflow_run_gate_counters(&state, rid);
+            }
             state.event_bus.publish_with_meta(
                 "workflows",
                 Some(&rec.id),
@@ -211,6 +215,139 @@ pub async fn handle_record_workflow_evidence(
             Json(json!({ "ok": true, "evidence": rec })).into_response()
         }
         Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+// --- MVP-3: Persistent Workflow Runs, Gate Verification & Enforced Stage Progression ---
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRunsQuery {
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+pub async fn handle_list_workflow_runs(
+    State(state): State<AppState>,
+    Query(q): Query<WorkflowRunsQuery>,
+) -> Response {
+    let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    match state.storage.list_workflow_runs(limit) {
+        Ok(runs) => Json(json!({
+            "at": now_ms(),
+            "count": runs.len(),
+            "runs": runs,
+        }))
+        .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_get_workflow_run(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<String>,
+) -> Response {
+    match verify_workflow_run_gates(&state, &run_id) {
+        Ok((run, verification)) => {
+            let snapshot = state.orchestrator.get_snapshot(&run_id).ok();
+            let evidence = state
+                .storage
+                .list_workflow_evidence(Some(&run_id), 200)
+                .unwrap_or_default();
+            Json(json!({
+                "ok": true,
+                "at": now_ms(),
+                "run": run,
+                "verification": verification,
+                "snapshot": snapshot,
+                "evidence": evidence,
+            }))
+            .into_response()
+        }
+        Err(err) if err.starts_with("WORKFLOW_RUN_NOT_FOUND") => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "code": "WORKFLOW_RUN_NOT_FOUND", "error": err })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_verify_workflow_run_gates(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<String>,
+) -> Response {
+    match verify_workflow_run_gates(&state, &run_id) {
+        Ok((run, verification)) => Json(json!({
+            "ok": true,
+            "at": now_ms(),
+            "run": run,
+            "verification": verification,
+        }))
+        .into_response(),
+        Err(err) if err.starts_with("WORKFLOW_RUN_NOT_FOUND") => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "code": "WORKFLOW_RUN_NOT_FOUND", "error": err })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_advance_workflow_run(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<String>,
+    body: Option<Json<AdvanceWorkflowRequest>>,
+) -> Response {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    match advance_workflow_run(&state, &run_id, req) {
+        Ok((run, verification, acceptance_evidence)) => Json(json!({
+            "ok": true,
+            "run": run,
+            "verification": verification,
+            "acceptanceEvidence": acceptance_evidence,
+        }))
+        .into_response(),
+        Err(AdvanceWorkflowError::NotFound(err)) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "code": "WORKFLOW_RUN_NOT_FOUND", "error": err })),
+        )
+            .into_response(),
+        Err(AdvanceWorkflowError::BadRequest(err)) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "code": "INVALID_ARGUMENTS", "error": err })),
+        )
+            .into_response(),
+        Err(AdvanceWorkflowError::EvidenceGateBlocked {
+            message,
+            verification,
+        }) => (
+            StatusCode::PRECONDITION_FAILED,
+            Json(json!({
+                "ok": false,
+                "code": "EVIDENCE_GATE_BLOCKED",
+                "error": message,
+                "verification": verification,
+            })),
+        )
+            .into_response(),
+        Err(AdvanceWorkflowError::Internal(err)) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "ok": false, "error": err })),
         )

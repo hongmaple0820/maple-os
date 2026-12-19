@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::collab_runner::trigger_run_execution;
 use crate::server::{now_ms, AppState};
-use crate::storage::WorkflowEvidenceRecord;
+use crate::storage::{WorkflowEvidenceRecord, WorkflowRunRecord};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -765,6 +765,9 @@ pub async fn run_scale_preflight(
         created_at: now_ms(),
     };
     let _ = state.storage.insert_workflow_evidence(&evidence);
+    if let Some(ref rid) = evidence.run_id {
+        let _ = sync_workflow_run_gate_counters(state, rid);
+    }
     state.event_bus.publish_with_meta(
         "workflows",
         Some(&evidence.id),
@@ -976,6 +979,24 @@ pub async fn launch_builtin_workflow(
         tasks,
     )?;
 
+    let now = now_ms();
+    let run_record = WorkflowRunRecord {
+        run_id: snapshot.run.id.clone(),
+        workflow_id: workflow.id.clone(),
+        workflow_name: workflow.name_zh.clone(),
+        project_id: project_id.to_string(),
+        objective: objective.to_string(),
+        required_gates: workflow.governance_gates.clone(),
+        status: "running".to_string(),
+        current_stage_key: workflow.steps.first().map(|s| s.key.clone()),
+        evidence_passed_count: 0,
+        evidence_total_count: workflow.governance_gates.len(),
+        created_at: now,
+        updated_at: now,
+        completed_at: None,
+    };
+    let _ = state.storage.upsert_workflow_run(&run_record);
+
     let evidence = WorkflowEvidenceRecord {
         id: format!("ev_wf_{}", Uuid::new_v4().simple()),
         run_id: Some(snapshot.run.id.clone()),
@@ -997,7 +1018,7 @@ pub async fn launch_builtin_workflow(
             "scaleGateSummary": scale_gate_summary,
         }))
         .ok(),
-        created_at: now_ms(),
+        created_at: now,
     };
     let _ = state.storage.insert_workflow_evidence(&evidence);
 
@@ -1030,6 +1051,332 @@ pub async fn launch_builtin_workflow(
         evidence,
         scale_gate_summary,
     })
+}
+
+// --- MVP-3: Deterministic SCALE Evidence Gate Evaluation & Enforced Stage Progression ---
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GateCheckItem {
+    pub gate: String,
+    /// `"passed" | "failed" | "missing"`
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_evidence_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowGateVerification {
+    pub run_id: String,
+    pub workflow_id: String,
+    pub all_passed: bool,
+    pub passed_gates: Vec<String>,
+    pub failed_gates: Vec<String>,
+    pub missing_gates: Vec<String>,
+    pub pending_decision_gates: usize,
+    pub items: Vec<GateCheckItem>,
+}
+
+/// Pure deterministic evaluator: for each required gate, checks the newest evidence entry
+/// (records must be supplied newest-first, matching `Storage::list_workflow_evidence`).
+/// A newer failing record overrides an earlier pass; a newer passing record recovers an earlier fail.
+pub fn evaluate_gate_evidence_matrix(
+    run_id: &str,
+    workflow_id: &str,
+    required_gates: &[String],
+    evidence_newest_first: &[WorkflowEvidenceRecord],
+    pending_decision_gates: usize,
+) -> WorkflowGateVerification {
+    let mut passed_gates = Vec::new();
+    let mut failed_gates = Vec::new();
+    let mut missing_gates = Vec::new();
+    let mut items = Vec::with_capacity(required_gates.len());
+
+    for gate in required_gates {
+        let gate_norm = gate.trim();
+        let latest = evidence_newest_first.iter().find(|ev| {
+            ev.gate.trim().eq_ignore_ascii_case(gate_norm)
+                || ev
+                    .gate
+                    .trim()
+                    .to_ascii_uppercase()
+                    .starts_with(&format!("{}:", gate_norm.to_ascii_uppercase()))
+        });
+        match latest {
+            Some(ev) if ev.passed => {
+                passed_gates.push(gate_norm.to_string());
+                items.push(GateCheckItem {
+                    gate: gate_norm.to_string(),
+                    status: "passed".to_string(),
+                    latest_evidence_id: Some(ev.id.clone()),
+                    summary: Some(ev.summary.clone()),
+                    updated_at: Some(ev.created_at),
+                });
+            }
+            Some(ev) => {
+                failed_gates.push(gate_norm.to_string());
+                items.push(GateCheckItem {
+                    gate: gate_norm.to_string(),
+                    status: "failed".to_string(),
+                    latest_evidence_id: Some(ev.id.clone()),
+                    summary: Some(ev.summary.clone()),
+                    updated_at: Some(ev.created_at),
+                });
+            }
+            None => {
+                missing_gates.push(gate_norm.to_string());
+                items.push(GateCheckItem {
+                    gate: gate_norm.to_string(),
+                    status: "missing".to_string(),
+                    latest_evidence_id: None,
+                    summary: None,
+                    updated_at: None,
+                });
+            }
+        }
+    }
+
+    let all_passed = failed_gates.is_empty() && missing_gates.is_empty() && pending_decision_gates == 0;
+    WorkflowGateVerification {
+        run_id: run_id.to_string(),
+        workflow_id: workflow_id.to_string(),
+        all_passed,
+        passed_gates,
+        failed_gates,
+        missing_gates,
+        pending_decision_gates,
+        items,
+    }
+}
+
+/// Evaluates all SCALE evidence gates for a persisted workflow run and updates its SQLite counters.
+pub fn verify_workflow_run_gates(
+    state: &AppState,
+    run_id: &str,
+) -> Result<(WorkflowRunRecord, WorkflowGateVerification), String> {
+    let mut run = state
+        .storage
+        .get_workflow_run(run_id)?
+        .ok_or_else(|| format!("WORKFLOW_RUN_NOT_FOUND: `{run_id}`"))?;
+    let evidence = state.storage.list_workflow_evidence(Some(run_id), 200)?;
+    let pending_decision_gates = state
+        .orchestrator
+        .get_snapshot(run_id)
+        .map(|snap| snap.gates.iter().filter(|g| g.status == "pending").count())
+        .unwrap_or(0);
+
+    let verification = evaluate_gate_evidence_matrix(
+        &run.run_id,
+        &run.workflow_id,
+        &run.required_gates,
+        &evidence,
+        pending_decision_gates,
+    );
+
+    let next_status = if matches!(run.status.as_str(), "completed" | "failed" | "cancelled") {
+        run.status.clone()
+    } else if !verification.failed_gates.is_empty() || pending_decision_gates > 0 {
+        "awaiting_gates".to_string()
+    } else {
+        "running".to_string()
+    };
+
+    let _ = state.storage.update_workflow_run_progress(
+        &run.run_id,
+        &next_status,
+        None,
+        verification.passed_gates.len(),
+        run.required_gates.len(),
+        run.completed_at,
+    );
+    run.status = next_status;
+    run.evidence_passed_count = verification.passed_gates.len();
+    run.evidence_total_count = run.required_gates.len();
+    run.updated_at = now_ms();
+
+    Ok((run, verification))
+}
+
+/// Lightweight counter sync called whenever a new `WorkflowEvidenceRecord` is recorded for a `run_id`.
+pub fn sync_workflow_run_gate_counters(state: &AppState, run_id: &str) -> Result<(), String> {
+    if state.storage.get_workflow_run(run_id)?.is_some() {
+        let _ = verify_workflow_run_gates(state, run_id)?;
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+pub enum AdvanceWorkflowError {
+    NotFound(String),
+    BadRequest(String),
+    EvidenceGateBlocked {
+        message: String,
+        verification: WorkflowGateVerification,
+    },
+    Internal(String),
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AdvanceWorkflowRequest {
+    #[serde(default)]
+    pub target_status: Option<String>,
+    #[serde(default)]
+    pub stage_key: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// Advances or completes a persistent workflow run, strictly blocking completion unless
+/// every required SCALE gate has passing evidence and zero pending human decision gates exist.
+pub fn advance_workflow_run(
+    state: &AppState,
+    run_id: &str,
+    req: AdvanceWorkflowRequest,
+) -> Result<(WorkflowRunRecord, WorkflowGateVerification, Option<WorkflowEvidenceRecord>), AdvanceWorkflowError> {
+    let (mut run, verification) = verify_workflow_run_gates(state, run_id).map_err(|e| {
+        if e.starts_with("WORKFLOW_RUN_NOT_FOUND") {
+            AdvanceWorkflowError::NotFound(e)
+        } else {
+            AdvanceWorkflowError::Internal(e)
+        }
+    })?;
+
+    let target = req
+        .target_status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("completed")
+        .to_ascii_lowercase();
+
+    match target.as_str() {
+        "completed" | "accepted" => {
+            if !verification.all_passed {
+                return Err(AdvanceWorkflowError::EvidenceGateBlocked {
+                    message: format!(
+                        "Cannot complete workflow `{}`: missing=[{}], failed=[{}], pendingDecisionGates={}",
+                        run.workflow_id,
+                        verification.missing_gates.join(","),
+                        verification.failed_gates.join(","),
+                        verification.pending_decision_gates
+                    ),
+                    verification,
+                });
+            }
+            let now = now_ms();
+            let _ = state.storage.update_workflow_run_progress(
+                &run.run_id,
+                "completed",
+                req.stage_key.as_deref(),
+                verification.passed_gates.len(),
+                run.required_gates.len(),
+                Some(now),
+            );
+            let _ = state.orchestrator.set_run_status(&run.run_id, "completed");
+
+            let acceptance_ev = WorkflowEvidenceRecord {
+                id: format!("ev_accept_{}", Uuid::new_v4().simple()),
+                run_id: Some(run.run_id.clone()),
+                workflow_id: Some(run.workflow_id.clone()),
+                source: "maple-workflow-gate".to_string(),
+                gate: "workflow:acceptance-verified".to_string(),
+                status: "passed".to_string(),
+                passed: true,
+                summary: req
+                    .note
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        format!(
+                            "All {} SCALE gates verified for `{}`",
+                            verification.passed_gates.len(),
+                            run.workflow_id
+                        )
+                    }),
+                details_json: serde_json::to_string(&verification).ok(),
+                created_at: now,
+            };
+            let _ = state.storage.insert_workflow_evidence(&acceptance_ev);
+
+            run.status = "completed".to_string();
+            run.completed_at = Some(now);
+            run.updated_at = now;
+            if let Some(sk) = req.stage_key {
+                run.current_stage_key = Some(sk);
+            }
+            state.event_bus.publish_with_meta(
+                "workflows",
+                Some(&run.run_id),
+                json!({
+                    "action": "workflow-completed",
+                    "run": run,
+                    "verification": verification,
+                }),
+                None,
+            );
+            Ok((run, verification, Some(acceptance_ev)))
+        }
+        "running" | "awaiting_gates" => {
+            let stage_key = req
+                .stage_key
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let _ = state.storage.update_workflow_run_progress(
+                &run.run_id,
+                &target,
+                stage_key,
+                verification.passed_gates.len(),
+                run.required_gates.len(),
+                None,
+            );
+            run.status = target;
+            if let Some(sk) = stage_key {
+                run.current_stage_key = Some(sk.to_string());
+            }
+            run.updated_at = now_ms();
+            state.event_bus.publish_with_meta(
+                "workflows",
+                Some(&run.run_id),
+                json!({ "action": "workflow-updated", "run": run }),
+                None,
+            );
+            Ok((run, verification, None))
+        }
+        "cancelled" | "failed" => {
+            let now = now_ms();
+            let _ = state.storage.update_workflow_run_progress(
+                &run.run_id,
+                &target,
+                req.stage_key.as_deref(),
+                verification.passed_gates.len(),
+                run.required_gates.len(),
+                Some(now),
+            );
+            let _ = state.orchestrator.set_run_status(&run.run_id, &target);
+            run.status = target.clone();
+            run.completed_at = Some(now);
+            run.updated_at = now;
+            state.event_bus.publish_with_meta(
+                "workflows",
+                Some(&run.run_id),
+                json!({ "action": "workflow-halted", "status": target, "run": run }),
+                None,
+            );
+            Ok((run, verification, None))
+        }
+        other => Err(AdvanceWorkflowError::BadRequest(format!(
+            "invalid targetStatus `{other}` (expected completed|running|awaiting_gates|cancelled|failed)"
+        ))),
+    }
 }
 
 #[cfg(test)]
@@ -1071,5 +1418,48 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn evaluate_gate_evidence_matrix_honors_latest_verdict_and_missing_gates() {
+        let req = vec!["G1".to_string(), "G5".to_string(), "G19".to_string()];
+        let mk = |id: &str, gate: &str, passed: bool, ts: u64| WorkflowEvidenceRecord {
+            id: id.to_string(),
+            run_id: Some("run_1".to_string()),
+            workflow_id: Some("software-delivery".to_string()),
+            source: "test".to_string(),
+            gate: gate.to_string(),
+            status: if passed { "passed" } else { "failed" }.to_string(),
+            passed,
+            summary: format!("{gate} -> {passed}"),
+            details_json: None,
+            created_at: ts,
+        };
+
+        // Newest-first: G5 failed at t=200 after passing at t=100; G19 missing
+        let evs = vec![
+            mk("ev_3", "G5", false, 200),
+            mk("ev_2", "G5", true, 100),
+            mk("ev_1", "G1", true, 90),
+        ];
+        let v1 = evaluate_gate_evidence_matrix("run_1", "software-delivery", &req, &evs, 0);
+        assert!(!v1.all_passed);
+        assert_eq!(v1.passed_gates, vec!["G1".to_string()]);
+        assert_eq!(v1.failed_gates, vec!["G5".to_string()]);
+        assert_eq!(v1.missing_gates, vec!["G19".to_string()]);
+
+        // Recover G5 at t=300 and pass G19 at t=310 -> allPassed = true only when pending_decision_gates == 0
+        let evs2 = vec![
+            mk("ev_5", "G19:acceptance", true, 310),
+            mk("ev_4", "G5", true, 300),
+            mk("ev_3", "G5", false, 200),
+            mk("ev_1", "G1", true, 90),
+        ];
+        let v_blocked_gate = evaluate_gate_evidence_matrix("run_1", "software-delivery", &req, &evs2, 1);
+        assert!(!v_blocked_gate.all_passed);
+
+        let v_ok = evaluate_gate_evidence_matrix("run_1", "software-delivery", &req, &evs2, 0);
+        assert!(v_ok.all_passed);
+        assert_eq!(v_ok.passed_gates.len(), 3);
     }
 }

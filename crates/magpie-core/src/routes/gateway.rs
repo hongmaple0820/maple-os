@@ -1,21 +1,25 @@
 use std::path::PathBuf;
 
-use axum::extract::{Path as AxumPath, Query, State};
+use axum::extract::{Extension, Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 use crate::gateway_skills::{
     builtin_maple_skills, default_external_skill_roots, find_maple_skill,
     install_maple_skills_to_roots,
 };
 use crate::mcp_gateway::{
-    build_gateway_status, invoke_gateway_tool, list_gateway_tools, load_gateway_policy,
-    save_gateway_policy, GatewayPolicyUpdate, GatewayToolCallRequest, MCP_PROTOCOL_VERSION,
+    build_gateway_status, generate_scoped_gateway_token, invoke_gateway_tool,
+    invoke_gateway_tool_for_principal, list_gateway_tools, list_gateway_tools_for_principal,
+    load_gateway_policy, save_gateway_policy, GatewayPolicyUpdate, GatewayToolCallRequest,
+    PermissionLevel, ResolvedMcpPrincipal, ToolProfile, MCP_PROTOCOL_VERSION,
 };
 use crate::server::{now_ms, AppState};
+use crate::storage::GatewayClientRecord;
 
 const MCP_SESSION_HEADER: &str = "mcp-session-id";
 
@@ -253,10 +257,15 @@ fn jsonrpc_err(id: Value, code: i64, message: impl Into<String>) -> Value {
 /// Native Streamable HTTP MCP endpoint (`POST /mcp`, JSON-RPC 2.0).
 pub async fn handle_mcp_post(
     State(state): State<AppState>,
+    principal_ext: Option<Extension<ResolvedMcpPrincipal>>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let policy = load_gateway_policy(&state.storage);
+    let principal = principal_ext
+        .map(|Extension(p)| p)
+        .unwrap_or(ResolvedMcpPrincipal::HostAdmin);
+    let host_policy = load_gateway_policy(&state.storage);
+    let policy = principal.effective_policy(&host_policy);
     if !policy.enabled {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -341,7 +350,7 @@ pub async fn handle_mcp_post(
     match method {
         "ping" => Json(jsonrpc_ok(id, json!({}))).into_response(),
         "tools/list" => {
-            let tools: Vec<Value> = list_gateway_tools(&policy, false)
+            let tools: Vec<Value> = list_gateway_tools_for_principal(&host_policy, &principal, false)
                 .into_iter()
                 .map(|t| {
                     json!({
@@ -384,12 +393,15 @@ pub async fn handle_mcp_post(
                 tool_name,
                 arguments,
                 session_id,
-                client_id: session_client.or_else(|| Some("mcp-client".to_string())),
+                client_id: principal
+                    .client_id_label()
+                    .or(session_client)
+                    .or_else(|| Some("mcp-client".to_string())),
                 summary: None,
                 force_approval: false,
             };
 
-            let payload = match invoke_gateway_tool(&state, call_req).await {
+            let payload = match invoke_gateway_tool_for_principal(&state, call_req, &principal).await {
                 Ok(outcome) => {
                     let text = if outcome.requires_approval {
                         serde_json::to_string_pretty(&json!({
@@ -469,4 +481,340 @@ pub async fn handle_mcp_delete(
         Json(json!({ "ok": false, "error": "Missing Mcp-Session-Id header" })),
     )
         .into_response()
+}
+
+// --- MVP-3: External Agent Scoped MCP Gateway Client Management ---
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateGatewayClientBody {
+    pub name: String,
+    #[serde(default)]
+    pub max_level: Option<String>,
+    #[serde(default)]
+    pub active_level: Option<String>,
+    #[serde(default)]
+    pub tool_profile: Option<String>,
+    #[serde(default)]
+    pub allowed_workspaces: Vec<String>,
+    #[serde(default)]
+    pub disabled_tools: Vec<String>,
+    #[serde(default)]
+    pub ttl_secs: Option<u64>,
+    #[serde(default)]
+    pub expires_at: Option<u64>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateGatewayClientBody {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub max_level: Option<String>,
+    #[serde(default)]
+    pub active_level: Option<String>,
+    #[serde(default)]
+    pub tool_profile: Option<String>,
+    #[serde(default)]
+    pub allowed_workspaces: Option<Vec<String>>,
+    #[serde(default)]
+    pub disabled_tools: Option<Vec<String>>,
+    #[serde(default)]
+    pub revoked: Option<bool>,
+    #[serde(default)]
+    pub expires_at: Option<u64>,
+}
+
+pub async fn handle_list_gateway_clients(State(state): State<AppState>) -> Response {
+    match state.storage.list_gateway_clients() {
+        Ok(clients) => Json(json!({
+            "at": now_ms(),
+            "count": clients.len(),
+            "clients": clients,
+        }))
+        .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_create_gateway_client(
+    State(state): State<AppState>,
+    Json(body): Json<CreateGatewayClientBody>,
+) -> Response {
+    let name = body.name.trim().to_string();
+    if name.is_empty() || name.len() > 80 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "client name must be 1..=80 chars" })),
+        )
+            .into_response();
+    }
+    let max_level = match body.max_level.as_deref() {
+        Some(raw) => match PermissionLevel::parse_str(raw) {
+            Some(l) => l,
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": format!("invalid maxLevel `{raw}`") })),
+                )
+                    .into_response()
+            }
+        },
+        None => PermissionLevel::WorkspaceWrite,
+    };
+    let active_level = match body.active_level.as_deref() {
+        Some(raw) => match PermissionLevel::parse_str(raw) {
+            Some(l) => l.clamp(max_level),
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": format!("invalid activeLevel `{raw}`") })),
+                )
+                    .into_response()
+            }
+        },
+        None => PermissionLevel::Readonly.clamp(max_level),
+    };
+    let tool_profile = match body.tool_profile.as_deref() {
+        Some(raw) => match ToolProfile::parse_str(raw) {
+            Some(p) => p,
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": format!("invalid toolProfile `{raw}`") })),
+                )
+                    .into_response()
+            }
+        },
+        None => ToolProfile::Core,
+    };
+
+    let now = now_ms();
+    let expires_at = body.expires_at.or_else(|| {
+        body.ttl_secs
+            .filter(|s| *s > 0)
+            .map(|s| now.saturating_add(s.saturating_mul(1000)))
+    });
+    let (raw_token, token_hash, token_prefix) = generate_scoped_gateway_token();
+    let rec = GatewayClientRecord {
+        client_id: format!("gwc_{}", &Uuid::new_v4().simple().to_string()[..12]),
+        name,
+        token_prefix,
+        max_level: max_level.as_str().to_string(),
+        active_level: active_level.as_str().to_string(),
+        tool_profile: tool_profile.as_str().to_string(),
+        allowed_workspaces: body
+            .allowed_workspaces
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        disabled_tools: body
+            .disabled_tools
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        revoked: false,
+        expires_at,
+        last_used_at: None,
+        request_count: 0,
+        created_at: now,
+        updated_at: now,
+    };
+
+    match state.storage.create_gateway_client(&rec, &token_hash) {
+        Ok(()) => {
+            state.event_bus.publish_with_meta(
+                "gateway",
+                Some(&rec.client_id),
+                json!({ "action": "client-created", "client": rec }),
+                None,
+            );
+            Json(json!({
+                "ok": true,
+                "client": rec,
+                "bearerToken": raw_token,
+            }))
+            .into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_update_gateway_client(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<UpdateGatewayClientBody>,
+) -> Response {
+    let mut rec = match state.storage.get_gateway_client(&id) {
+        Ok(Some(c)) => c,
+        Ok(None) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "ok": false, "error": format!("gateway client `{id}` not found") })),
+            )
+                .into_response()
+        }
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": err })),
+            )
+                .into_response()
+        }
+    };
+
+    if let Some(n) = body.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        rec.name = n.to_string();
+    }
+    let mut max_lvl =
+        PermissionLevel::parse_str(&rec.max_level).unwrap_or(PermissionLevel::WorkspaceWrite);
+    let mut act_lvl =
+        PermissionLevel::parse_str(&rec.active_level).unwrap_or(PermissionLevel::Readonly);
+    if let Some(ref raw) = body.max_level {
+        let Some(parsed) = PermissionLevel::parse_str(raw) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": format!("invalid maxLevel `{raw}`") })),
+            )
+                .into_response();
+        };
+        max_lvl = parsed;
+    }
+    if let Some(ref raw) = body.active_level {
+        let Some(parsed) = PermissionLevel::parse_str(raw) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": format!("invalid activeLevel `{raw}`") })),
+            )
+                .into_response();
+        };
+        act_lvl = parsed;
+    }
+    act_lvl = act_lvl.clamp(max_lvl);
+    rec.max_level = max_lvl.as_str().to_string();
+    rec.active_level = act_lvl.as_str().to_string();
+
+    if let Some(ref raw_prof) = body.tool_profile {
+        let Some(parsed) = ToolProfile::parse_str(raw_prof) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": format!("invalid toolProfile `{raw_prof}`") })),
+            )
+                .into_response();
+        };
+        rec.tool_profile = parsed.as_str().to_string();
+    }
+    if let Some(ws) = body.allowed_workspaces {
+        rec.allowed_workspaces = ws
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    if let Some(dt) = body.disabled_tools {
+        rec.disabled_tools = dt
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    if let Some(rev) = body.revoked {
+        rec.revoked = rev;
+    }
+    if let Some(exp) = body.expires_at {
+        rec.expires_at = Some(exp);
+    }
+    rec.updated_at = now_ms();
+
+    match state.storage.update_gateway_client(&rec) {
+        Ok(true) => {
+            state.event_bus.publish_with_meta(
+                "gateway",
+                Some(&rec.client_id),
+                json!({ "action": "client-updated", "client": rec }),
+                None,
+            );
+            Json(json!({ "ok": true, "client": rec })).into_response()
+        }
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("gateway client `{id}` not found") })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_rotate_gateway_client_token(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let (raw_token, token_hash, token_prefix) = generate_scoped_gateway_token();
+    match state
+        .storage
+        .rotate_gateway_client_token(&id, &token_hash, &token_prefix)
+    {
+        Ok(true) => {
+            let client = state.storage.get_gateway_client(&id).ok().flatten();
+            state.event_bus.publish_with_meta(
+                "gateway",
+                Some(&id),
+                json!({ "action": "client-rotated", "clientId": id, "client": client }),
+                None,
+            );
+            Json(json!({
+                "ok": true,
+                "client": client,
+                "bearerToken": raw_token,
+            }))
+            .into_response()
+        }
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("gateway client `{id}` not found") })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_delete_gateway_client(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    match state.storage.delete_gateway_client(&id) {
+        Ok(deleted) => {
+            state.event_bus.publish_with_meta(
+                "gateway",
+                Some(&id),
+                json!({ "action": "client-deleted", "clientId": id, "deleted": deleted }),
+                None,
+            );
+            Json(json!({ "ok": true, "deleted": deleted, "clientId": id })).into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
 }

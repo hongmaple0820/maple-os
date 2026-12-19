@@ -1119,7 +1119,7 @@ fn attach_cors_headers(headers: &mut HeaderMap, origin: &str) {
 async fn require_bearer_auth(
     State(state): State<AppState>,
     headers: HeaderMap,
-    req: Request<Body>,
+    mut req: Request<Body>,
     next: Next,
 ) -> Response {
     use axum::http::header::{
@@ -1142,7 +1142,7 @@ async fn require_bearer_auth(
                 attach_cors_headers(h, valid);
                 h.insert(
                     ACCESS_CONTROL_ALLOW_METHODS,
-                    HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
+                    HeaderValue::from_static("GET, POST, PATCH, DELETE, OPTIONS"),
                 );
                 h.insert(
                     ACCESS_CONTROL_ALLOW_HEADERS,
@@ -1163,13 +1163,14 @@ async fn require_bearer_auth(
         };
     }
 
-    let expected = format!("Bearer {}", state.token);
-    let header_ok = headers
+    let bearer_tok = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v == expected);
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim);
+    let host_header_ok = bearer_tok.is_some_and(|t| t == state.token);
     // Browser WebSocket upgrades cannot pass custom Authorization headers; allow exact ?token= strictly on PTY WS route with CSWSH Origin check.
-    let ws_query_ok = !header_ok
+    let ws_query_ok = !host_header_ok
         && (origin.is_none() || allowed_origin.is_some())
         && req.uri().path().starts_with("/api/workbench/pty/")
         && req.uri().path().ends_with("/ws")
@@ -1178,8 +1179,52 @@ async fn require_bearer_auth(
                 .filter_map(|kv| kv.strip_prefix("token="))
                 .any(|t| t == state.token)
         });
-    let ok = header_ok || ws_query_ok;
-    let mut res = if !ok {
+
+    let mut res = if host_header_ok || ws_query_ok {
+        req.extensions_mut()
+            .insert(crate::mcp_gateway::ResolvedMcpPrincipal::HostAdmin);
+        next.run(req).await
+    } else if let Some(raw_tok) = bearer_tok {
+        match crate::mcp_gateway::authenticate_scoped_gateway_token(&state.storage, raw_tok) {
+            Ok(Some(client_rec)) => {
+                if req.uri().path() != "/mcp" {
+                    (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({
+                            "ok": false,
+                            "code": "SCOPED_TOKEN_MCP_ONLY",
+                            "error": "External scoped gateway tokens are restricted exclusively to POST/DELETE /mcp"
+                        })),
+                    )
+                        .into_response()
+                } else {
+                    req.extensions_mut()
+                        .insert(crate::mcp_gateway::ResolvedMcpPrincipal::ScopedClient(
+                            client_rec,
+                        ));
+                    next.run(req).await
+                }
+            }
+            Err((code, err_msg)) => (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({
+                    "ok": false,
+                    "code": code,
+                    "error": err_msg
+                })),
+            )
+                .into_response(),
+            Ok(None) => (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({
+                    "ok": false,
+                    "code": "UNAUTHORIZED",
+                    "error": "Invalid or missing bearer token"
+                })),
+            )
+                .into_response(),
+        }
+    } else {
         (
             StatusCode::UNAUTHORIZED,
             Json(json!({
@@ -1189,8 +1234,6 @@ async fn require_bearer_auth(
             })),
         )
             .into_response()
-    } else {
-        next.run(req).await
     };
 
     if let Some(valid) = allowed_origin {

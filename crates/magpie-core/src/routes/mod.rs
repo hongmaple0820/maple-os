@@ -394,6 +394,19 @@ pub fn protected_router() -> Router<AppState> {
             "/api/gateway/skills/{id}",
             get(gateway::handle_get_gateway_skill),
         )
+        .route(
+            "/api/gateway/clients",
+            get(gateway::handle_list_gateway_clients).post(gateway::handle_create_gateway_client),
+        )
+        .route(
+            "/api/gateway/clients/{id}",
+            axum::routing::patch(gateway::handle_update_gateway_client)
+                .delete(gateway::handle_delete_gateway_client),
+        )
+        .route(
+            "/api/gateway/clients/{id}/rotate",
+            post(gateway::handle_rotate_gateway_client_token),
+        )
         .route("/api/files/tree", get(files::handle_files_tree))
         .route("/api/files/preview", get(files::handle_files_preview))
         .route(
@@ -403,6 +416,22 @@ pub fn protected_router() -> Router<AppState> {
         .route(
             "/api/workflows/launch",
             post(workflows::handle_launch_workflow),
+        )
+        .route(
+            "/api/workflows/runs",
+            get(workflows::handle_list_workflow_runs),
+        )
+        .route(
+            "/api/workflows/runs/{run_id}",
+            get(workflows::handle_get_workflow_run),
+        )
+        .route(
+            "/api/workflows/runs/{run_id}/verify-gates",
+            post(workflows::handle_verify_workflow_run_gates),
+        )
+        .route(
+            "/api/workflows/runs/{run_id}/advance",
+            post(workflows::handle_advance_workflow_run),
         )
         .route(
             "/api/workflows/scale/status",

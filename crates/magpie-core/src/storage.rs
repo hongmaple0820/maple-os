@@ -119,6 +119,57 @@ pub struct WorkflowEvidenceRecord {
     pub created_at: u64,
 }
 
+/// Persistent multi-stage SCALE workflow run ledger (MVP-3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRunRecord {
+    pub run_id: String,
+    pub workflow_id: String,
+    pub workflow_name: String,
+    pub project_id: String,
+    pub objective: String,
+    #[serde(default)]
+    pub required_gates: Vec<String>,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_stage_key: Option<String>,
+    #[serde(default)]
+    pub evidence_passed_count: usize,
+    #[serde(default)]
+    pub evidence_total_count: usize,
+    pub created_at: u64,
+    pub updated_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<u64>,
+}
+
+/// External Agent MCP Gateway scoped client record (MVP-3).
+/// Plaintext bearer tokens are NEVER stored in SQLite; only SHA-256 `token_hash` is persisted.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayClientRecord {
+    pub client_id: String,
+    pub name: String,
+    pub token_prefix: String,
+    pub max_level: String,
+    pub active_level: String,
+    pub tool_profile: String,
+    #[serde(default)]
+    pub allowed_workspaces: Vec<String>,
+    #[serde(default)]
+    pub disabled_tools: Vec<String>,
+    #[serde(default)]
+    pub revoked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<u64>,
+    #[serde(default)]
+    pub request_count: u64,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PetAgentBindingRecord {
@@ -441,6 +492,46 @@ impl Storage {
 
              CREATE INDEX IF NOT EXISTS idx_workflow_evidence_run
                ON workflow_evidence (run_id, created_at);
+
+             CREATE TABLE IF NOT EXISTS workflow_runs (
+               run_id                 TEXT PRIMARY KEY,
+               workflow_id            TEXT NOT NULL,
+               workflow_name          TEXT NOT NULL,
+               project_id             TEXT NOT NULL,
+               objective              TEXT NOT NULL,
+               required_gates_json    TEXT NOT NULL DEFAULT '[]',
+               status                 TEXT NOT NULL DEFAULT 'running',
+               current_stage_key      TEXT,
+               evidence_passed_count  INTEGER NOT NULL DEFAULT 0,
+               evidence_total_count   INTEGER NOT NULL DEFAULT 0,
+               created_at             INTEGER NOT NULL,
+               updated_at             INTEGER NOT NULL,
+               completed_at           INTEGER
+             );
+
+             CREATE INDEX IF NOT EXISTS idx_workflow_runs_status
+               ON workflow_runs (status, updated_at DESC);
+
+             CREATE TABLE IF NOT EXISTS gateway_clients (
+               client_id               TEXT PRIMARY KEY,
+               name                    TEXT NOT NULL,
+               token_hash              TEXT NOT NULL UNIQUE,
+               token_prefix            TEXT NOT NULL,
+               max_level               TEXT NOT NULL DEFAULT 'workspace_write',
+               active_level            TEXT NOT NULL DEFAULT 'readonly',
+               tool_profile            TEXT NOT NULL DEFAULT 'core',
+               allowed_workspaces_json TEXT NOT NULL DEFAULT '[]',
+               disabled_tools_json     TEXT NOT NULL DEFAULT '[]',
+               revoked                 INTEGER NOT NULL DEFAULT 0,
+               expires_at              INTEGER,
+               last_used_at            INTEGER,
+               request_count           INTEGER NOT NULL DEFAULT 0,
+               created_at              INTEGER NOT NULL,
+               updated_at              INTEGER NOT NULL
+             );
+
+             CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_clients_token_hash
+               ON gateway_clients (token_hash);
 
              CREATE TABLE IF NOT EXISTS pet_agent_bindings (
                pet_id              TEXT PRIMARY KEY,
@@ -3462,7 +3553,7 @@ impl Storage {
                 .prepare(
                     "SELECT id, run_id, workflow_id, source, gate, status, passed, summary, details_json, created_at
                      FROM workflow_evidence WHERE run_id = ?1
-                     ORDER BY created_at DESC LIMIT ?2",
+                     ORDER BY created_at DESC, rowid DESC LIMIT ?2",
                 )
                 .map_err(|e| e.to_string())?;
             let rows = stmt
@@ -3473,13 +3564,321 @@ impl Storage {
         let mut stmt = conn
             .prepare(
                 "SELECT id, run_id, workflow_id, source, gate, status, passed, summary, details_json, created_at
-                 FROM workflow_evidence ORDER BY created_at DESC LIMIT ?1",
+                 FROM workflow_evidence ORDER BY created_at DESC, rowid DESC LIMIT ?1",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([lim], Self::row_to_workflow_evidence)
             .map_err(|e| e.to_string())?;
         Ok(rows.flatten().collect())
+    }
+
+    // --- MVP-3: Persistent Workflow Runs & Scoped External MCP Gateway Clients ---
+
+    fn row_to_workflow_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkflowRunRecord> {
+        let gates_json: String = r.get(5)?;
+        let required_gates: Vec<String> = serde_json::from_str(&gates_json).unwrap_or_default();
+        Ok(WorkflowRunRecord {
+            run_id: r.get(0)?,
+            workflow_id: r.get(1)?,
+            workflow_name: r.get(2)?,
+            project_id: r.get(3)?,
+            objective: r.get(4)?,
+            required_gates,
+            status: r.get(6)?,
+            current_stage_key: r.get(7)?,
+            evidence_passed_count: r.get::<_, i64>(8)?.max(0) as usize,
+            evidence_total_count: r.get::<_, i64>(9)?.max(0) as usize,
+            created_at: r.get::<_, i64>(10)?.max(0) as u64,
+            updated_at: r.get::<_, i64>(11)?.max(0) as u64,
+            completed_at: r.get::<_, Option<i64>>(12)?.map(|v| v.max(0) as u64),
+        })
+    }
+
+    pub fn upsert_workflow_run(&self, rec: &WorkflowRunRecord) -> Result<(), String> {
+        let gates_json =
+            serde_json::to_string(&rec.required_gates).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO workflow_runs (
+                run_id, workflow_id, workflow_name, project_id, objective, required_gates_json,
+                status, current_stage_key, evidence_passed_count, evidence_total_count,
+                created_at, updated_at, completed_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(run_id) DO UPDATE SET
+                status = excluded.status,
+                current_stage_key = excluded.current_stage_key,
+                evidence_passed_count = excluded.evidence_passed_count,
+                evidence_total_count = excluded.evidence_total_count,
+                updated_at = excluded.updated_at,
+                completed_at = excluded.completed_at",
+            params![
+                rec.run_id,
+                rec.workflow_id,
+                rec.workflow_name,
+                rec.project_id,
+                rec.objective,
+                gates_json,
+                rec.status,
+                rec.current_stage_key,
+                rec.evidence_passed_count as i64,
+                rec.evidence_total_count as i64,
+                rec.created_at as i64,
+                rec.updated_at as i64,
+                rec.completed_at.map(|v| v as i64),
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn get_workflow_run(&self, run_id: &str) -> Result<Option<WorkflowRunRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.query_row(
+            "SELECT run_id, workflow_id, workflow_name, project_id, objective, required_gates_json,
+                    status, current_stage_key, evidence_passed_count, evidence_total_count,
+                    created_at, updated_at, completed_at
+             FROM workflow_runs WHERE run_id = ?1",
+            [run_id],
+            Self::row_to_workflow_run,
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn list_workflow_runs(&self, limit: usize) -> Result<Vec<WorkflowRunRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let lim = limit.clamp(1, 200) as i64;
+        let mut stmt = conn
+            .prepare(
+                "SELECT run_id, workflow_id, workflow_name, project_id, objective, required_gates_json,
+                        status, current_stage_key, evidence_passed_count, evidence_total_count,
+                        created_at, updated_at, completed_at
+                 FROM workflow_runs ORDER BY updated_at DESC LIMIT ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([lim], Self::row_to_workflow_run)
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn update_workflow_run_progress(
+        &self,
+        run_id: &str,
+        status: &str,
+        current_stage_key: Option<&str>,
+        evidence_passed_count: usize,
+        evidence_total_count: usize,
+        completed_at: Option<u64>,
+    ) -> Result<bool, String> {
+        let now = Self::now_ms() as i64;
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE workflow_runs
+                 SET status = ?1,
+                     current_stage_key = COALESCE(?2, current_stage_key),
+                     evidence_passed_count = ?3,
+                     evidence_total_count = ?4,
+                     updated_at = ?5,
+                     completed_at = COALESCE(?6, completed_at)
+                 WHERE run_id = ?7",
+                params![
+                    status,
+                    current_stage_key,
+                    evidence_passed_count as i64,
+                    evidence_total_count as i64,
+                    now,
+                    completed_at.map(|v| v as i64),
+                    run_id
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(changed > 0)
+    }
+
+    fn row_to_gateway_client(r: &rusqlite::Row<'_>) -> rusqlite::Result<GatewayClientRecord> {
+        let ws_json: String = r.get(6)?;
+        let disabled_json: String = r.get(7)?;
+        Ok(GatewayClientRecord {
+            client_id: r.get(0)?,
+            name: r.get(1)?,
+            token_prefix: r.get(2)?,
+            max_level: r.get(3)?,
+            active_level: r.get(4)?,
+            tool_profile: r.get(5)?,
+            allowed_workspaces: serde_json::from_str(&ws_json).unwrap_or_default(),
+            disabled_tools: serde_json::from_str(&disabled_json).unwrap_or_default(),
+            revoked: r.get::<_, i64>(8)? != 0,
+            expires_at: r.get::<_, Option<i64>>(9)?.map(|v| v.max(0) as u64),
+            last_used_at: r.get::<_, Option<i64>>(10)?.map(|v| v.max(0) as u64),
+            request_count: r.get::<_, i64>(11)?.max(0) as u64,
+            created_at: r.get::<_, i64>(12)?.max(0) as u64,
+            updated_at: r.get::<_, i64>(13)?.max(0) as u64,
+        })
+    }
+
+    pub fn create_gateway_client(
+        &self,
+        rec: &GatewayClientRecord,
+        token_hash: &str,
+    ) -> Result<(), String> {
+        let ws_json =
+            serde_json::to_string(&rec.allowed_workspaces).map_err(|e| e.to_string())?;
+        let disabled_json =
+            serde_json::to_string(&rec.disabled_tools).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO gateway_clients (
+                client_id, name, token_hash, token_prefix, max_level, active_level, tool_profile,
+                allowed_workspaces_json, disabled_tools_json, revoked, expires_at, last_used_at,
+                request_count, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            params![
+                rec.client_id,
+                rec.name,
+                token_hash,
+                rec.token_prefix,
+                rec.max_level,
+                rec.active_level,
+                rec.tool_profile,
+                ws_json,
+                disabled_json,
+                if rec.revoked { 1i64 } else { 0i64 },
+                rec.expires_at.map(|v| v as i64),
+                rec.last_used_at.map(|v| v as i64),
+                rec.request_count as i64,
+                rec.created_at as i64,
+                rec.updated_at as i64,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_gateway_clients(&self) -> Result<Vec<GatewayClientRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT client_id, name, token_prefix, max_level, active_level, tool_profile,
+                        allowed_workspaces_json, disabled_tools_json, revoked, expires_at,
+                        last_used_at, request_count, created_at, updated_at
+                 FROM gateway_clients ORDER BY created_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], Self::row_to_gateway_client)
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn get_gateway_client(
+        &self,
+        client_id: &str,
+    ) -> Result<Option<GatewayClientRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.query_row(
+            "SELECT client_id, name, token_prefix, max_level, active_level, tool_profile,
+                    allowed_workspaces_json, disabled_tools_json, revoked, expires_at,
+                    last_used_at, request_count, created_at, updated_at
+             FROM gateway_clients WHERE client_id = ?1",
+            [client_id],
+            Self::row_to_gateway_client,
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn find_gateway_client_by_token_hash(
+        &self,
+        token_hash: &str,
+    ) -> Result<Option<GatewayClientRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.query_row(
+            "SELECT client_id, name, token_prefix, max_level, active_level, tool_profile,
+                    allowed_workspaces_json, disabled_tools_json, revoked, expires_at,
+                    last_used_at, request_count, created_at, updated_at
+             FROM gateway_clients WHERE token_hash = ?1",
+            [token_hash],
+            Self::row_to_gateway_client,
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn update_gateway_client(&self, rec: &GatewayClientRecord) -> Result<bool, String> {
+        let ws_json =
+            serde_json::to_string(&rec.allowed_workspaces).map_err(|e| e.to_string())?;
+        let disabled_json =
+            serde_json::to_string(&rec.disabled_tools).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE gateway_clients
+                 SET name = ?1,
+                     max_level = ?2,
+                     active_level = ?3,
+                     tool_profile = ?4,
+                     allowed_workspaces_json = ?5,
+                     disabled_tools_json = ?6,
+                     revoked = ?7,
+                     expires_at = ?8,
+                     updated_at = ?9
+                 WHERE client_id = ?10",
+                params![
+                    rec.name,
+                    rec.max_level,
+                    rec.active_level,
+                    rec.tool_profile,
+                    ws_json,
+                    disabled_json,
+                    if rec.revoked { 1i64 } else { 0i64 },
+                    rec.expires_at.map(|v| v as i64),
+                    rec.updated_at as i64,
+                    rec.client_id
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(changed > 0)
+    }
+
+    pub fn rotate_gateway_client_token(
+        &self,
+        client_id: &str,
+        new_token_hash: &str,
+        new_token_prefix: &str,
+    ) -> Result<bool, String> {
+        let now = Self::now_ms() as i64;
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE gateway_clients
+                 SET token_hash = ?1, token_prefix = ?2, revoked = 0, updated_at = ?3
+                 WHERE client_id = ?4",
+                params![new_token_hash, new_token_prefix, now, client_id],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(changed > 0)
+    }
+
+    pub fn touch_gateway_client_usage(&self, client_id: &str) -> Result<(), String> {
+        let now = Self::now_ms() as i64;
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "UPDATE gateway_clients SET last_used_at = ?1, request_count = request_count + 1 WHERE client_id = ?2",
+            params![now, client_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_gateway_client(&self, client_id: &str) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let changed = conn
+            .execute("DELETE FROM gateway_clients WHERE client_id = ?1", [client_id])
+            .map_err(|e| e.to_string())?;
+        Ok(changed > 0)
     }
 
     fn row_to_pet_binding(r: &rusqlite::Row<'_>) -> rusqlite::Result<PetAgentBindingRecord> {

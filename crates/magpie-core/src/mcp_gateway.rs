@@ -16,17 +16,22 @@ use axum::http::StatusCode;
 use magpie_contracts::approvals::{ApprovalAsk, AskKind, AskStatus, DecisionAction, RiskLevel};
 use magpie_contracts::domain::{ChatToolCall, ChatTurnRecord};
 use magpie_contracts::honesty::SessionPhase;
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::risk::classify_command_risk;
+use crate::scale_workflow::{sync_workflow_run_gate_counters, verify_workflow_run_gates};
 use crate::server::{
     broadcast_local_snapshot_from, get_cached_or_fresh_agents, get_cached_or_fresh_sessions,
     get_cached_or_fresh_sessions_with_remote, now_ms, perform_send_message, AppState,
 };
-use crate::storage::{GatewayToolInvocationRecord, Storage};
+use crate::storage::{
+    GatewayClientRecord, GatewayToolInvocationRecord, Storage, WorkflowEvidenceRecord,
+};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 const GATEWAY_POLICY_KV_KEY: &str = "mcp_gateway_policy_v1";
@@ -78,6 +83,231 @@ impl PermissionLevel {
             max_level
         }
     }
+}
+
+/// Curated MCP tool exposure profile for external Agent clients (MVP-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolProfile {
+    #[default]
+    All,
+    Core,
+    Coding,
+    Ops,
+    Workflows,
+}
+
+impl ToolProfile {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Core => "core",
+            Self::Coding => "coding",
+            Self::Ops => "ops",
+            Self::Workflows => "workflows",
+        }
+    }
+
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "all" => Some(Self::All),
+            "core" => Some(Self::Core),
+            "coding" => Some(Self::Coding),
+            "ops" => Some(Self::Ops),
+            "workflows" | "workflow" => Some(Self::Workflows),
+            _ => None,
+        }
+    }
+
+    pub fn allows_tool(self, tool_name: &str) -> bool {
+        let is_core = matches!(
+            tool_name,
+            "maple_status"
+                | "maple_list_devices"
+                | "maple_list_sessions"
+                | "maple_list_agents"
+                | "maple_permission"
+                | "maple_get_invocation"
+                | "maple_list_skills"
+                | "maple_list_workflows"
+                | "maple_workflow_list"
+                | "maple_workflow_verify_gates"
+        );
+        match self {
+            Self::All => true,
+            Self::Core => is_core,
+            Self::Coding => {
+                is_core
+                    || matches!(
+                        tool_name,
+                        "maple_read_file"
+                            | "maple_list_dir"
+                            | "maple_write_file"
+                            | "maple_run_command"
+                            | "maple_send_session_prompt"
+                            | "maple_workflow_record_evidence"
+                    )
+            }
+            Self::Ops => {
+                is_core
+                    || matches!(
+                        tool_name,
+                        "maple_read_file"
+                            | "maple_list_dir"
+                            | "maple_run_command"
+                            | "maple_send_session_prompt"
+                            | "maple_dispatch_device_task"
+                            | "maple_launch_workflow"
+                            | "maple_workflow_record_evidence"
+                    )
+            }
+            Self::Workflows => matches!(
+                tool_name,
+                "maple_status"
+                    | "maple_permission"
+                    | "maple_get_invocation"
+                    | "maple_list_skills"
+                    | "maple_list_workflows"
+                    | "maple_launch_workflow"
+                    | "maple_workflow_list"
+                    | "maple_workflow_verify_gates"
+                    | "maple_workflow_record_evidence"
+            ),
+        }
+    }
+}
+
+/// Authenticated principal injected into Axum request extensions by `require_bearer_auth`.
+#[derive(Debug, Clone)]
+pub enum ResolvedMcpPrincipal {
+    HostAdmin,
+    ScopedClient(GatewayClientRecord),
+}
+
+impl ResolvedMcpPrincipal {
+    pub fn client_id_label(&self) -> Option<String> {
+        match self {
+            Self::HostAdmin => None,
+            Self::ScopedClient(c) => Some(format!("gwclient:{}:{}", c.client_id, c.name)),
+        }
+    }
+
+    pub fn is_scoped(&self) -> bool {
+        matches!(self, Self::ScopedClient(_))
+    }
+
+    pub fn scoped_workspaces(&self) -> Vec<String> {
+        match self {
+            Self::HostAdmin => Vec::new(),
+            Self::ScopedClient(c) => normalize_workspace_roots(c.allowed_workspaces.clone()),
+        }
+    }
+
+    /// Computes effective permission ceiling: `min(host_policy, client_policy)`, and disables
+    /// in-chat host permission mutation for external scoped clients.
+    pub fn effective_policy(&self, host_policy: &GatewayPolicy) -> GatewayPolicy {
+        match self {
+            Self::HostAdmin => host_policy.clone(),
+            Self::ScopedClient(c) => {
+                let c_max =
+                    PermissionLevel::parse_str(&c.max_level).unwrap_or(PermissionLevel::Readonly);
+                let c_active = PermissionLevel::parse_str(&c.active_level)
+                    .unwrap_or(PermissionLevel::Readonly)
+                    .clamp(c_max);
+                let eff_max = host_policy.max_level.clamp(c_max);
+                let eff_active = host_policy.active_level.clamp(c_active).clamp(eff_max);
+                GatewayPolicy {
+                    enabled: host_policy.enabled && !c.revoked,
+                    active_level: eff_active,
+                    max_level: eff_max,
+                    allow_in_chat_switch: false,
+                    auto_approve_low_risk: host_policy.auto_approve_low_risk,
+                    workspace_roots: host_policy.workspace_roots.clone(),
+                    updated_at: host_policy.updated_at.max(c.updated_at),
+                }
+            }
+        }
+    }
+
+    pub fn allows_tool(&self, tool_name: &str) -> Result<(), GatewayCallError> {
+        let Self::ScopedClient(c) = self else {
+            return Ok(());
+        };
+        if c.disabled_tools
+            .iter()
+            .any(|d| d.trim().eq_ignore_ascii_case(tool_name))
+        {
+            return Err(GatewayCallError::new(
+                StatusCode::FORBIDDEN,
+                "TOOL_DISABLED_FOR_CLIENT",
+                format!("Tool `{tool_name}` is explicitly disabled for client `{}`", c.name),
+            ));
+        }
+        let profile = ToolProfile::parse_str(&c.tool_profile).unwrap_or(ToolProfile::Core);
+        if !profile.allows_tool(tool_name) {
+            return Err(GatewayCallError::new(
+                StatusCode::FORBIDDEN,
+                "TOOL_OUTSIDE_PROFILE",
+                format!(
+                    "Tool `{tool_name}` is outside client `{}` toolProfile `{}`",
+                    c.name,
+                    profile.as_str()
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub fn hash_gateway_token(raw_token: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(raw_token.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+/// Generates a high-entropy scoped bearer token (`maple_gw_<48-hex>`), its SHA-256 hash,
+/// and a safe display prefix. Plaintext is returned to the caller once and never stored.
+pub fn generate_scoped_gateway_token() -> (String, String, String) {
+    let mut bytes = [0u8; 24];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let raw = format!("maple_gw_{}", hex::encode(bytes));
+    let hash = hash_gateway_token(&raw);
+    let prefix = raw.chars().take(16).collect();
+    (raw, hash, prefix)
+}
+
+/// Authenticates an external scoped bearer token against SQLite `gateway_clients`.
+pub fn authenticate_scoped_gateway_token(
+    storage: &Storage,
+    raw_token: &str,
+) -> Result<Option<GatewayClientRecord>, (&'static str, String)> {
+    let trimmed = raw_token.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let hash = hash_gateway_token(trimmed);
+    let found = storage
+        .find_gateway_client_by_token_hash(&hash)
+        .map_err(|e| ("STORAGE_ERROR", e))?;
+    let Some(client) = found else {
+        return Ok(None);
+    };
+    if client.revoked {
+        return Err((
+            "TOKEN_REVOKED",
+            format!("Scoped gateway client `{}` has been revoked", client.name),
+        ));
+    }
+    if let Some(exp) = client.expires_at {
+        if now_ms() > exp {
+            return Err((
+                "TOKEN_EXPIRED",
+                format!("Scoped gateway client `{}` token has expired", client.name),
+            ));
+        }
+    }
+    let _ = storage.touch_gateway_client_usage(&client.client_id);
+    Ok(Some(client))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -540,6 +770,50 @@ pub fn builtin_tool_specs() -> Vec<GatewayToolSpec> {
                 }
             }),
         },
+        GatewayToolSpec {
+            name: "maple_workflow_list".to_string(),
+            description: "List persisted multi-stage SCALE workflow runs with gate pass counters and current status.".to_string(),
+            required_level: PermissionLevel::Readonly,
+            default_risk: RiskLevel::Low,
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+                }
+            }),
+        },
+        GatewayToolSpec {
+            name: "maple_workflow_verify_gates".to_string(),
+            description: "Evaluate all required SCALE governance evidence gates (G0-G23) for a persisted workflow runId.".to_string(),
+            required_level: PermissionLevel::Readonly,
+            default_risk: RiskLevel::Low,
+            input_schema: json!({
+                "type": "object",
+                "required": ["runId"],
+                "properties": {
+                    "runId": { "type": "string" }
+                }
+            }),
+        },
+        GatewayToolSpec {
+            name: "maple_workflow_record_evidence".to_string(),
+            description: "Record structured SCALE gate evidence for a workflow runId and recompute gate pass counters.".to_string(),
+            required_level: PermissionLevel::WorkspaceWrite,
+            default_risk: RiskLevel::Low,
+            input_schema: json!({
+                "type": "object",
+                "required": ["runId", "gate", "passed", "summary"],
+                "properties": {
+                    "runId": { "type": "string" },
+                    "workflowId": { "type": "string" },
+                    "gate": { "type": "string" },
+                    "passed": { "type": "boolean" },
+                    "status": { "type": "string" },
+                    "summary": { "type": "string" },
+                    "details": { "type": "object" }
+                }
+            }),
+        },
     ]
 }
 
@@ -735,15 +1009,26 @@ fn resolve_and_enforce_path(
 }
 
 pub fn list_gateway_tools(policy: &GatewayPolicy, include_blocked: bool) -> Vec<GatewayToolDescriptor> {
+    list_gateway_tools_for_principal(policy, &ResolvedMcpPrincipal::HostAdmin, include_blocked)
+}
+
+pub fn list_gateway_tools_for_principal(
+    host_policy: &GatewayPolicy,
+    principal: &ResolvedMcpPrincipal,
+    include_blocked: bool,
+) -> Vec<GatewayToolDescriptor> {
+    let eff = principal.effective_policy(host_policy);
     builtin_tool_specs()
         .into_iter()
         .filter_map(|spec| {
-            let allowed_now = policy.active_level.rank() >= spec.required_level.rank();
+            let level_ok = eff.active_level.rank() >= spec.required_level.rank();
+            let principal_ok = principal.allows_tool(&spec.name).is_ok();
+            let allowed_now = eff.enabled && level_ok && principal_ok;
             if !include_blocked && !allowed_now {
                 return None;
             }
             let requires_approval =
-                spec.default_risk != RiskLevel::Low || !policy.auto_approve_low_risk;
+                spec.default_risk != RiskLevel::Low || !eff.auto_approve_low_risk;
             Some(GatewayToolDescriptor {
                 name: spec.name,
                 description: spec.description,
@@ -762,8 +1047,14 @@ pub async fn build_gateway_status(state: &AppState) -> Value {
     let visible_tools = list_gateway_tools(&policy, false);
     let pending_asks = state.storage.list_pending_asks().unwrap_or_default().len();
     let sessions = get_cached_or_fresh_sessions_with_remote(state, false).await;
+    let clients = state.storage.list_gateway_clients().unwrap_or_default();
+    let now = now_ms();
+    let active_clients = clients
+        .iter()
+        .filter(|c| !c.revoked && c.expires_at.is_none_or(|e| now <= e))
+        .count();
     json!({
-        "at": now_ms(),
+        "at": now,
         "enabled": policy.enabled,
         "mode": "native-builtin",
         "protocolVersion": MCP_PROTOCOL_VERSION,
@@ -772,6 +1063,8 @@ pub async fn build_gateway_status(state: &AppState) -> Value {
         "hostName": state.config.host_name,
         "policy": policy,
         "activeMcpSessions": state.mcp_gateway.active_session_count(),
+        "scopedClientsCount": clients.len(),
+        "activeScopedClientsCount": active_clients,
         "exposedToolCount": visible_tools.len(),
         "totalBuiltinTools": builtin_tool_specs().len(),
         "activeSessionsCount": sessions.len(),
@@ -1434,6 +1727,153 @@ async fn execute_native_tool(
             }
             Ok(serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".to_string()))
         }
+        "maple_workflow_list" => {
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(30)
+                .clamp(1, 200) as usize;
+            let runs = state
+                .storage
+                .list_workflow_runs(limit)
+                .map_err(|e| GatewayCallError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE_ERROR", e))?;
+            let out = json!({
+                "ok": true,
+                "count": runs.len(),
+                "runs": runs,
+            });
+            Ok(serde_json::to_string_pretty(&out).unwrap_or_else(|_| out.to_string()))
+        }
+        "maple_workflow_verify_gates" => {
+            let run_id = args
+                .get("runId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_ARGUMENTS",
+                        "runId is required",
+                    )
+                })?;
+            let (run, verification) = verify_workflow_run_gates(state, run_id).map_err(|e| {
+                if e.starts_with("WORKFLOW_RUN_NOT_FOUND") {
+                    GatewayCallError::new(StatusCode::NOT_FOUND, "WORKFLOW_RUN_NOT_FOUND", e)
+                } else {
+                    GatewayCallError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE_ERROR", e)
+                }
+            })?;
+            let out = json!({
+                "ok": true,
+                "run": run,
+                "verification": verification,
+            });
+            Ok(serde_json::to_string_pretty(&out).unwrap_or_else(|_| out.to_string()))
+        }
+        "maple_workflow_record_evidence" => {
+            let run_id = args
+                .get("runId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_ARGUMENTS",
+                        "runId is required",
+                    )
+                })?;
+            let gate = args
+                .get("gate")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_ARGUMENTS",
+                        "gate is required",
+                    )
+                })?;
+            let passed = args
+                .get("passed")
+                .and_then(|v| v.as_bool())
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_ARGUMENTS",
+                        "passed (boolean) is required",
+                    )
+                })?;
+            let summary = args
+                .get("summary")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    GatewayCallError::new(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_ARGUMENTS",
+                        "summary is required",
+                    )
+                })?;
+            let status = args
+                .get("status")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(if passed { "passed" } else { "failed" })
+                .to_string();
+            let workflow_id = args
+                .get("workflowId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| {
+                    state
+                        .storage
+                        .get_workflow_run(run_id)
+                        .ok()
+                        .flatten()
+                        .map(|r| r.workflow_id)
+                });
+            let details_json = args
+                .get("details")
+                .and_then(|v| serde_json::to_string(v).ok());
+
+            let rec = WorkflowEvidenceRecord {
+                id: format!("ev_mcp_{}", Uuid::new_v4().simple()),
+                run_id: Some(run_id.to_string()),
+                workflow_id,
+                source: "mcp-gateway".to_string(),
+                gate: gate.to_string(),
+                status,
+                passed,
+                summary: summary.to_string(),
+                details_json,
+                created_at: now_ms(),
+            };
+            state
+                .storage
+                .insert_workflow_evidence(&rec)
+                .map_err(|e| GatewayCallError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE_ERROR", e))?;
+            let _ = sync_workflow_run_gate_counters(state, run_id);
+            let verification = verify_workflow_run_gates(state, run_id).ok().map(|(_, v)| v);
+            state.event_bus.publish_with_meta(
+                "workflows",
+                Some(&rec.id),
+                json!({ "action": "evidence-recorded", "evidence": rec }),
+                None,
+            );
+            let out = json!({
+                "ok": true,
+                "evidence": rec,
+                "verification": verification,
+            });
+            Ok(serde_json::to_string_pretty(&out).unwrap_or_else(|_| out.to_string()))
+        }
         other => Err(GatewayCallError::new(
             StatusCode::NOT_FOUND,
             "UNKNOWN_TOOL",
@@ -1493,6 +1933,16 @@ pub async fn invoke_gateway_tool(
     state: &AppState,
     req: GatewayToolCallRequest,
 ) -> Result<GatewayToolCallOutcome, GatewayCallError> {
+    invoke_gateway_tool_for_principal(state, req, &ResolvedMcpPrincipal::HostAdmin).await
+}
+
+/// Principal-aware invocation enforcing host ceiling + per-client ceiling, ToolProfile,
+/// disabled_tools, per-client workspace containment, and monotonic ApprovalAsk gating.
+pub async fn invoke_gateway_tool_for_principal(
+    state: &AppState,
+    req: GatewayToolCallRequest,
+    principal: &ResolvedMcpPrincipal,
+) -> Result<GatewayToolCallOutcome, GatewayCallError> {
     let tool_name = req.tool_name.trim().to_string();
     if tool_name.is_empty() {
         return Err(GatewayCallError::new(
@@ -1502,8 +1952,8 @@ pub async fn invoke_gateway_tool(
         ));
     }
 
-    let policy = load_gateway_policy(&state.storage);
-    if !policy.enabled {
+    let host_policy = load_gateway_policy(&state.storage);
+    if !host_policy.enabled {
         return Err(GatewayCallError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "GATEWAY_DISABLED",
@@ -1519,12 +1969,16 @@ pub async fn invoke_gateway_tool(
         )
     })?;
 
+    // Enforce client-level ToolProfile & disabled_tools before level checks
+    principal.allows_tool(&spec.name)?;
+
+    let policy = principal.effective_policy(&host_policy);
     if policy.active_level.rank() < spec.required_level.rank() {
         return Err(GatewayCallError::new(
             StatusCode::FORBIDDEN,
             "PERMISSION_DENIED",
             format!(
-                "Tool `{}` requires `{}` permission, but active level is `{}` (maxLevel `{}`)",
+                "Tool `{}` requires `{}` permission, but effective level is `{}` (maxLevel `{}`)",
                 spec.name,
                 spec.required_level.as_str(),
                 policy.active_level.as_str(),
@@ -1539,19 +1993,56 @@ pub async fn invoke_gateway_tool(
         json!({})
     };
 
+    let scoped_roots = principal.scoped_workspaces();
+    let enforce_scoped_path = |resolved: &Path| -> Result<(), GatewayCallError> {
+        if scoped_roots.is_empty() {
+            return Ok(());
+        }
+        let ok = scoped_roots.iter().any(|root_str| {
+            let root = PathBuf::from(root_str);
+            let root_canon = fs::canonicalize(&root).unwrap_or(root);
+            path_is_inside(resolved, &root_canon)
+        });
+        if !ok {
+            return Err(GatewayCallError::new(
+                StatusCode::FORBIDDEN,
+                "WORKSPACE_BOUNDARY_DENIED",
+                format!(
+                    "Path `{}` is outside scoped client allowedWorkspaces",
+                    resolved.display()
+                ),
+            ));
+        }
+        Ok(())
+    };
+
     // Pre-validate workspace containment BEFORE raising any approval ask
     if matches!(
         spec.name.as_str(),
         "maple_read_file" | "maple_list_dir" | "maple_write_file"
     ) {
         if let Some(p) = args_val.get("path").and_then(|v| v.as_str()) {
-            let _ = resolve_and_enforce_path(state, &policy, p)?;
+            let resolved = resolve_and_enforce_path(state, &policy, p)?;
+            enforce_scoped_path(&resolved)?;
         }
     } else if spec.name == "maple_run_command" {
         if let Some(cwd) = args_val.get("cwd").and_then(|v| v.as_str()) {
             if !cwd.trim().is_empty() {
-                let _ = resolve_and_enforce_path(state, &policy, cwd)?;
+                let resolved = resolve_and_enforce_path(state, &policy, cwd)?;
+                enforce_scoped_path(&resolved)?;
+            } else if !scoped_roots.is_empty() {
+                return Err(GatewayCallError::new(
+                    StatusCode::FORBIDDEN,
+                    "WORKSPACE_BOUNDARY_DENIED",
+                    "Scoped client with allowedWorkspaces must specify explicit cwd inside boundary",
+                ));
             }
+        } else if !scoped_roots.is_empty() {
+            return Err(GatewayCallError::new(
+                StatusCode::FORBIDDEN,
+                "WORKSPACE_BOUNDARY_DENIED",
+                "Scoped client with allowedWorkspaces must specify explicit cwd inside boundary",
+            ));
         }
     }
 
@@ -1616,11 +2107,13 @@ pub async fn invoke_gateway_tool(
         .as_ref()
         .map(|_| format!("turn_{}", Uuid::new_v4().simple()));
 
+    let effective_client_id = principal.client_id_label().or(req.client_id);
+
     if !requires_approval {
         let mut rec = GatewayToolInvocationRecord {
             id: inv_id,
             session_id,
-            client_id: req.client_id,
+            client_id: effective_client_id,
             tool_name: spec.name.clone(),
             args_json,
             required_level: spec.required_level.as_str().to_string(),
@@ -1729,7 +2222,7 @@ pub async fn invoke_gateway_tool(
     let rec = GatewayToolInvocationRecord {
         id: inv_id,
         session_id: session_id.clone(),
-        client_id: req.client_id,
+        client_id: effective_client_id,
         tool_name: spec.name,
         args_json,
         required_level: spec.required_level.as_str().to_string(),
@@ -1972,5 +2465,71 @@ mod tests {
             ),
             RiskLevel::Low
         );
+    }
+
+    #[test]
+    fn tool_profile_and_scoped_principal_ceiling_and_disabled_tools_enforced() {
+        assert!(ToolProfile::Workflows.allows_tool("maple_workflow_list"));
+        assert!(ToolProfile::Workflows.allows_tool("maple_workflow_verify_gates"));
+        assert!(ToolProfile::Workflows.allows_tool("maple_workflow_record_evidence"));
+        assert!(!ToolProfile::Workflows.allows_tool("maple_run_command"));
+
+        assert!(ToolProfile::Coding.allows_tool("maple_read_file"));
+        assert!(!ToolProfile::Coding.allows_tool("maple_dispatch_device_task"));
+
+        let host_policy = GatewayPolicy {
+            enabled: true,
+            active_level: PermissionLevel::Execute,
+            max_level: PermissionLevel::Full,
+            allow_in_chat_switch: true,
+            auto_approve_low_risk: true,
+            workspace_roots: Vec::new(),
+            updated_at: 1,
+        };
+        let client = GatewayClientRecord {
+            client_id: "gwc_1".to_string(),
+            name: "Cursor Agent".to_string(),
+            token_prefix: "maple_gw_1234567".to_string(),
+            max_level: "workspace_write".to_string(),
+            active_level: "full".to_string(),
+            tool_profile: "coding".to_string(),
+            allowed_workspaces: vec!["/repo/a".to_string()],
+            disabled_tools: vec!["maple_write_file".to_string()],
+            revoked: false,
+            expires_at: None,
+            last_used_at: None,
+            request_count: 0,
+            created_at: 1,
+            updated_at: 1,
+        };
+        let principal = ResolvedMcpPrincipal::ScopedClient(client);
+        let eff = principal.effective_policy(&host_policy);
+        assert_eq!(eff.max_level, PermissionLevel::WorkspaceWrite);
+        assert_eq!(eff.active_level, PermissionLevel::WorkspaceWrite);
+        assert!(!eff.allow_in_chat_switch);
+
+        assert!(principal.allows_tool("maple_read_file").is_ok());
+        assert_eq!(
+            principal.allows_tool("maple_write_file").unwrap_err().code,
+            "TOOL_DISABLED_FOR_CLIENT"
+        );
+        assert_eq!(
+            principal.allows_tool("maple_dispatch_device_task").unwrap_err().code,
+            "TOOL_OUTSIDE_PROFILE"
+        );
+
+        let visible = list_gateway_tools_for_principal(&host_policy, &principal, false);
+        assert!(visible.iter().any(|t| t.name == "maple_read_file"));
+        assert!(visible.iter().any(|t| t.name == "maple_workflow_verify_gates"));
+        assert!(!visible.iter().any(|t| t.name == "maple_write_file"));
+        assert!(!visible.iter().any(|t| t.name == "maple_run_command"));
+
+        let (tok1, hash1, pref1) = generate_scoped_gateway_token();
+        let (tok2, hash2, _) = generate_scoped_gateway_token();
+        assert!(tok1.starts_with("maple_gw_"));
+        assert!(pref1.starts_with("maple_gw_"));
+        assert_ne!(tok1, tok2);
+        assert_eq!(hash1, hash_gateway_token(&tok1));
+        assert_ne!(hash1, hash2);
     }
 }
