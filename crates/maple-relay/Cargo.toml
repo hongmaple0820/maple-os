@@ -1,0 +1,22 @@
+[package]
+name = "maple-relay"
+description = "Stateless zero-trust E2EE WebSocket relay for MapleOS cross-NAT, mobile, and WeChat MiniProgram connectivity."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+magpie-mesh = { path = "../magpie-mesh" }
+
+[dev-dependencies]
+magpie-contracts = { path = "../magpie-contracts" }
+tokio-tungstenite.workspace = true
+uuid.workspace = true

@@ -2606,6 +2606,7 @@ dependencies = [
  "qrcode",
  "rand 0.8.8",
  "rcgen",
+ "ring",
  "rustls",
  "rustls-pki-types",
  "serde",
@@ -2706,6 +2707,22 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "maple-relay"
+version = "3.0.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "futures-util",
+ "magpie-contracts",
+ "magpie-mesh",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.26.2",
  "uuid",
 ]
 

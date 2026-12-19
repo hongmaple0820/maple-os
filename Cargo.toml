@@ -11,6 +11,7 @@ members = [
   "crates/magpie-pets",
   "crates/magpie-intel",
   "crates/magpie-mesh",
+  "crates/maple-relay",
   "crates/magpie-wearable",
   "crates/magpie-workbench",
   "crates/magpie-im",
@@ -42,6 +43,7 @@ futures-util = "0.3"
 tokio-stream = { version = "0.1", features = ["sync"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 ed25519-dalek = { version = "2", features = ["rand_core"] }
+ring = "0.17"
 rcgen = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-pki-types = "1"

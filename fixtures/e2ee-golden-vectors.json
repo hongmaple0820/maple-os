@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "cipherSuite": "X25519 + Ed25519 + HKDF-SHA256 + AES-256-GCM",
+  "hostEd25519PubHex": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "expectedMailboxId": "GC0t8XWFFG4E3q2-DJYt9lKWNAQuY0QzCWIhzdfG1GI",
+  "sharedSecretHex": "11223344556677889900aabbccddeeff00112233445566778899aabbccddeeff",
+  "nonceCHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+  "nonceHHex": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+  "sessionId": "rs_golden_v1_0001",
+  "clientEnvId": "mob_android_golden",
+  "hostEnvId": "env_pc_golden",
+  "expectedKeyC2hHex": "a34f209141db6f6c1a2019ce116cbd9f8961fab6b4109e7b1548b98b0b7a80fb",
+  "expectedKeyH2cHex": "a9afc9b049d6a6fee59048c17841c1eebbce72087342feab74a261ede4e663c0",
+  "c2h": {
+    "seq": 1,
+    "aadUtf8": "v1|rs_golden_v1_0001|mob_android_golden|env_pc_golden|1",
+    "plaintextUtf8": "{\"type\":\"ping\",\"ts\":1797600000}",
+    "expectedNonceB64": "QzJIAQAAAAAAAAAB",
+    "expectedCiphertextB64": "Jem71H+kYVnsyqHDCCmGDbQMwQDMwGSBBUQAMamapv0rKnc1iaoPQtYGEexn3sg="
+  },
+  "h2c": {
+    "seq": 1,
+    "aadUtf8": "v1|rs_golden_v1_0001|env_pc_golden|mob_android_golden|1",
+    "plaintextUtf8": "{\"type\":\"pong\",\"ts\":1797600001}",
+    "expectedNonceB64": "SDJDAQAAAAAAAAAB",
+    "expectedCiphertextB64": "4BPz1ls5BsQ8GO4dohPVz/anKGFM7Fq0B/UnxS90ibL0cha6cjXAwbhe5sAhrrc="
+  }
+}

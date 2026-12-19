@@ -1,0 +1,66 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application>
+        <service
+            android:name="top.hongmaple.magpiedeck.MagpieKeepAliveService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name="top.hongmaple.magpiedeck.companion.MapleAccessibilityService"
+            android:exported="false"
+            android:label="MapleOS Companion Control"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/maple_accessibility_config" />
+        </service>
+
+        <service
+            android:name="top.hongmaple.magpiedeck.companion.MapleNotificationListener"
+            android:exported="false"
+            android:label="MapleOS Companion Notifications"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name="top.hongmaple.magpiedeck.companion.MobileHudOverlayService"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
+            android:name="top.hongmaple.magpiedeck.QuickReplyReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="top.hongmaple.magpiedeck.ACTION_QUICK_REPLY" />
+                <action android:name="top.hongmaple.magpiedeck.ACTION_DENY" />
+                <action android:name="top.hongmaple.magpiedeck.ACTION_ALLOW_ONCE" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

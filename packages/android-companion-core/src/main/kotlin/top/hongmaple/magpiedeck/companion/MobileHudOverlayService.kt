@@ -23,7 +23,6 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
-import top.hongmaple.magpiedeck.MainActivity
 import kotlin.math.abs
 
 /**
@@ -49,6 +48,7 @@ class MobileHudOverlayService : Service() {
         const val EXTRA_BUBBLE = "bubble"
         const val EXTRA_AUTO_EDGE_HIDE = "auto_edge_hide"
         const val EXTRA_INITIAL_TAB = "initial_tab"
+        const val EXTRA_URGENT_ASK_ID = "urgent_ask_id"
 
         const val TAB_COCKPIT = 0
         const val TAB_APPROVALS = 1
@@ -219,11 +219,14 @@ class MobileHudOverlayService : Service() {
         else -> TAB_COCKPIT
     }
 
-    private fun openMainApp(tabIndex: Int = resolveTargetTab()) {
-        val openApp = Intent(this, MainActivity::class.java).apply {
+    private fun openMainApp(tabIndex: Int = resolveTargetTab(), urgentAskId: String? = null) {
+        val openApp = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_INITIAL_TAB, tabIndex)
-        }
+            if (!urgentAskId.isNullOrBlank()) {
+                putExtra(EXTRA_URGENT_ASK_ID, urgentAskId)
+            }
+        } ?: return
         runCatching { startActivity(openApp) }
     }
 

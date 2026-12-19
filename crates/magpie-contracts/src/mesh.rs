@@ -9,6 +9,7 @@ pub const MAX_WEARABLE_FRAME_BYTES: usize = 512;
 pub enum MeshRouteType {
     Tailscale,
     Mdns,
+    Relay,
     Custom,
 }
 
@@ -37,6 +38,18 @@ pub struct MeshPeer {
     pub created_at: u64,
 }
 
+/// Zero-trust E2EE public relay hint embedded in QR pairing payload (optional).
+/// The relay server never possesses session keys and only blind-forwards AEAD envelopes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayHint {
+    pub url: String,
+    pub mailbox_id: String,
+    pub host_x25519_pub_hex: String,
+    pub relay_token: String,
+    pub lease_expires_at: u64,
+}
+
 /// QR pairing payload placed exclusively in URL fragment (`#pair=...`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +61,8 @@ pub struct PairingPayload {
     pub routes: Vec<MeshRoute>,
     pub one_time_secret: String,
     pub expires_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<RelayHint>,
 }
 
 /// Validates that remote mesh URLs never downgrade to plaintext `http://` or `ws://`.

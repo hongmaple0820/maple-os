@@ -10,7 +10,7 @@ use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use magpie_contracts::approvals::{ApprovalAsk, AskStatus, DecisionAction, DecisionChannel, DecisionError};
 use magpie_contracts::honesty::UnifiedSession;
-use magpie_contracts::mesh::{MeshPeer, PairingPayload};
+use magpie_contracts::mesh::{MeshPeer, MeshRoute, MeshRouteType, PairingPayload, RelayHint};
 use magpie_contracts::plugin::PluginPermission;
 use magpie_plugin_host::{builtin_manifest, BuiltinModulePlugin};
 use rand::rngs::OsRng;
@@ -354,14 +354,43 @@ impl MeshNode {
             guard.insert(secret.clone(), ActiveSecret { expires_at });
         }
 
+        let mut routes = report.routes;
+        let relay = std::env::var("MAPLE_RELAY_URL")
+            .ok()
+            .map(|u| u.trim().to_string())
+            .filter(|u| u.starts_with("wss://"))
+            .map(|url| {
+                let mailbox_id = crate::e2ee::compute_mailbox_id(&self.identity.public_key_hex);
+                let relay_token = std::env::var("MAPLE_RELAY_TOKEN")
+                    .ok()
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| secret.clone());
+                if !routes.iter().any(|r| r.url == url) {
+                    routes.push(MeshRoute {
+                        route_type: MeshRouteType::Relay,
+                        url: url.clone(),
+                        latency_ms: None,
+                    });
+                }
+                RelayHint {
+                    url,
+                    mailbox_id,
+                    host_x25519_pub_hex: String::new(),
+                    relay_token,
+                    lease_expires_at: expires_at,
+                }
+            });
+
         let payload = PairingPayload {
             environment_id: self.identity.environment_id.clone(),
             host_label: self.host_label.clone(),
             public_key_hex: self.identity.public_key_hex.clone(),
             tls_pin_sha256: self.identity.tls_pin_sha256.clone(),
-            routes: report.routes,
+            routes,
             one_time_secret: secret,
             expires_at,
+            relay,
         };
         let uri = encode_pairing_uri(&payload)?;
         let qr_svg = render_pairing_qr_svg(&uri)?;

@@ -301,7 +301,7 @@ export interface PetStageState {
 }
 
 export interface MeshRouteItem {
-  type: "tailscale" | "mdns" | "custom";
+  type: "tailscale" | "mdns" | "relay" | "custom";
   url: string;
   latencyMs?: number;
 }
