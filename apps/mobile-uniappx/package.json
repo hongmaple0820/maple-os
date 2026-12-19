@@ -6,6 +6,11 @@
   "description": "MapleOS UniApp X multi-target mobile & WeChat MiniProgram client (iOS Frosted Glass, E2EE Relay, Dynamic Island HUD, Non-ADB Android Companion & Wearable Bridge)",
   "scripts": {
     "sync:aar": "node ../../scripts/sync-android-companion-aar.mjs",
-    "verify": "node scripts/verify-scaffold.mjs"
+    "verify": "node scripts/verify-scaffold.mjs && node scripts/verify-mp-weixin-crypto.mjs"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.1",
+    "@noble/hashes": "^2.5.1"
   }
 }

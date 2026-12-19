@@ -4,5 +4,6 @@
   "dependencies": [
     "com.squareup.okhttp3:okhttp:4.12.0",
     "org.bouncycastle:bcprov-jdk18on:1.78.1"
-  ]
+  ],
+  "sharedPluginLibs": "Consumes top.hongmaple.magpiedeck.crypto.{MapleMeshCrypto,PinnedWssClient} from android-companion-core-release.aar provided by uni_modules/maple-companion-native."
 }

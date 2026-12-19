@@ -112,6 +112,26 @@ const meshContracts = readFileSync(join(appRoot, "contracts", "mesh.uts"), "utf8
 assert.ok(meshContracts.includes("?pair="), "contracts/mesh.uts must reject query-string ?pair= secrets");
 assert.ok(meshContracts.includes("wss://"), "contracts/mesh.uts must enforce wss:// routes");
 
+// 6. Verify Android & WeChat MiniProgram crypto bridges have real implementations (zero stub errors)
+const androidCryptoUts = readFileSync(
+  join(appRoot, "uni_modules", "maple-mesh-crypto", "utssdk", "app-android", "index.uts"),
+  "utf8"
+);
+assert.ok(androidCryptoUts.includes("top.hongmaple.magpiedeck.crypto.MapleMeshCrypto"));
+assert.ok(androidCryptoUts.includes("top.hongmaple.magpiedeck.crypto.PinnedWssClient"));
+assert.ok(!androidCryptoUts.includes("REQUIRES_BOUNCYCASTLE_LINK"), "Android crypto bridge must not contain stub throws");
+
+const wxCryptoUts = readFileSync(
+  join(appRoot, "uni_modules", "maple-mesh-crypto", "utssdk", "mp-weixin", "index.uts"),
+  "utf8"
+);
+assert.ok(wxCryptoUts.includes("./crypto-core.mjs"));
+assert.ok(!wxCryptoUts.includes("NOBLE_CRYPTO_BUNDLE_REQUIRED"), "WeChat crypto bridge must not contain stub throws");
+assert.ok(
+  existsSync(join(appRoot, "uni_modules", "maple-mesh-crypto", "utssdk", "mp-weixin", "crypto-core.mjs")),
+  "Missing mp-weixin crypto-core.mjs"
+);
+
 const golden = JSON.parse(readFileSync(join(repoRoot, "fixtures", "e2ee-golden-vectors.json"), "utf8"));
 assert.equal(golden.version, 1);
 

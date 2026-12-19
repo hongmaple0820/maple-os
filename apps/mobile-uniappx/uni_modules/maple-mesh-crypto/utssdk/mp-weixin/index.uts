@@ -1,9 +1,21 @@
 /**
  * WeChat MiniProgram Crypto & WSS Relay Bridge (`maple-mesh-crypto`).
- * Enforces CA-verified `wss://` Relay transport via `uni.connectSocket` (wrapping `wx.connectSocket`).
- * JS crypto primitives are designed to plug in `@noble/curves`, `@noble/hashes`, and `@noble/ciphers`
- * verified against `fixtures/e2ee-golden-vectors.json`.
+ * - Crypto: pure-JS `@noble/curves` + `@noble/hashes` + `@noble/ciphers` via `./crypto-core.mjs`
+ *   (byte-for-byte verified against Rust `crates/magpie-mesh/src/e2ee.rs` and `fixtures/e2ee-golden-vectors.json`).
+ * - Transport: enforces CA-verified `wss://` Relay via `uni.connectSocket` (wrapping `wx.connectSocket`).
  */
+
+import {
+  aes256GcmOpen as coreAes256GcmOpen,
+  aes256GcmSeal as coreAes256GcmSeal,
+  computeMailboxId as coreComputeMailboxId,
+  decodeBase64UrlUtf8 as coreDecodeBase64UrlUtf8,
+  hkdfSha256DeriveKeys as coreHkdfSha256DeriveKeys,
+  signEd25519 as coreSignEd25519,
+  verifyEd25519 as coreVerifyEd25519,
+  x25519GenerateKeyPair as coreX25519GenerateKeyPair,
+  x25519SharedSecret as coreX25519SharedSecret
+} from "./crypto-core.mjs"
 
 import {
   type DerivedE2eeKeys,
@@ -13,39 +25,54 @@ import {
 } from "../interface.uts"
 
 export function decodeBase64UrlUtf8(b64url: string): string {
-  const padded = b64url.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b64url.length + 3) % 4)
-  const buf = uni.base64ToArrayBuffer(padded)
-  const bytes = new Uint8Array(buf)
-  let out = ""
-  for (let i = 0; i < bytes.length; i++) {
-    out += String.fromCharCode(bytes[i])
-  }
-  return decodeURIComponent(escape(out))
+  return coreDecodeBase64UrlUtf8(b64url)
 }
 
-export function computeMailboxId(_hostEd25519PubHex: string): string {
-  throw new Error("MP_WEIXIN_NOBLE_CRYPTO_BUNDLE_REQUIRED")
+export function computeMailboxId(hostEd25519PubHex: string): string {
+  return coreComputeMailboxId(hostEd25519PubHex)
 }
-export function signEd25519(_seedHex: string, _payloadUtf8: string): string {
-  throw new Error("MP_WEIXIN_NOBLE_CRYPTO_BUNDLE_REQUIRED")
+
+export function signEd25519(seedHex: string, payloadUtf8: string): string {
+  return coreSignEd25519(seedHex, payloadUtf8)
 }
-export function verifyEd25519(_pubHex: string, _payloadUtf8: string, _sigB64: string): boolean {
-  return false
+
+export function verifyEd25519(pubHex: string, payloadUtf8: string, sigB64: string): boolean {
+  return coreVerifyEd25519(pubHex, payloadUtf8, sigB64)
 }
+
 export function x25519GenerateKeyPair(): X25519KeyPairWithNonce {
-  throw new Error("MP_WEIXIN_NOBLE_CRYPTO_BUNDLE_REQUIRED")
+  return coreX25519GenerateKeyPair() as X25519KeyPairWithNonce
 }
-export function x25519SharedSecret(_localPrivHex: string, _peerPubB64: string): string {
-  throw new Error("MP_WEIXIN_NOBLE_CRYPTO_BUNDLE_REQUIRED")
+
+export function x25519SharedSecret(localPrivHex: string, peerPubB64: string): string {
+  return coreX25519SharedSecret(localPrivHex, peerPubB64)
 }
-export function hkdfSha256DeriveKeys(_s: string, _nc: string, _nh: string): DerivedE2eeKeys {
-  throw new Error("MP_WEIXIN_NOBLE_CRYPTO_BUNDLE_REQUIRED")
+
+export function hkdfSha256DeriveKeys(
+  sharedSecretHex: string,
+  nonceCHex: string,
+  nonceHB64: string
+): DerivedE2eeKeys {
+  return coreHkdfSha256DeriveKeys(sharedSecretHex, nonceCHex, nonceHB64) as DerivedE2eeKeys
 }
-export function aes256GcmSeal(_k: string, _n: string, _a: string, _p: string): SealedCiphertext {
-  throw new Error("MP_WEIXIN_NOBLE_CRYPTO_BUNDLE_REQUIRED")
+
+export function aes256GcmSeal(
+  keyHex: string,
+  nonceHex: string,
+  aadUtf8: string,
+  plaintextUtf8: string
+): SealedCiphertext {
+  return coreAes256GcmSeal(keyHex, nonceHex, aadUtf8, plaintextUtf8) as SealedCiphertext
 }
-export function aes256GcmOpen(_k: string, _en: string, _wn: string, _a: string, _c: string): string {
-  throw new Error("MP_WEIXIN_NOBLE_CRYPTO_BUNDLE_REQUIRED")
+
+export function aes256GcmOpen(
+  keyHex: string,
+  expectedNonceHex: string,
+  wireNonceB64: string,
+  aadUtf8: string,
+  ciphertextB64: string
+): string {
+  return coreAes256GcmOpen(keyHex, expectedNonceHex, wireNonceB64, aadUtf8, ciphertextB64)
 }
 
 export function connectPinnedWss(
