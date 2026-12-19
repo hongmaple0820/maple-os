@@ -601,12 +601,119 @@ export interface NewTaskInput {
   deps?: string[];
 }
 
-// --- Phase 3: Smart Bot Studio & Automations ---
+// --- Phase 3 & MVP-2: Smart Bot Studio, Single-Platform Binding, Threads & Automations ---
+
+export type AgentPlatformKind =
+  | "claude_code"
+  | "codex"
+  | "opencode"
+  | "hermes"
+  | "antigravity"
+  | "ollama_tool"
+  | "open_ai_compat"
+  | "mcp_external";
+
+export type WorkspaceIsolationPolicy =
+  | "shared_project_root"
+  | "dedicated_worktree"
+  | "bot_home_sandbox";
+
+export type GroupRoutingMode =
+  | "mention_only"
+  | "mention_or_smart"
+  | "coordinator_first"
+  | "broadcast_all"
+  | "round_robin";
+
+export interface BotAgentBinding {
+  platform: AgentPlatformKind | string;
+  executionHostId: string;
+  providerId?: string | null;
+  defaultModel?: string | null;
+  reasoningEffort?: string | null;
+  permissionCeiling: "readonly" | "workspace_write" | "execute" | "full" | string;
+  isolation: WorkspaceIsolationPolicy | string;
+  enabledSkillIds: string[];
+  enabledMcpServerIds: string[];
+}
+
+export interface GroupMemberSpec {
+  botId: string;
+  hostEnvId: string;
+  roleInGroup: string;
+  worktreeBranch?: string | null;
+  permissionOverride?: string | null;
+  muted: boolean;
+}
+
+export interface GroupThreadRecord {
+  id: string;
+  roomKind: "group" | "dm" | string;
+  roomId: string;
+  title: string;
+  parentThreadId?: string | null;
+  forkFromMessageId?: string | null;
+  status: string;
+  activeDispatchId?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BotThreadWorktreeRecord {
+  threadId: string;
+  botId: string;
+  hostEnvId: string;
+  agentSessionId?: string | null;
+  worktreePath: string;
+  gitBranch?: string | null;
+  lastCheckpointRef?: string | null;
+  updatedAt: number;
+}
+
+export interface MessageAttachment {
+  id: string;
+  kind: string;
+  name: string;
+  mimeType: string;
+  byteSize: number;
+  storagePath: string;
+  sha256: string;
+  lineRange?: [number, number] | null;
+}
+
+export interface TurnDispatchRecord {
+  operationId: string;
+  dispatchId: string;
+  threadId: string;
+  roundNo: number;
+  botId: string;
+  hostEnvId: string;
+  platform: AgentPlatformKind | string;
+  agentSessionId?: string | null;
+  worktreePath?: string | null;
+  modelUsed?: string | null;
+  triggeredByMessageId: string;
+  triggeredByActor: string;
+  status: string;
+  pendingAskId?: string | null;
+  fenceToken?: number | null;
+  handedOffBotIds: string[];
+  tokensIn?: number | null;
+  tokensOut?: number | null;
+  durationMs?: number | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  createdAt: number;
+  finishedAt?: number | null;
+}
 
 export interface BotProfile {
   id: string;
   name: string;
+  aliases?: string[];
   role: string;
+  agent?: BotAgentBinding;
+  petId?: string | null;
   defaultProjectId?: string | null;
   defaultAgentDefId?: string | null;
   providerId?: string | null;
@@ -630,6 +737,11 @@ export interface BotGroupRecord {
   defaultProjectId?: string | null;
   maxRounds: number;
   routingMode: string;
+  workspaceRoot?: string | null;
+  coordinatorBotId?: string | null;
+  members?: GroupMemberSpec[];
+  maxParallelBots?: number;
+  defaultScaleWorkflowId?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -650,6 +762,11 @@ export interface BotChatMessageRecord {
   tokensIn?: number | null;
   tokensOut?: number | null;
   dispatchedRef?: string | null;
+  threadId?: string | null;
+  dispatchId?: string | null;
+  operationId?: string | null;
+  attachments?: MessageAttachment[];
+  inputSource?: string | null;
   createdAt: number;
 }
 

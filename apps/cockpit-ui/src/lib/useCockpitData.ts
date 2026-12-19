@@ -42,11 +42,14 @@ export interface SessionStreamEvent {
 export interface BotStreamEvent {
   roomKind: "dm" | "group" | string;
   roomId: string;
+  threadId?: string | null;
+  dispatchId?: string | null;
   messageId?: string;
   botId?: string;
   botName?: string;
   roundNo?: number;
   event: "delta" | "done" | "error" | "discussion-complete" | "circuit-breaker" | string;
+  reason?: string;
   delta?: string;
   reasoningDelta?: string;
   turn?: BotChatMessageRecord;
@@ -332,7 +335,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
               const projRes = await dc.listProjects().catch(() => ({ at: 0, projects: [] }));
               if (alive) setProjects(projRes.projects);
             });
-          } else if (evt === "bots" || evt === "automations") {
+          } else if (evt === "bots" || evt === "automations" || evt === "bot-room") {
             scheduleDomain("bots", 240, async () => {
               const [botsRes, groupsRes] = await Promise.all([
                 dc.listBots().catch(() => ({ at: 0, bots: [] })),

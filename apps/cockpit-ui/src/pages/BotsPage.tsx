@@ -1,15 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ImBotPanel } from "../components/ImBotPanel";
 import type {
+  AgentPlatformKind,
   ApprovalAsk,
   AutomationRule,
   AutomationRunLog,
   BotChatMessageRecord,
   BotGroupRecord,
   BotProfile,
+  BotThreadWorktreeRecord,
+  GroupThreadRecord,
   LlmProviderRecord,
   MemoryRevision,
   ProjectRecord,
+  TurnDispatchRecord,
+  WorkspaceIsolationPolicy,
 } from "../contracts/types";
 import type { ModelCatalogGroup } from "../lib/apiTypes";
 import type { DeckClient } from "../lib/client";
@@ -44,7 +49,40 @@ interface StreamingBubble {
 }
 
 type RoomMode = "dm" | "group";
-type WorkspaceTab = "chat" | "studio" | "automations" | "im";
+type WorkspaceTab = "chat" | "studio" | "dispatches" | "automations" | "im";
+
+const AGENT_PLATFORM_OPTIONS: { id: AgentPlatformKind; labelZh: string; labelEn: string }[] = [
+  { id: "open_ai_compat", labelZh: "OpenAI 兼容 LLM", labelEn: "OpenAI Compat" },
+  { id: "claude_code", labelZh: "Claude Code CLI", labelEn: "Claude Code" },
+  { id: "codex", labelZh: "Codex CLI", labelEn: "Codex CLI" },
+  { id: "opencode", labelZh: "OpenCode CLI", labelEn: "OpenCode" },
+  { id: "hermes", labelZh: "Hermes Agent", labelEn: "Hermes" },
+  { id: "antigravity", labelZh: "Antigravity (agy)", labelEn: "Antigravity" },
+  { id: "ollama_tool", labelZh: "Ollama 本地工具", labelEn: "Ollama Tool" },
+  { id: "mcp_external", labelZh: "外部 MCP Agent", labelEn: "MCP External" },
+];
+
+const ISOLATION_OPTIONS: { id: WorkspaceIsolationPolicy; labelZh: string; labelEn: string }[] = [
+  { id: "shared_project_root", labelZh: "共享项目根目录", labelEn: "Shared Project Root" },
+  { id: "dedicated_worktree", labelZh: "独立 Git Worktree", labelEn: "Dedicated Worktree" },
+  { id: "bot_home_sandbox", labelZh: "Bot 独立沙箱目录", labelEn: "Bot Home Sandbox" },
+];
+
+const PERMISSION_CEILING_OPTIONS = ["readonly", "workspace_write", "execute", "full"] as const;
+
+const GROUP_ROUTING_OPTIONS = [
+  { id: "mention-or-auto", labelZh: "mention-or-auto（@优先/智能路由）", labelEn: "mention-or-auto" },
+  { id: "mention_only", labelZh: "mention_only（仅响应显式 @Bot）", labelEn: "mention_only" },
+  { id: "coordinator_first", labelZh: "coordinator_first（协调者优先）", labelEn: "coordinator_first" },
+  { id: "round-robin", labelZh: "round-robin（轮询成员）", labelEn: "round-robin" },
+  { id: "all-members", labelZh: "all-members（全员广播）", labelEn: "all-members" },
+] as const;
+
+function platformLabel(platform: string | undefined, zh: boolean): string {
+  const hit = AGENT_PLATFORM_OPTIONS.find((p) => p.id === platform);
+  if (!hit) return platform || "open_ai_compat";
+  return zh ? hit.labelZh : hit.labelEn;
+}
 
 export const BotsPage: React.FC<BotsPageProps> = ({
   client,
@@ -80,29 +118,43 @@ export const BotsPage: React.FC<BotsPageProps> = ({
   const [chatModelOverride, setChatModelOverride] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // Create Bot form
+  // Create Bot form (MVP-2 single-platform binding)
   const [showNewBot, setShowNewBot] = useState(false);
   const [newBotId, setNewBotId] = useState("");
   const [newBotName, setNewBotName] = useState("");
   const [newBotRole, setNewBotRole] = useState("steward");
+  const [newBotPlatform, setNewBotPlatform] = useState<AgentPlatformKind>("open_ai_compat");
+  const [newBotIsolation, setNewBotIsolation] = useState<WorkspaceIsolationPolicy>("shared_project_root");
+  const [newBotPermCeiling, setNewBotPermCeiling] = useState("workspace_write");
+  const [newBotAliases, setNewBotAliases] = useState("");
+  const [newBotPetId, setNewBotPetId] = useState("");
   const [newBotChannels, setNewBotChannels] = useState("wecom,qq-official");
   const [newBotProviderId, setNewBotProviderId] = useState("");
   const [newBotModel, setNewBotModel] = useState("");
   const [newBotReasoning, setNewBotReasoning] = useState("");
   const [newBotAutoMemory, setNewBotAutoMemory] = useState(true);
 
-  // Create Group form
+  // Create Group form (MVP-2 workspace & coordinator)
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupTopic, setNewGroupTopic] = useState("");
   const [newGroupMembers, setNewGroupMembers] = useState<string[]>([]);
   const [newGroupProjectId, setNewGroupProjectId] = useState("");
+  const [newGroupWorkspaceRoot, setNewGroupWorkspaceRoot] = useState("");
+  const [newGroupCoordinatorId, setNewGroupCoordinatorId] = useState("");
   const [newGroupMaxRounds, setNewGroupMaxRounds] = useState(4);
+  const [newGroupMaxParallel, setNewGroupMaxParallel] = useState(3);
   const [newGroupRoutingMode, setNewGroupRoutingMode] = useState("mention-or-auto");
 
   // Studio editor drafts (DM)
   const [editName, setEditName] = useState("");
   const [editRole, setEditRole] = useState("");
+  const [editPlatform, setEditPlatform] = useState("open_ai_compat");
+  const [editIsolation, setEditIsolation] = useState("shared_project_root");
+  const [editPermCeiling, setEditPermCeiling] = useState("workspace_write");
+  const [editExecHost, setEditExecHost] = useState("local");
+  const [editAliases, setEditAliases] = useState("");
+  const [editPetId, setEditPetId] = useState("");
   const [editChannels, setEditChannels] = useState("");
   const [editEnabled, setEditEnabled] = useState(true);
   const [editProviderId, setEditProviderId] = useState("");
@@ -118,8 +170,23 @@ export const BotsPage: React.FC<BotsPageProps> = ({
   const [editGroupTopic, setEditGroupTopic] = useState("");
   const [editGroupMembers, setEditGroupMembers] = useState<string[]>([]);
   const [editGroupProjectId, setEditGroupProjectId] = useState("");
+  const [editGroupWorkspaceRoot, setEditGroupWorkspaceRoot] = useState("");
+  const [editGroupCoordinatorId, setEditGroupCoordinatorId] = useState("");
   const [editGroupMaxRounds, setEditGroupMaxRounds] = useState(4);
+  const [editGroupMaxParallel, setEditGroupMaxParallel] = useState(3);
   const [editGroupRoutingMode, setEditGroupRoutingMode] = useState("mention-or-auto");
+
+  // MVP-2: Group Threads, Per-Thread Worktrees & Turn Dispatch Ledger
+  const [threads, setThreads] = useState<GroupThreadRecord[]>([]);
+  const [selectedThreadId, setSelectedThreadId] = useState<string>("");
+  const [showNewThread, setShowNewThread] = useState(false);
+  const [newThreadTitle, setNewThreadTitle] = useState("");
+  const [worktrees, setWorktrees] = useState<BotThreadWorktreeRecord[]>([]);
+  const [showAddWorktree, setShowAddWorktree] = useState(false);
+  const [wtBotId, setWtBotId] = useState("");
+  const [wtPath, setWtPath] = useState("");
+  const [wtBranch, setWtBranch] = useState("");
+  const [dispatches, setDispatches] = useState<TurnDispatchRecord[]>([]);
 
   // Automation creator form
   const [ruleName, setRuleName] = useState("");
@@ -213,11 +280,17 @@ export const BotsPage: React.FC<BotsPageProps> = ({
     if (!selectedBot) return;
     setEditName(selectedBot.name);
     setEditRole(selectedBot.role);
+    setEditPlatform(selectedBot.agent?.platform ?? "open_ai_compat");
+    setEditIsolation(selectedBot.agent?.isolation ?? "shared_project_root");
+    setEditPermCeiling(selectedBot.agent?.permissionCeiling ?? "workspace_write");
+    setEditExecHost(selectedBot.agent?.executionHostId ?? "local");
+    setEditAliases((selectedBot.aliases ?? []).join(", "));
+    setEditPetId(selectedBot.petId ?? "");
     setEditChannels(selectedBot.channels.join(", "));
     setEditEnabled(selectedBot.enabled);
-    setEditProviderId(selectedBot.providerId ?? "");
-    setEditModel(selectedBot.model ?? "");
-    setEditReasoning(selectedBot.reasoningEffort ?? "");
+    setEditProviderId(selectedBot.providerId ?? selectedBot.agent?.providerId ?? "");
+    setEditModel(selectedBot.model ?? selectedBot.agent?.defaultModel ?? "");
+    setEditReasoning(selectedBot.reasoningEffort ?? selectedBot.agent?.reasoningEffort ?? "");
     setEditProjectId(selectedBot.defaultProjectId ?? "");
     setEditAutoMemory(Boolean(selectedBot.autoMemory));
     setSoulDraft(selectedBot.soulMd);
@@ -232,9 +305,68 @@ export const BotsPage: React.FC<BotsPageProps> = ({
     setEditGroupTopic(selectedGroup.topic);
     setEditGroupMembers(selectedGroup.memberBotIds);
     setEditGroupProjectId(selectedGroup.defaultProjectId ?? "");
+    setEditGroupWorkspaceRoot(selectedGroup.workspaceRoot ?? "");
+    setEditGroupCoordinatorId(selectedGroup.coordinatorBotId ?? "");
     setEditGroupMaxRounds(selectedGroup.maxRounds || 4);
+    setEditGroupMaxParallel(selectedGroup.maxParallelBots || 3);
     setEditGroupRoutingMode(selectedGroup.routingMode || "mention-or-auto");
-  }, [selectedGroup]);
+    setSelectedThreadId("");
+  }, [selectedGroup?.id]);
+
+  const loadGroupWorkspaceMeta = useCallback(
+    async (groupId: string) => {
+      if (!client || !groupId) {
+        setThreads([]);
+        setDispatches([]);
+        return;
+      }
+      try {
+        const [thrRes, dspRes] = await Promise.all([
+          client.listGroupThreads(groupId).catch(() => ({ at: 0, threads: [] })),
+          client.listGroupDispatches(groupId).catch(() => ({ at: 0, dispatches: [] })),
+        ]);
+        setThreads(thrRes.threads);
+        setDispatches(dspRes.dispatches);
+      } catch (err) {
+        onNotice(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [client, onNotice]
+  );
+
+  const loadThreadWorktrees = useCallback(
+    async (threadId: string) => {
+      if (!client || !threadId) {
+        setWorktrees([]);
+        return;
+      }
+      try {
+        const res = await client.listThreadWorktrees(threadId);
+        setWorktrees(res.worktrees);
+      } catch (err) {
+        onNotice(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [client, onNotice]
+  );
+
+  useEffect(() => {
+    if (roomMode === "group" && selectedGroup?.id) {
+      void loadGroupWorkspaceMeta(selectedGroup.id);
+    } else {
+      setThreads([]);
+      setWorktrees([]);
+      setDispatches([]);
+    }
+  }, [roomMode, selectedGroup?.id, loadGroupWorkspaceMeta]);
+
+  useEffect(() => {
+    if (roomMode === "group" && selectedThreadId) {
+      void loadThreadWorktrees(selectedThreadId);
+    } else {
+      setWorktrees([]);
+    }
+  }, [roomMode, selectedThreadId, loadThreadWorktrees]);
 
   const loadHistory = useCallback(
     async (botId: string) => {
@@ -267,12 +399,12 @@ export const BotsPage: React.FC<BotsPageProps> = ({
       const res =
         roomMode === "dm"
           ? await client.listBotMessages(activeRoomId)
-          : await client.listBotGroupMessages(activeRoomId);
+          : await client.listBotGroupMessages(activeRoomId, selectedThreadId || undefined);
       setMessages(res.messages);
     } catch (err) {
       onNotice(err instanceof Error ? err.message : String(err));
     }
-  }, [client, activeRoomId, roomMode, onNotice]);
+  }, [client, activeRoomId, roomMode, selectedThreadId, onNotice]);
 
   useEffect(() => {
     setStreamingMap({});
@@ -322,9 +454,15 @@ export const BotsPage: React.FC<BotsPageProps> = ({
           if (selectedBot?.id) {
             void loadHistory(selectedBot.id);
           }
+          if (roomMode === "group" && activeRoomId) {
+            void loadGroupWorkspaceMeta(activeRoomId);
+          }
         }
       } else if (ev.event === "discussion-complete") {
         setStreamingMap({});
+        if (roomMode === "group" && activeRoomId) {
+          void loadGroupWorkspaceMeta(activeRoomId);
+        }
       } else if (ev.event === "error") {
         if (ev.messageId) {
           const msgId = ev.messageId;
@@ -340,7 +478,7 @@ export const BotsPage: React.FC<BotsPageProps> = ({
         }
       }
     });
-  }, [subscribeBotStream, roomMode, activeRoomId, client, selectedBot?.id, loadHistory, onNotice]);
+  }, [subscribeBotStream, roomMode, activeRoomId, client, selectedBot?.id, loadHistory, loadGroupWorkspaceMeta, onNotice]);
 
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -355,21 +493,38 @@ export const BotsPage: React.FC<BotsPageProps> = ({
         .split(",")
         .map((c) => c.trim())
         .filter(Boolean);
+      const aliases = newBotAliases
+        .split(",")
+        .map((a) => a.trim().replace(/^@+/, ""))
+        .filter(Boolean);
       const res = await client.upsertBot({
         id: newBotId.trim() || undefined,
         name: newBotName.trim(),
+        aliases,
         role: newBotRole.trim() || "steward",
+        petId: newBotPetId.trim() || undefined,
+        agent: {
+          platform: newBotPlatform,
+          executionHostId: "local",
+          providerId: newBotProviderId || undefined,
+          defaultModel: newBotModel.trim() || undefined,
+          reasoningEffort: newBotReasoning || undefined,
+          permissionCeiling: newBotPermCeiling,
+          isolation: newBotIsolation,
+        },
         providerId: newBotProviderId || undefined,
         model: newBotModel.trim() || undefined,
         reasoningEffort: newBotReasoning || undefined,
         autoMemory: newBotAutoMemory,
         channels,
         enabled: true,
-        soulMd: `# ${newBotName.trim()}\n\nRole: ${newBotRole.trim() || "steward"}\n`,
+        soulMd: `# ${newBotName.trim()}\n\nRole: ${newBotRole.trim() || "steward"}\nPlatform: ${newBotPlatform}\n`,
         memoryMd: `# Memory\n\n- Initialized via Bot Center\n`,
       });
       setNewBotId("");
       setNewBotName("");
+      setNewBotAliases("");
+      setNewBotPetId("");
       setNewBotModel("");
       setShowNewBot(false);
       setRoomMode("dm");
@@ -394,16 +549,31 @@ export const BotsPage: React.FC<BotsPageProps> = ({
     }
     setBusy(true);
     try {
+      const coordinatorId =
+        newGroupCoordinatorId && memberIds.includes(newGroupCoordinatorId)
+          ? newGroupCoordinatorId
+          : null;
       const res = await client.upsertBotGroup({
         name: newGroupName.trim(),
         topic: newGroupTopic.trim(),
         memberBotIds: memberIds,
         defaultProjectId: newGroupProjectId || null,
+        workspaceRoot: newGroupWorkspaceRoot.trim() || null,
+        coordinatorBotId: coordinatorId,
+        members: memberIds.map((botId) => ({
+          botId,
+          hostEnvId: "local",
+          roleInGroup: botId === coordinatorId ? "coordinator" : "worker",
+          muted: false,
+        })),
         maxRounds: Math.min(8, Math.max(1, Number(newGroupMaxRounds) || 4)),
+        maxParallelBots: Math.min(8, Math.max(1, Number(newGroupMaxParallel) || 3)),
         routingMode: newGroupRoutingMode,
       });
       setNewGroupName("");
       setNewGroupTopic("");
+      setNewGroupWorkspaceRoot("");
+      setNewGroupCoordinatorId("");
       setNewGroupMembers([]);
       setShowNewGroup(false);
       setRoomMode("group");
@@ -426,10 +596,27 @@ export const BotsPage: React.FC<BotsPageProps> = ({
         .split(",")
         .map((c) => c.trim())
         .filter(Boolean);
+      const aliases = editAliases
+        .split(",")
+        .map((a) => a.trim().replace(/^@+/, ""))
+        .filter(Boolean);
       const res = await client.upsertBot({
         id: selectedBot.id,
         name: editName.trim() || selectedBot.name,
+        aliases,
         role: editRole.trim() || selectedBot.role,
+        petId: editPetId.trim() || "",
+        agent: {
+          platform: editPlatform,
+          executionHostId: editExecHost.trim() || "local",
+          providerId: editProviderId || null,
+          defaultModel: editModel.trim() || null,
+          reasoningEffort: editReasoning || null,
+          permissionCeiling: editPermCeiling,
+          isolation: editIsolation,
+          enabledSkillIds: selectedBot.agent?.enabledSkillIds ?? [],
+          enabledMcpServerIds: selectedBot.agent?.enabledMcpServerIds ?? [],
+        },
         defaultProjectId: editProjectId || null,
         defaultAgentDefId: selectedBot.defaultAgentDefId ?? null,
         providerId: editProviderId || "",
@@ -443,7 +630,7 @@ export const BotsPage: React.FC<BotsPageProps> = ({
       });
       setBots((prev) => prev.map((b) => (b.id === res.bot.id ? res.bot : b)));
       await loadHistory(res.bot.id);
-      onNotice(zh ? `已保存 ${res.bot.name} 的配置、SOUL.md 与 MEMORY.md` : `Saved ${res.bot.name}`);
+      onNotice(zh ? `已保存 ${res.bot.name} 的平台绑定、SOUL.md 与 MEMORY.md` : `Saved ${res.bot.name}`);
       if (onRefresh) await onRefresh();
     } catch (err) {
       onNotice(err instanceof Error ? err.message : String(err));
@@ -456,18 +643,121 @@ export const BotsPage: React.FC<BotsPageProps> = ({
     if (!client || !selectedGroup) return;
     setBusy(true);
     try {
+      const coordinatorId =
+        editGroupCoordinatorId && editGroupMembers.includes(editGroupCoordinatorId)
+          ? editGroupCoordinatorId
+          : null;
       const res = await client.upsertBotGroup({
         id: selectedGroup.id,
         name: editGroupName.trim() || selectedGroup.name,
         topic: editGroupTopic.trim(),
         memberBotIds: editGroupMembers,
         defaultProjectId: editGroupProjectId || null,
+        workspaceRoot: editGroupWorkspaceRoot.trim() || null,
+        coordinatorBotId: coordinatorId,
+        members: editGroupMembers.map((botId) => {
+          const prevSpec = selectedGroup.members?.find((m) => m.botId === botId);
+          return {
+            botId,
+            hostEnvId: prevSpec?.hostEnvId ?? "local",
+            roleInGroup: botId === coordinatorId ? "coordinator" : prevSpec?.roleInGroup ?? "worker",
+            worktreeBranch: prevSpec?.worktreeBranch ?? null,
+            permissionOverride: prevSpec?.permissionOverride ?? null,
+            muted: prevSpec?.muted ?? false,
+          };
+        }),
         maxRounds: Math.min(8, Math.max(1, Number(editGroupMaxRounds) || 4)),
+        maxParallelBots: Math.min(8, Math.max(1, Number(editGroupMaxParallel) || 3)),
         routingMode: editGroupRoutingMode,
       });
       setGroups((prev) => prev.map((g) => (g.id === res.group.id ? res.group : g)));
       onNotice(zh ? `已更新群聊 ${res.group.name}` : `Saved group ${res.group.name}`);
       if (onRefresh) await onRefresh();
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateThread = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!client || !selectedGroup || !newThreadTitle.trim()) return;
+    setBusy(true);
+    try {
+      const res = await client.createGroupThread(selectedGroup.id, newThreadTitle.trim());
+      setNewThreadTitle("");
+      setShowNewThread(false);
+      await loadGroupWorkspaceMeta(selectedGroup.id);
+      setSelectedThreadId(res.thread.id);
+      onNotice(zh ? `已创建工作线程：${res.thread.title}` : `Created thread: ${res.thread.title}`);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForkThread = async (fromMessageId?: string) => {
+    if (!client || !selectedGroup || !selectedThreadId) return;
+    const activeThread = threads.find((t) => t.id === selectedThreadId);
+    setBusy(true);
+    try {
+      const res = await client.forkBotThread(selectedThreadId, {
+        title: activeThread ? `${activeThread.title} (Fork)` : undefined,
+        fromMessageId,
+      });
+      await loadGroupWorkspaceMeta(selectedGroup.id);
+      setSelectedThreadId(res.thread.id);
+      onNotice(
+        zh
+          ? `已分叉线程 ${res.thread.title}（复制 ${res.copiedMessages} 条消息）`
+          : `Forked thread ${res.thread.title} (${res.copiedMessages} msgs copied)`
+      );
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteThread = async (threadId: string) => {
+    if (!client || !selectedGroup) return;
+    setBusy(true);
+    try {
+      await client.deleteBotThread(threadId);
+      if (selectedThreadId === threadId) {
+        setSelectedThreadId("");
+      }
+      await loadGroupWorkspaceMeta(selectedGroup.id);
+      onNotice(zh ? "已删除线程" : "Thread deleted");
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBindWorktree = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!client || !selectedThreadId || !wtBotId.trim() || !wtPath.trim()) return;
+    setBusy(true);
+    try {
+      const res = await client.upsertThreadWorktree(selectedThreadId, {
+        botId: wtBotId.trim(),
+        hostEnvId: "local",
+        worktreePath: wtPath.trim(),
+        gitBranch: wtBranch.trim() || null,
+      });
+      setWtPath("");
+      setWtBranch("");
+      setShowAddWorktree(false);
+      await loadThreadWorktrees(selectedThreadId);
+      onNotice(
+        zh
+          ? `已为 @${res.worktree.botId} 绑定 Worktree`
+          : `Bound worktree for @${res.worktree.botId}`
+      );
     } catch (err) {
       onNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -518,10 +808,15 @@ export const BotsPage: React.FC<BotsPageProps> = ({
           prev.some((m) => m.id === res.userTurn.id) ? prev : [...prev, res.userTurn]
         );
       } else {
-        const res = await client.sendBotGroupMessage(activeRoomId, clean);
+        const res = await client.sendBotGroupMessage(activeRoomId, {
+          text: clean,
+          threadId: selectedThreadId || undefined,
+          inputSource: "text",
+        });
         setMessages((prev) =>
           prev.some((m) => m.id === res.userTurn.id) ? prev : [...prev, res.userTurn]
         );
+        void loadGroupWorkspaceMeta(activeRoomId);
       }
       setComposerText("");
     } catch (err) {
@@ -758,6 +1053,60 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                   />
                   <select
                     className="md-select"
+                    aria-label={zh ? "单 Bot 绑定 Agent 平台" : "Agent Platform"}
+                    value={newBotPlatform}
+                    onChange={(e) => setNewBotPlatform(e.target.value as AgentPlatformKind)}
+                  >
+                    {AGENT_PLATFORM_OPTIONS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {zh ? `平台：${p.labelZh}` : `Platform: ${p.labelEn}`}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="form-grid">
+                    <select
+                      className="md-select"
+                      aria-label={zh ? "工作区隔离策略" : "Workspace Isolation"}
+                      value={newBotIsolation}
+                      onChange={(e) =>
+                        setNewBotIsolation(e.target.value as WorkspaceIsolationPolicy)
+                      }
+                    >
+                      {ISOLATION_OPTIONS.map((iso) => (
+                        <option key={iso.id} value={iso.id}>
+                          {zh ? iso.labelZh : iso.labelEn}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="md-select"
+                      aria-label={zh ? "权限上限" : "Permission Ceiling"}
+                      value={newBotPermCeiling}
+                      onChange={(e) => setNewBotPermCeiling(e.target.value)}
+                    >
+                      {PERMISSION_CEILING_OPTIONS.map((lvl) => (
+                        <option key={lvl} value={lvl}>
+                          {lvl}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-grid">
+                    <input
+                      className="md-input"
+                      placeholder={zh ? "@别名（逗号分隔，如 总设,arch）" : "Aliases (comma-separated)"}
+                      value={newBotAliases}
+                      onChange={(e) => setNewBotAliases(e.target.value)}
+                    />
+                    <input
+                      className="md-input mono"
+                      placeholder={zh ? "关联桌宠 ID（如 claude / codex）" : "Pet ID (optional)"}
+                      value={newBotPetId}
+                      onChange={(e) => setNewBotPetId(e.target.value)}
+                    />
+                  </div>
+                  <select
+                    className="md-select"
                     value={newBotProviderId}
                     onChange={(e) => setNewBotProviderId(e.target.value)}
                   >
@@ -837,6 +1186,14 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                         <div className="session-meta">
                           <span className="mono">@{b.id}</span>
                           <span>· {b.role}</span>
+                          <span className="md-pill mono" style={{ fontSize: 10 }}>
+                            {b.agent?.platform || "open_ai_compat"}
+                          </span>
+                          {b.petId && (
+                            <span className="md-pill" style={{ fontSize: 10 }}>
+                              pet:{b.petId}
+                            </span>
+                          )}
                         </div>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                           <span className="muted mono" style={{ fontSize: 10 }}>
@@ -908,9 +1265,11 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                       value={newGroupRoutingMode}
                       onChange={(e) => setNewGroupRoutingMode(e.target.value)}
                     >
-                      <option value="mention-or-auto">mention-or-auto</option>
-                      <option value="round-robin">round-robin</option>
-                      <option value="mention-only">mention-only</option>
+                      {GROUP_ROUTING_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {zh ? opt.labelZh : opt.labelEn}
+                        </option>
+                      ))}
                     </select>
                     <input
                       className="md-input mono"
@@ -922,6 +1281,35 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                       title={zh ? "最大轮次熔断 (1-8)" : "Max Rounds (1-8)"}
                     />
                   </div>
+                  <div className="form-grid">
+                    <select
+                      className="md-select"
+                      value={newGroupCoordinatorId}
+                      onChange={(e) => setNewGroupCoordinatorId(e.target.value)}
+                    >
+                      <option value="">{zh ? "协调者 Bot (可选)" : "Coordinator Bot (optional)"}</option>
+                      {bots.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name} (@{b.id})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="md-input mono"
+                      type="number"
+                      min={1}
+                      max={8}
+                      value={newGroupMaxParallel}
+                      onChange={(e) => setNewGroupMaxParallel(Number(e.target.value) || 3)}
+                      title={zh ? "最大并行 Bot 数 (1-8)" : "Max Parallel Bots (1-8)"}
+                    />
+                  </div>
+                  <input
+                    className="md-input mono"
+                    placeholder={zh ? "群工作区根目录 (可选，如 E:\\project\\repo)" : "Workspace Root (optional)"}
+                    value={newGroupWorkspaceRoot}
+                    onChange={(e) => setNewGroupWorkspaceRoot(e.target.value)}
+                  />
                   {projects.length > 0 && (
                     <select
                       className="md-select"
@@ -1017,10 +1405,10 @@ export const BotsPage: React.FC<BotsPageProps> = ({
               <div className="muted mono" style={{ fontSize: 11 }}>
                 {roomMode === "dm"
                   ? selectedBot
-                    ? `${selectedBot.role} · ${selectedBot.model || "default model"} · autoMemory=${selectedBot.autoMemory ? "ON" : "OFF"}`
+                    ? `${selectedBot.role} · ${platformLabel(selectedBot.agent?.platform, zh)} · ${selectedBot.agent?.isolation || "shared_project_root"} · ${selectedBot.model || "default model"}`
                     : "—"
                   : selectedGroup
-                  ? `${selectedGroup.routingMode} · maxRounds=${selectedGroup.maxRounds} · ${selectedGroup.topic || "multi-bot room"}`
+                  ? `${selectedGroup.routingMode} · R${selectedGroup.maxRounds} · P${selectedGroup.maxParallelBots ?? 3}${selectedGroup.coordinatorBotId ? ` · coord=@${selectedGroup.coordinatorBotId}` : ""} · ${selectedGroup.topic || "multi-bot room"}`
                   : zh
                   ? "请在左侧选择或新建群聊"
                   : "Select or create a group"}
@@ -1042,12 +1430,24 @@ export const BotsPage: React.FC<BotsPageProps> = ({
               >
                 {roomMode === "dm"
                   ? zh
-                    ? "SOUL & MEMORY 工坊"
-                    : "SOUL & MEMORY"
+                    ? "SOUL & 平台工坊"
+                    : "SOUL & Platform"
                   : zh
                   ? "群聊设置"
                   : "Group Settings"}
               </button>
+              {roomMode === "group" && (
+                <button
+                  type="button"
+                  className={`md-btn sm ${workspaceTab === "dispatches" ? "primary" : ""}`}
+                  onClick={() => {
+                    setWorkspaceTab("dispatches");
+                    if (selectedGroup?.id) void loadGroupWorkspaceMeta(selectedGroup.id);
+                  }}
+                >
+                  {zh ? `调度账本 (${dispatches.length})` : `Dispatches (${dispatches.length})`}
+                </button>
+              )}
               <button
                 type="button"
                 className={`md-btn sm ${workspaceTab === "automations" ? "primary" : ""}`}
@@ -1079,6 +1479,161 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                 </div>
               ) : (
                 <>
+                  {/* MVP-2: Group Thread Switcher, Fork & Per-Thread Worktree Strip */}
+                  {roomMode === "group" && selectedGroup && (
+                    <>
+                      <div className="bot-thread-bar" data-testid="bot-thread-bar">
+                        <span className="muted" style={{ fontSize: 11, fontWeight: 600 }}>
+                          {zh ? "工作线程：" : "Threads:"}
+                        </span>
+                        <button
+                          type="button"
+                          className={`bot-thread-chip ${selectedThreadId === "" ? "active" : ""}`}
+                          onClick={() => setSelectedThreadId("")}
+                        >
+                          {zh ? "主房间 (全部)" : "Main Room (All)"}
+                        </button>
+                        {threads.map((thr) => (
+                          <button
+                            key={thr.id}
+                            type="button"
+                            className={`bot-thread-chip ${selectedThreadId === thr.id ? "active" : ""}`}
+                            onClick={() => setSelectedThreadId(thr.id)}
+                            title={`${thr.id} (${thr.status})`}
+                          >
+                            {thr.parentThreadId ? "↳ " : ""}
+                            {thr.title}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="md-btn sm"
+                          onClick={() => setShowNewThread((v) => !v)}
+                        >
+                          {showNewThread ? (zh ? "取消" : "Cancel") : zh ? "+ 新建线程" : "+ Thread"}
+                        </button>
+                        {selectedThreadId && (
+                          <>
+                            <button
+                              type="button"
+                              className="md-btn sm"
+                              disabled={busy}
+                              onClick={() => void handleForkThread()}
+                            >
+                              {zh ? "分叉当前线程" : "Fork Thread"}
+                            </button>
+                            <button
+                              type="button"
+                              className="md-btn sm danger"
+                              disabled={busy}
+                              onClick={() => void handleDeleteThread(selectedThreadId)}
+                            >
+                              {zh ? "删除线程" : "Del Thread"}
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      {showNewThread && (
+                        <form
+                          className="bot-mention-bar"
+                          style={{ padding: "4px 0" }}
+                          onSubmit={handleCreateThread}
+                        >
+                          <input
+                            className="md-input"
+                            style={{ flex: 1, minWidth: 180 }}
+                            placeholder={zh ? "输入线程标题（如 Auth 重构线程）" : "Thread title"}
+                            value={newThreadTitle}
+                            onChange={(e) => setNewThreadTitle(e.target.value)}
+                          />
+                          <button
+                            type="submit"
+                            className="md-btn sm primary"
+                            disabled={busy || !newThreadTitle.trim()}
+                          >
+                            {zh ? "确认创建" : "Create"}
+                          </button>
+                        </form>
+                      )}
+
+                      {selectedThreadId && (
+                        <div className="bot-worktree-strip" data-testid="bot-worktree-strip">
+                          <span className="muted" style={{ fontWeight: 600 }}>
+                            {zh ? "线程 Worktree：" : "Thread Worktrees:"}
+                          </span>
+                          {worktrees.length === 0 ? (
+                            <span className="muted">
+                              {zh ? "暂未绑定隔离目录（共享项目根目录）" : "No dedicated worktree bound"}
+                            </span>
+                          ) : (
+                            worktrees.map((wt) => (
+                              <span
+                                key={`${wt.threadId}:${wt.botId}`}
+                                className="md-pill mono"
+                                title={wt.worktreePath}
+                              >
+                                @{wt.botId} · {wt.gitBranch || "detached"} · {wt.worktreePath}
+                              </span>
+                            ))
+                          )}
+                          <button
+                            type="button"
+                            className="md-btn sm"
+                            style={{ marginLeft: "auto" }}
+                            onClick={() => {
+                              setWtBotId((prev) => prev || groupMemberBots[0]?.id || bots[0]?.id || "");
+                              setShowAddWorktree((v) => !v);
+                            }}
+                          >
+                            {showAddWorktree
+                              ? zh
+                                ? "收起"
+                                : "Close"
+                              : zh
+                              ? "+ 绑定 Worktree"
+                              : "+ Bind Worktree"}
+                          </button>
+                        </div>
+                      )}
+
+                      {selectedThreadId && showAddWorktree && (
+                        <form className="form-grid" onSubmit={handleBindWorktree}>
+                          <select
+                            className="md-select"
+                            value={wtBotId}
+                            onChange={(e) => setWtBotId(e.target.value)}
+                          >
+                            {(groupMemberBots.length > 0 ? groupMemberBots : bots).map((b) => (
+                              <option key={b.id} value={b.id}>
+                                @{b.id} ({b.name})
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            className="md-input mono"
+                            placeholder={zh ? "Worktree 路径（如 E:\\wt\\coder）" : "Worktree path"}
+                            value={wtPath}
+                            onChange={(e) => setWtPath(e.target.value)}
+                          />
+                          <input
+                            className="md-input mono"
+                            placeholder={zh ? "Git 分支（可选，如 wt/coder）" : "Git branch (optional)"}
+                            value={wtBranch}
+                            onChange={(e) => setWtBranch(e.target.value)}
+                          />
+                          <button
+                            type="submit"
+                            className="md-btn sm primary"
+                            disabled={busy || !wtBotId.trim() || !wtPath.trim()}
+                          >
+                            {zh ? "保存绑定" : "Save Worktree"}
+                          </button>
+                        </form>
+                      )}
+                    </>
+                  )}
+
                   {/* Room Controls */}
                   <div className="bot-mention-bar" style={{ justifyContent: "space-between" }}>
                     {roomMode === "dm" ? (
@@ -1224,48 +1779,62 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                                 </div>
                               )}
 
-                              {m.senderKind === "bot" && (
+                              {(m.senderKind === "bot" || (roomMode === "group" && Boolean(selectedThreadId))) && (
                                 <div className="bot-msg-actions">
-                                  <button
-                                    type="button"
-                                    className="md-btn sm"
-                                    disabled={busy}
-                                    onClick={() => void handleCommitMessageMemory(m)}
-                                  >
-                                    {zh ? "存入记忆" : "Commit Memory"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="md-btn sm"
-                                    disabled={busy}
-                                    onClick={() => void handleDispatchFromMessage(m, "session")}
-                                  >
-                                    {zh ? "派发为会话" : "Dispatch Session"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="md-btn sm"
-                                    disabled={busy}
-                                    onClick={() => void handleDispatchFromMessage(m, "collab")}
-                                  >
-                                    {zh ? "派发为协作 DAG" : "Dispatch Collab DAG"}
-                                  </button>
-                                  {m.dispatchedRef && (
+                                  {roomMode === "group" && selectedThreadId && (
                                     <button
                                       type="button"
-                                      className="md-pill ok"
-                                      style={{ cursor: "pointer", border: "none" }}
-                                      onClick={() => {
-                                        if (!onNavigateTab || refParts.length < 2) return;
-                                        if (refParts[0] === "collab") {
-                                          onNavigateTab("agents", refParts[1]);
-                                        } else {
-                                          onNavigateTab("sessions", refParts[1]);
-                                        }
-                                      }}
+                                      className="md-btn sm"
+                                      disabled={busy}
+                                      onClick={() => void handleForkThread(m.id)}
                                     >
-                                      {m.dispatchedRef} ↗
+                                      {zh ? "从此消息分叉" : "Fork Here"}
                                     </button>
+                                  )}
+                                  {m.senderKind === "bot" && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="md-btn sm"
+                                        disabled={busy}
+                                        onClick={() => void handleCommitMessageMemory(m)}
+                                      >
+                                        {zh ? "存入记忆" : "Commit Memory"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="md-btn sm"
+                                        disabled={busy}
+                                        onClick={() => void handleDispatchFromMessage(m, "session")}
+                                      >
+                                        {zh ? "派发为会话" : "Dispatch Session"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="md-btn sm"
+                                        disabled={busy}
+                                        onClick={() => void handleDispatchFromMessage(m, "collab")}
+                                      >
+                                        {zh ? "派发为协作 DAG" : "Dispatch Collab DAG"}
+                                      </button>
+                                      {m.dispatchedRef && (
+                                        <button
+                                          type="button"
+                                          className="md-pill ok"
+                                          style={{ cursor: "pointer", border: "none" }}
+                                          onClick={() => {
+                                            if (!onNavigateTab || refParts.length < 2) return;
+                                            if (refParts[0] === "collab") {
+                                              onNavigateTab("agents", refParts[1]);
+                                            } else {
+                                              onNavigateTab("sessions", refParts[1]);
+                                            }
+                                          }}
+                                        >
+                                          {m.dispatchedRef} ↗
+                                        </button>
+                                      )}
+                                    </>
                                   )}
                                 </div>
                               )}
@@ -1321,7 +1890,12 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                       <button
                         type="button"
                         className="md-btn primary"
-                        disabled={busy || !client || !composerText.trim() || enabledProviders.length === 0}
+                        disabled={
+                          busy ||
+                          !client ||
+                          !composerText.trim() ||
+                          (roomMode === "dm" && enabledProviders.length === 0)
+                        }
                         onClick={() => void handleSendChat()}
                       >
                         {zh ? "发送" : "Send"}
@@ -1367,6 +1941,60 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                       value={editRole}
                       onChange={(e) => setEditRole(e.target.value)}
                       placeholder={zh ? "角色" : "Role"}
+                    />
+                    <select
+                      className="md-select"
+                      aria-label={zh ? "单 Bot 绑定平台" : "Agent Platform"}
+                      value={editPlatform}
+                      onChange={(e) => setEditPlatform(e.target.value)}
+                    >
+                      {AGENT_PLATFORM_OPTIONS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {zh ? `平台：${p.labelZh}` : `Platform: ${p.labelEn}`}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="md-select"
+                      aria-label={zh ? "隔离策略" : "Isolation Policy"}
+                      value={editIsolation}
+                      onChange={(e) => setEditIsolation(e.target.value)}
+                    >
+                      {ISOLATION_OPTIONS.map((iso) => (
+                        <option key={iso.id} value={iso.id}>
+                          {zh ? iso.labelZh : iso.labelEn}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="md-select"
+                      aria-label={zh ? "权限上限" : "Permission Ceiling"}
+                      value={editPermCeiling}
+                      onChange={(e) => setEditPermCeiling(e.target.value)}
+                    >
+                      {PERMISSION_CEILING_OPTIONS.map((lvl) => (
+                        <option key={lvl} value={lvl}>
+                          {zh ? `权限上限：${lvl}` : `Ceiling: ${lvl}`}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="md-input mono"
+                      value={editExecHost}
+                      onChange={(e) => setEditExecHost(e.target.value)}
+                      placeholder={zh ? "执行宿主 ID（local 或远端 envId）" : "Execution Host ID"}
+                    />
+                    <input
+                      className="md-input"
+                      value={editAliases}
+                      onChange={(e) => setEditAliases(e.target.value)}
+                      placeholder={zh ? "@别名（逗号分隔）" : "Aliases (comma-separated)"}
+                    />
+                    <input
+                      className="md-input mono"
+                      value={editPetId}
+                      onChange={(e) => setEditPetId(e.target.value)}
+                      placeholder={zh ? "关联桌宠 ID（可选）" : "Linked Pet ID (optional)"}
                     />
                     <select
                       className="md-select"
@@ -1527,9 +2155,11 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                     value={editGroupRoutingMode}
                     onChange={(e) => setEditGroupRoutingMode(e.target.value)}
                   >
-                    <option value="mention-or-auto">mention-or-auto</option>
-                    <option value="round-robin">round-robin</option>
-                    <option value="mention-only">mention-only</option>
+                    {GROUP_ROUTING_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {zh ? opt.labelZh : opt.labelEn}
+                      </option>
+                    ))}
                   </select>
                   <input
                     className="md-input mono"
@@ -1538,6 +2168,34 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                     max={8}
                     value={editGroupMaxRounds}
                     onChange={(e) => setEditGroupMaxRounds(Number(e.target.value) || 4)}
+                    title={zh ? "最大轮次熔断 (1-8)" : "Max Rounds (1-8)"}
+                  />
+                  <input
+                    className="md-input mono"
+                    type="number"
+                    min={1}
+                    max={8}
+                    value={editGroupMaxParallel}
+                    onChange={(e) => setEditGroupMaxParallel(Number(e.target.value) || 3)}
+                    title={zh ? "最大并行 Bot 数 (1-8)" : "Max Parallel Bots (1-8)"}
+                  />
+                  <select
+                    className="md-select"
+                    value={editGroupCoordinatorId}
+                    onChange={(e) => setEditGroupCoordinatorId(e.target.value)}
+                  >
+                    <option value="">{zh ? "协调者 Bot (可选)" : "Coordinator Bot (optional)"}</option>
+                    {bots.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} (@{b.id})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className="md-input mono"
+                    value={editGroupWorkspaceRoot}
+                    onChange={(e) => setEditGroupWorkspaceRoot(e.target.value)}
+                    placeholder={zh ? "群工作区根目录 (可选)" : "Workspace Root (optional)"}
                   />
                   <select
                     className="md-select"
@@ -1594,6 +2252,96 @@ export const BotsPage: React.FC<BotsPageProps> = ({
                 )}
               </>
             )
+          )}
+
+          {workspaceTab === "dispatches" && roomMode === "group" && (
+            <div style={{ display: "grid", gap: 10 }} data-testid="bot-dispatch-ledger">
+              <div className="card-head">
+                <div>
+                  <strong style={{ fontSize: 13 }}>
+                    {zh ? "多 Bot 调度账本 (Turn Dispatch Ledger)" : "Turn Dispatch Ledger"}
+                  </strong>
+                  <div className="muted" style={{ fontSize: 11 }}>
+                    {zh
+                      ? "完整记录每轮 @Bot 触发来源、绑定平台、Worktree、耗时、Token 与交接去向。"
+                      : "Full audit log of per-round @Bot turns, platform bindings, worktrees, latency, tokens, and handoffs."}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="md-btn sm"
+                  disabled={busy || !selectedGroup}
+                  onClick={() => {
+                    if (selectedGroup?.id) void loadGroupWorkspaceMeta(selectedGroup.id);
+                    if (selectedThreadId) void loadThreadWorktrees(selectedThreadId);
+                  }}
+                >
+                  {zh ? "刷新账本" : "Refresh"}
+                </button>
+              </div>
+
+              {dispatches.length === 0 ? (
+                <div className="empty-box">
+                  {zh
+                    ? "该群组暂无调度记录。在讨论室发送 @Bot 协作消息后将实时记录在此。"
+                    : "No turn dispatches recorded for this group yet."}
+                </div>
+              ) : (
+                <div className="bot-dispatch-table">
+                  {dispatches.map((d) => {
+                    const statusCls =
+                      d.status === "completed"
+                        ? "ok"
+                        : d.status === "failed" || d.status === "cancelled"
+                        ? "bad"
+                        : "warn";
+                    return (
+                      <div key={d.operationId} className="bot-dispatch-row">
+                        <div className="session-top">
+                          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                            <span className="md-pill">R{d.roundNo}</span>
+                            <strong className="mono" style={{ fontSize: 12 }}>
+                              @{d.botId}
+                            </strong>
+                            <span className="md-pill mono">{d.platform}</span>
+                            <span className={`md-pill ${statusCls}`}>{d.status}</span>
+                            {d.modelUsed && <span className="md-pill mono">{d.modelUsed}</span>}
+                          </div>
+                          <span className="muted mono tabular-nums" style={{ fontSize: 11 }}>
+                            {d.durationMs != null ? `${d.durationMs}ms · ` : ""}
+                            {fmtRelativeTime(d.createdAt, lang)}
+                          </span>
+                        </div>
+                        <div className="session-meta mono">
+                          <span>op:{d.operationId}</span>
+                          <span>· by:{d.triggeredByActor}</span>
+                          <span>· thr:{d.threadId}</span>
+                          {d.tokensOut != null && (
+                            <span>
+                              · {d.tokensIn ?? "?"}→{d.tokensOut} tok
+                            </span>
+                          )}
+                          {d.handedOffBotIds.length > 0 && (
+                            <span>· handoff→{d.handedOffBotIds.map((x) => `@${x}`).join(",")}</span>
+                          )}
+                        </div>
+                        {d.worktreePath && (
+                          <div className="muted mono" style={{ fontSize: 11 }}>
+                            worktree: {d.worktreePath}
+                          </div>
+                        )}
+                        {d.errorMessage && (
+                          <div style={{ color: "var(--bad)", fontSize: 11 }} className="mono">
+                            {d.errorCode ? `[${d.errorCode}] ` : ""}
+                            {d.errorMessage}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
 
           {workspaceTab === "automations" && (

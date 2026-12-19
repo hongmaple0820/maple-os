@@ -1,12 +1,15 @@
 import type {
   AgentDefinitionRecord,
   AgentInstanceRecord,
+  AgentPlatformKind,
   ApprovalAsk,
   AutomationRule,
   AutomationRunLog,
+  BotAgentBinding,
   BotChatMessageRecord,
   BotGroupRecord,
   BotProfile,
+  BotThreadWorktreeRecord,
   ChatToolCall,
   ChatTurnRecord,
   CollabAssignment,
@@ -15,6 +18,9 @@ import type {
   CollabTask,
   ConvergenceStats,
   DecisionGate,
+  GroupMemberSpec,
+  GroupRoutingMode,
+  GroupThreadRecord,
   HudSettings,
   LlmProviderKind,
   LlmProviderRecord,
@@ -22,6 +28,7 @@ import type {
   McpServerEntry,
   McpTransport,
   MemoryRevision,
+  MessageAttachment,
   ModeTemplate,
   NewTaskInput,
   OutboxEntry,
@@ -32,8 +39,10 @@ import type {
   RunSnapshot,
   SessionTranscriptPayload,
   SkillEntry,
+  TurnDispatchRecord,
   UnifiedSession,
   WorkflowRun,
+  WorkspaceIsolationPolicy,
 } from "../contracts/types";
 
 export interface PluginHealth {
@@ -759,7 +768,11 @@ export interface DecideCollabGatePayload {
 export interface UpsertBotPayload {
   id?: string;
   name: string;
+  aliases?: string[];
   role: string;
+  agent?: Partial<BotAgentBinding>;
+  agentPlatform?: string;
+  petId?: string | null;
   defaultProjectId?: string | null;
   defaultAgentDefId?: string | null;
   providerId?: string | null;
@@ -779,14 +792,36 @@ export interface UpsertBotGroupPayload {
   topic?: string;
   memberBotIds: string[];
   defaultProjectId?: string | null;
+  workspaceRoot?: string | null;
+  coordinatorBotId?: string | null;
+  members?: GroupMemberSpec[];
   maxRounds?: number;
+  maxParallelBots?: number;
   routingMode?: string;
+  defaultScaleWorkflowId?: string | null;
 }
 
 export interface BotChatSendPayload {
   text: string;
   providerId?: string;
   model?: string;
+  threadId?: string;
+  attachments?: MessageAttachment[];
+  inputSource?: string;
+}
+
+export interface ForkBotThreadPayload {
+  title?: string;
+  fromMessageId?: string;
+}
+
+export interface UpsertThreadWorktreePayload {
+  botId: string;
+  hostEnvId?: string;
+  agentSessionId?: string | null;
+  worktreePath: string;
+  gitBranch?: string | null;
+  lastCheckpointRef?: string | null;
 }
 
 export interface BotDispatchPayload {
@@ -1282,12 +1317,15 @@ export interface AddSessionAttachmentPayload {
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,
+  AgentPlatformKind,
   ApprovalAsk,
   AutomationRule,
   AutomationRunLog,
+  BotAgentBinding,
   BotChatMessageRecord,
   BotGroupRecord,
   BotProfile,
+  BotThreadWorktreeRecord,
   ChatToolCall,
   ChatTurnRecord,
   CollabAssignment,
@@ -1296,6 +1334,9 @@ export type {
   CollabTask,
   ConvergenceStats,
   DecisionGate,
+  GroupMemberSpec,
+  GroupRoutingMode,
+  GroupThreadRecord,
   HudSettings,
   LlmProviderKind,
   LlmProviderRecord,
@@ -1303,11 +1344,14 @@ export type {
   McpServerEntry,
   McpTransport,
   MemoryRevision,
+  MessageAttachment,
   ModeTemplate,
   NewTaskInput,
   OutboxEntry,
   PluginAuditEntry,
   ProjectRecord,
+  TurnDispatchRecord,
+  WorkspaceIsolationPolicy,
   RunSnapshot,
   SessionTranscriptPayload,
   SkillEntry,

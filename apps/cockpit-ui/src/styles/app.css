@@ -1346,6 +1346,66 @@ textarea.input {
   cursor: pointer;
 }
 
+/* MVP-2: Multi-Bot Group Threads, Worktree Strip & Turn Dispatch Ledger */
+.bot-thread-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card-2);
+  backdrop-filter: blur(12px);
+}
+
+.bot-thread-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.bot-thread-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.bot-worktree-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--card-2);
+  font-size: 11.5px;
+}
+
+.bot-dispatch-table {
+  display: grid;
+  gap: 8px;
+}
+
+.bot-dispatch-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card-2);
+}
+
 @media (max-width: 1040px) {
   .bot-workspace {
     grid-template-columns: 1fr;

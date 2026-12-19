@@ -18,6 +18,7 @@ import type {
   BotDispatchPayload,
   BotGroupRecord,
   BotProfile,
+  BotThreadWorktreeRecord,
   CheckpointItem,
   CollabMessage,
   CollabTask,
@@ -35,6 +36,7 @@ import type {
   DispatchCollabPayload,
   FilePreviewPayload,
   FileTreeEntry,
+  ForkBotThreadPayload,
   ForkSessionPayload,
   ForkSessionResponse,
   GatewayPermissionLevel,
@@ -48,6 +50,7 @@ import type {
   GatewayToolCallPayload,
   GatewayToolDescriptor,
   GatewayToolInvocationRecord,
+  GroupThreadRecord,
   HealthPayload,
   HudSnapshotPayload,
   ImBindCodePayload,
@@ -93,6 +96,8 @@ import type {
   SessionSearchParams,
   SessionSearchResponse,
   SessionTranscriptResponse,
+  TurnDispatchRecord,
+  UpsertThreadWorktreePayload,
   SkillEntry,
   SupervisedLogResponse,
   TreeEntryItem,
@@ -1158,9 +1163,13 @@ export class DeckClient {
     );
   }
 
-  listBotGroupMessages(id: string): Promise<{ at: number; messages: BotChatMessageRecord[] }> {
+  listBotGroupMessages(
+    id: string,
+    threadId?: string | null
+  ): Promise<{ at: number; messages: BotChatMessageRecord[] }> {
+    const qs = threadId ? `?threadId=${encodeURIComponent(threadId)}` : "";
     return this.request<{ at: number; messages: BotChatMessageRecord[] }>(
-      `/api/bots/groups/${encodeURIComponent(id)}/messages`
+      `/api/bots/groups/${encodeURIComponent(id)}/messages${qs}`
     );
   }
 
@@ -1173,13 +1182,83 @@ export class DeckClient {
 
   sendBotGroupMessage(
     id: string,
-    text: string
+    textOrBody: string | BotChatSendPayload
   ): Promise<{ ok: boolean; userTurn: BotChatMessageRecord; responders: string[] }> {
+    const payload: BotChatSendPayload =
+      typeof textOrBody === "string" ? { text: textOrBody } : textOrBody;
     return this.request<{ ok: boolean; userTurn: BotChatMessageRecord; responders: string[] }>(
       `/api/bots/groups/${encodeURIComponent(id)}/chat`,
       {
         method: "POST",
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  // --- MVP-2: Group Threads, Worktrees & Turn Dispatch Ledger ---
+
+  listGroupThreads(groupId: string): Promise<{ at: number; threads: GroupThreadRecord[] }> {
+    return this.request<{ at: number; threads: GroupThreadRecord[] }>(
+      `/api/bots/groups/${encodeURIComponent(groupId)}/threads`
+    );
+  }
+
+  createGroupThread(
+    groupId: string,
+    title: string
+  ): Promise<{ ok: boolean; thread: GroupThreadRecord }> {
+    return this.request<{ ok: boolean; thread: GroupThreadRecord }>(
+      `/api/bots/groups/${encodeURIComponent(groupId)}/threads`,
+      {
+        method: "POST",
+        body: JSON.stringify({ title }),
+      }
+    );
+  }
+
+  forkBotThread(
+    threadId: string,
+    body: ForkBotThreadPayload = {}
+  ): Promise<{ ok: boolean; thread: GroupThreadRecord; copiedMessages: number }> {
+    return this.request<{ ok: boolean; thread: GroupThreadRecord; copiedMessages: number }>(
+      `/api/bots/threads/${encodeURIComponent(threadId)}/fork`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  deleteBotThread(threadId: string): Promise<{ ok: boolean; deleted: boolean }> {
+    return this.request<{ ok: boolean; deleted: boolean }>(
+      `/api/bots/threads/${encodeURIComponent(threadId)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  listGroupDispatches(groupId: string): Promise<{ at: number; dispatches: TurnDispatchRecord[] }> {
+    return this.request<{ at: number; dispatches: TurnDispatchRecord[] }>(
+      `/api/bots/groups/${encodeURIComponent(groupId)}/dispatches`
+    );
+  }
+
+  listThreadWorktrees(
+    threadId: string
+  ): Promise<{ at: number; worktrees: BotThreadWorktreeRecord[] }> {
+    return this.request<{ at: number; worktrees: BotThreadWorktreeRecord[] }>(
+      `/api/bots/threads/${encodeURIComponent(threadId)}/worktrees`
+    );
+  }
+
+  upsertThreadWorktree(
+    threadId: string,
+    body: UpsertThreadWorktreePayload
+  ): Promise<{ ok: boolean; worktree: BotThreadWorktreeRecord }> {
+    return this.request<{ ok: boolean; worktree: BotThreadWorktreeRecord }>(
+      `/api/bots/threads/${encodeURIComponent(threadId)}/worktrees`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
       }
     );
   }
