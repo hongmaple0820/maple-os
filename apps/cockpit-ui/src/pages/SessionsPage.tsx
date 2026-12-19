@@ -26,6 +26,7 @@ import {
 import { t, type Lang } from "../lib/i18n";
 import { jumpToSessionWindow } from "../lib/tauriBridge";
 import type { SessionStreamEvent } from "../lib/useCockpitData";
+import { CollapsibleToolPill } from "../components/CollapsibleToolPill";
 import { FilePreviewer } from "../components/FilePreviewer";
 import { HudApprovalCard } from "../components/HudApprovalCard";
 import { SessionGatewayToolsDrawer } from "../components/SessionGatewayToolsDrawer";
@@ -679,27 +680,7 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
         )}
 
         {turn.toolCalls && turn.toolCalls.length > 0 && (
-          <details className="md-chat-details" open={turn.toolCalls.some((c) => c.status !== "ok")}>
-            <summary>
-              {zh
-                ? `工具调用 (${turn.toolCalls.length})`
-                : `Tool Calls (${turn.toolCalls.length})`}
-            </summary>
-            <div className="md-tool-list">
-              {turn.toolCalls.map((tc) => (
-                <div key={tc.id} className="md-tool-card">
-                  <div className="row-between">
-                    <strong className="mono">{tc.name}</strong>
-                    <span className={tc.status === "error" ? "md-pill bad" : "md-pill ok"}>
-                      {tc.status}
-                    </span>
-                  </div>
-                  {tc.input && <pre className="md-chat-pre">{tc.input}</pre>}
-                  {tc.output && <pre className="md-chat-pre muted">{tc.output}</pre>}
-                </div>
-              ))}
-            </div>
-          </details>
+          <CollapsibleToolPill toolCalls={turn.toolCalls} lang={lang} />
         )}
 
         {turn.content && <div className="md-chat-body">{turn.content}</div>}
@@ -1087,9 +1068,67 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
                   </div>
 
                   <div className="md-composer-footer">
-                    <span>
-                      {fmtClientLabel(activeSession.client)} ·{" "}
-                      {transcript?.model ?? (zh ? "默认模型" : "default model")}
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                      <span>
+                        {fmtClientLabel(activeSession.client)} ·{" "}
+                        {transcript?.model ?? (zh ? "默认模型" : "default model")}
+                      </span>
+                      {client && (
+                        <>
+                          <button
+                            type="button"
+                            className="md-btn sm"
+                            data-testid="session-steer-btn"
+                            disabled={!chatDraft.trim()}
+                            title={zh ? "将当前输入框内容作为中途插话 (Steer) 注入内核" : "Inject draft as mid-turn Steer"}
+                            onClick={async () => {
+                              const txt = chatDraft.trim();
+                              if (!txt) return;
+                              try {
+                                const res = await client.steerKernelSession(activeSession.id, txt);
+                                setChatDraft("");
+                                onNotice(
+                                  res.delivered
+                                    ? zh
+                                      ? "⚡ 已向活跃内核会话注入中途插话"
+                                      : "⚡ Steer delivered to active kernel session"
+                                    : zh
+                                      ? "当前会话无运行中内核回合"
+                                      : "No active kernel turn to steer"
+                                );
+                              } catch (err) {
+                                onNotice(err instanceof Error ? err.message : String(err));
+                              }
+                            }}
+                          >
+                            {zh ? "⚡ 插话" : "⚡ Steer"}
+                          </button>
+                          <button
+                            type="button"
+                            className="md-btn sm danger"
+                            data-testid="session-cancel-btn"
+                            title={zh ? "中止当前会话执行" : "Cancel active turn"}
+                            onClick={async () => {
+                              try {
+                                const res = await client.cancelKernelSession(activeSession.id);
+                                onNotice(
+                                  res.cancelled
+                                    ? zh
+                                      ? "■ 已中止当前会话执行"
+                                      : "■ Active turn cancelled"
+                                    : zh
+                                      ? "当前无运行中内核回合"
+                                      : "No active kernel turn to cancel"
+                                );
+                              } catch (err) {
+                                onNotice(err instanceof Error ? err.message : String(err));
+                              }
+                            }}
+                          >
+                            {zh ? "■ 停止" : "■ Stop"}
+                          </button>
+                        </>
+                      )}
                     </span>
                     <span>
                       {transcript?.turns.length ?? 0} {zh ? "轮记录" : "turns"} · src:

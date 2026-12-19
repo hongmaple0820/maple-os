@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { CommandPalette } from "../components/CommandPalette";
-import { GatewayPolicyCard } from "../components/GatewayPolicyCard";
 import {
   applyGlassPrefs,
   GLASS_PREFS_STORAGE_KEY,
@@ -10,20 +9,47 @@ import {
   type GlassThemeMode,
   type GlassVisualPrefs,
 } from "../components/GlassControlsPopover";
+import { WorkspaceProjectTree } from "../components/WorkspaceProjectTree";
 import type { HudSettings } from "../contracts/types";
 import { normalizeLang, t } from "../lib/i18n";
 import { onTauriStageEvent, toggleWindow } from "../lib/tauriBridge";
 import { useCockpitData } from "../lib/useCockpitData";
-import { AgentsPage } from "../pages/AgentsPage";
-import { BotsPage } from "../pages/BotsPage";
-import { CapabilitiesPage } from "../pages/CapabilitiesPage";
-import { ControlRoomPage, type NavTabId } from "../pages/ControlRoomPage";
-import { DevicesPage } from "../pages/DevicesPage";
-import { PetVoiceCenterPage, type VoiceWakeSignal } from "../pages/PetVoiceCenterPage";
-import { ProjectsPage } from "../pages/ProjectsPage";
-import { SessionsPage } from "../pages/SessionsPage";
-import { SettingsPage } from "../pages/SettingsPage";
-import { UsagePage } from "../pages/UsagePage";
+import type { NavTabId } from "../pages/ControlRoomPage";
+import type { VoiceWakeSignal } from "../pages/PetVoiceCenterPage";
+
+const ControlRoomPage = lazy(() =>
+  import("../pages/ControlRoomPage").then((m) => ({ default: m.ControlRoomPage }))
+);
+const SessionsPage = lazy(() =>
+  import("../pages/SessionsPage").then((m) => ({ default: m.SessionsPage }))
+);
+const ProjectsPage = lazy(() =>
+  import("../pages/ProjectsPage").then((m) => ({ default: m.ProjectsPage }))
+);
+const PetVoiceCenterPage = lazy(() =>
+  import("../pages/PetVoiceCenterPage").then((m) => ({ default: m.PetVoiceCenterPage }))
+);
+const AgentsPage = lazy(() =>
+  import("../pages/AgentsPage").then((m) => ({ default: m.AgentsPage }))
+);
+const DevicesPage = lazy(() =>
+  import("../pages/DevicesPage").then((m) => ({ default: m.DevicesPage }))
+);
+const GatewayPolicyCard = lazy(() =>
+  import("../components/GatewayPolicyCard").then((m) => ({ default: m.GatewayPolicyCard }))
+);
+const BotsPage = lazy(() =>
+  import("../pages/BotsPage").then((m) => ({ default: m.BotsPage }))
+);
+const CapabilitiesPage = lazy(() =>
+  import("../pages/CapabilitiesPage").then((m) => ({ default: m.CapabilitiesPage }))
+);
+const UsagePage = lazy(() =>
+  import("../pages/UsagePage").then((m) => ({ default: m.UsagePage }))
+);
+const SettingsPage = lazy(() =>
+  import("../pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
+);
 
 type PrimaryWorkspaceId = "workspace" | "agents" | "devices" | "ecosystem";
 type ShellSectionId = PrimaryWorkspaceId | "usage" | "settings";
@@ -90,6 +116,8 @@ export const CockpitApp: React.FC = () => {
   const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
   const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [focusBotId, setFocusBotId] = useState<string | null>(null);
+  const [focusGroupId, setFocusGroupId] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [voiceWakeSignal, setVoiceWakeSignal] = useState<VoiceWakeSignal | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [period, setPeriod] = useState<"24h" | "7d" | "30d">("24h");
@@ -358,7 +386,7 @@ export const CockpitApp: React.FC = () => {
   };
 
   return (
-    <div className="cockpit-shell">
+    <div className={`cockpit-shell${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
       <aside className="cockpit-sidebar">
         <div className="brand-box">
           <div className="brand-mark" aria-hidden="true">
@@ -367,7 +395,7 @@ export const CockpitApp: React.FC = () => {
               <circle cx="12" cy="11" r="2.5" fill="currentColor" />
             </svg>
           </div>
-          <div style={{ minWidth: 0 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div className="brand-title">MapleOS</div>
             <div className="brand-sub">{zh ? "AI Native 协同工作站" : "AI Native Workstation"}</div>
           </div>
@@ -396,6 +424,36 @@ export const CockpitApp: React.FC = () => {
             </button>
           ))}
 
+          {/* Project-Unified Workspace Tree: Sessions + Multi-Bot Groups + SCALE Runs under each Project */}
+          <WorkspaceProjectTree
+            lang={lang}
+            projects={data.projects}
+            sessions={sessions}
+            botGroups={data.botGroups}
+            collabRuns={data.collabRuns}
+            activeProjectId={focusProjectId}
+            onSelectProject={(pid) => {
+              setFocusProjectId(pid);
+              setSection("workspace");
+              setWorkspaceSub("projects");
+            }}
+            onSelectSession={(sid) => {
+              setFocusSessionId(sid);
+              setSection("workspace");
+              setWorkspaceSub("sessions");
+            }}
+            onSelectGroup={(gid) => {
+              setFocusGroupId(gid);
+              setFocusBotId(null);
+              setSection("ecosystem");
+              setEcosystemSub("bots");
+            }}
+            onSelectRun={(rid) => {
+              setFocusRunId(rid);
+              setSection("agents");
+            }}
+          />
+
           <div className="nav-divider">{t(lang, "utilityLabel")}</div>
           {utilityNav.map((item) => (
             <button
@@ -413,25 +471,6 @@ export const CockpitApp: React.FC = () => {
         </nav>
 
         <div className="sidebar-foot">
-          <div className="host-capsule">
-            <div className="host-row">
-              <span className="muted">{t(lang, "hostLabel")}</span>
-              <span className="host-name tabular-nums mono" title={data.snapshot?.state.hostLabel || "local"}>
-                {data.snapshot?.state.hostLabel || "local"}
-              </span>
-            </div>
-            <div className="host-row">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                <i className={`conn-dot ${data.connected ? "" : "off"}`} />
-                <span className="host-name">{data.connected ? t(lang, "connected") : t(lang, "offline")}</span>
-              </span>
-              {data.gatewayStatus?.policy && (
-                <span className="md-pill mono" style={{ fontSize: 9.5 }}>
-                  {data.gatewayStatus.policy.activeLevel}
-                </span>
-              )}
-            </div>
-          </div>
           <div style={{ display: "flex", gap: 6 }}>
             <button type="button" className="md-btn sm" onClick={() => void toggleWindow("hud")}>
               {t(lang, "openHud")}
@@ -444,8 +483,39 @@ export const CockpitApp: React.FC = () => {
       </aside>
 
       <main className="cockpit-main">
-        <header className="cockpit-header">
-          <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flexWrap: "wrap" }}>
+        {/* 44px Minimalist Topbar: Host Switcher + Subtabs + Ctrl+K + Approvals Red Badge + Glass Popover */}
+        <header className="cockpit-header is-minimal-44" data-testid="cockpit-topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="md-btn sm topbar-icon-btn"
+              title={sidebarCollapsed ? (zh ? "展开侧栏" : "Expand sidebar") : zh ? "收起侧栏" : "Collapse sidebar"}
+              aria-label="Toggle sidebar"
+              onClick={() => setSidebarCollapsed((v) => !v)}
+            >
+              ☰
+            </button>
+
+            <div className="topbar-host-pill" data-testid="topbar-host-switcher">
+              <i className={`conn-dot ${data.connected ? "" : "off"}`} />
+              <select
+                className="topbar-host-select mono"
+                aria-label={zh ? "切换目标主机" : "Switch Target Host"}
+                value={selectedEnv}
+                onChange={(e) => setSelectedEnv(e.target.value)}
+              >
+                <option value="all">
+                  {zh ? `全部节点 (${nodeOptions.length || 1})` : `All Hosts (${nodeOptions.length || 1})`}
+                </option>
+                {nodeOptions.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.isLocal ? (zh ? `本机 · ${n.label}` : `Local · ${n.label}`) : `${n.online ? "●" : "○"} ${n.label}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <span className="topbar-sep" aria-hidden="true" />
             <h1 className="header-title">{headerTitle}</h1>
 
             {section === "workspace" && (
@@ -458,7 +528,6 @@ export const CockpitApp: React.FC = () => {
                   onClick={() => setWorkspaceSub("pulse")}
                 >
                   {zh ? "总览脉搏" : "Pulse"}
-                  {asks.length > 0 && <span className="md-pill warn tabular-nums">{asks.length}</span>}
                 </button>
                 <button
                   type="button"
@@ -478,7 +547,6 @@ export const CockpitApp: React.FC = () => {
                   onClick={() => setWorkspaceSub("projects")}
                 >
                   {zh ? "项目空间" : "Projects"}
-                  {data.projects.length > 0 && <span className="md-pill tabular-nums">{data.projects.length}</span>}
                 </button>
                 <button
                   type="button"
@@ -488,9 +556,6 @@ export const CockpitApp: React.FC = () => {
                   onClick={() => setWorkspaceSub("pets")}
                 >
                   {zh ? "桌宠与语音" : "Pets & Voice"}
-                  {(data.snapshot?.pets?.pets.length ?? 0) > 0 && (
-                    <span className="md-pill tabular-nums">{data.snapshot?.pets?.pets.length}</span>
-                  )}
                 </button>
               </div>
             )}
@@ -553,28 +618,43 @@ export const CockpitApp: React.FC = () => {
           <div className="header-actions">
             {!data.connected && (
               <span className="md-pill bad">
-                {zh ? "SSE 离线重连中…" : "SSE Reconnecting…"}
+                {zh ? "离线" : "Offline"}
               </span>
             )}
             {data.statusBanner && (
               <button
                 type="button"
                 className="md-pill warn"
-                style={{ cursor: "pointer", border: "none" }}
+                style={{ cursor: "pointer", border: "none", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}
                 title={data.statusBanner}
                 onClick={() => data.setStatusBanner(null)}
               >
-                {data.statusBanner.slice(0, 64)} ×
+                {data.statusBanner.slice(0, 36)} ×
               </button>
             )}
             <button
               type="button"
-              className="md-btn sm"
+              className="topbar-cmd-btn"
+              data-testid="topbar-cmd-k"
               onClick={() => setPaletteOpen(true)}
               title="Ctrl+K / Cmd+K"
             >
-              <span>{t(lang, "commandPaletteTrigger")}</span>
-              <span className="md-pill mono">Ctrl+K</span>
+              <span>⌘K</span>
+            </button>
+            <button
+              type="button"
+              className={`topbar-approvals-btn${asks.length > 0 ? " has-pending" : ""}`}
+              data-testid="topbar-approvals-badge"
+              title={zh ? `待审批事项 (${asks.length})` : `Pending Approvals (${asks.length})`}
+              onClick={() => {
+                setSection("workspace");
+                setWorkspaceSub("pulse");
+              }}
+            >
+              <span className="topbar-approvals-dot" />
+              <span className="tabular-nums">
+                {zh ? `审批 ${asks.length}` : `Asks ${asks.length}`}
+              </span>
             </button>
             <GlassControlsPopover
               lang={lang}
@@ -583,16 +663,27 @@ export const CockpitApp: React.FC = () => {
               onChangePrefs={handleUpdateGlassPrefs}
               onChangeTheme={(mode) => void data.updateSettings({ theme: mode })}
             />
-            <button type="button" className="md-btn sm" onClick={() => void data.updateSettings({ language: lang === "zh" ? "en" : "zh" })}>
-              {lang === "zh" ? "中文 / EN" : "EN / 中文"}
+            <button
+              type="button"
+              className="md-btn sm"
+              onClick={() => void data.updateSettings({ language: lang === "zh" ? "en" : "zh" })}
+            >
+              {lang === "zh" ? "EN" : "中文"}
             </button>
-            <button type="button" className="md-btn sm primary" onClick={() => void refresh()}>
-              {t(lang, "refresh")}
+            <button
+              type="button"
+              className="md-btn sm topbar-icon-btn"
+              title={t(lang, "refresh")}
+              aria-label={t(lang, "refresh")}
+              onClick={() => void refresh()}
+            >
+              ↻
             </button>
           </div>
         </header>
 
         <div className={`cockpit-body${section === "workspace" && workspaceSub === "sessions" ? " is-fluid" : ""}`}>
+          <Suspense fallback={<div className="empty-box">{zh ? "加载工作区模块…" : "Loading workspace…"}</div>}>
           {section === "workspace" && workspaceSub === "pulse" && (
             <ControlRoomPage
               client={data.client}
@@ -716,6 +807,7 @@ export const CockpitApp: React.FC = () => {
               asks={asks}
               subscribeBotStream={data.subscribeBotStream}
               initialBotId={focusBotId}
+              initialGroupId={focusGroupId}
               onNavigateTab={navigateByTab}
               onRefresh={refresh}
               onNotice={data.setStatusBanner}
@@ -766,6 +858,7 @@ export const CockpitApp: React.FC = () => {
               onNotice={data.setStatusBanner}
             />
           )}
+          </Suspense>
         </div>
       </main>
 

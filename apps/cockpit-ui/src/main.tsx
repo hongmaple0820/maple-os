@@ -1,12 +1,19 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/hud.css";
 import "./styles/pet.css";
-import { CockpitApp } from "./views/CockpitApp";
-import { HudView } from "./views/HudView";
-import { PetStripView } from "./views/PetStripView";
+
+const CockpitApp = lazy(() =>
+  import("./views/CockpitApp").then((m) => ({ default: m.CockpitApp }))
+);
+const HudView = lazy(() =>
+  import("./views/HudView").then((m) => ({ default: m.HudView }))
+);
+const PetStripView = lazy(() =>
+  import("./views/PetStripView").then((m) => ({ default: m.PetStripView }))
+);
 
 function resolveRoute(): "hud" | "pet-strip" | "cockpit" {
   const hash = window.location.hash.toLowerCase();
@@ -23,13 +30,15 @@ const rootEl = document.getElementById("root");
 if (rootEl) {
   createRoot(rootEl).render(
     <React.StrictMode>
-      {route === "hud" ? (
-        <HudView />
-      ) : route === "pet-strip" ? (
-        <PetStripView />
-      ) : (
-        <CockpitApp />
-      )}
+      <Suspense fallback={<div className="route-loading-shell">MapleOS…</div>}>
+        {route === "hud" ? (
+          <HudView />
+        ) : route === "pet-strip" ? (
+          <PetStripView />
+        ) : (
+          <CockpitApp />
+        )}
+      </Suspense>
     </React.StrictMode>
   );
 }

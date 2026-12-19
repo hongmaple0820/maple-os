@@ -3,6 +3,7 @@ import type { ApprovalAsk, LlmProviderRecord } from "../contracts/types";
 import type { InstalledRuntimeInfo, ScannedSessionItem } from "../lib/apiTypes";
 import { fmtClientLabel, fmtRelativeTime, phaseBadgeClass } from "../lib/format";
 import { t, type Lang } from "../lib/i18n";
+import { SlideDrawer } from "./SlideDrawer";
 
 export interface NewSessionDraft {
   runtime: string;
@@ -159,8 +160,14 @@ export const SessionListRail: React.FC<SessionListRailProps> = ({
         </div>
       )}
 
-      {!railCollapsed && showNewForm && (
-        <form className="md-new-session-form" onSubmit={onCreateSession}>
+      <SlideDrawer
+        open={showNewForm}
+        onClose={onToggleNewForm}
+        title={zh ? "新建原生对话 / 启动 CLI 会话" : "New Chat / Launch CLI Session"}
+        subtitle={zh ? "支持本地 LLM 供应商与已安装 Agent CLI" : "Native LLM or local CLI"}
+        testId="drawer-new-session"
+      >
+        <form className="md-new-session-form" style={{ border: "none", padding: 0, background: "transparent" }} onSubmit={onCreateSession}>
           <label className="md-field">
             <span>{zh ? "运行时 / 供应商" : "Runtime / Provider"}</span>
             <select
@@ -269,7 +276,7 @@ export const SessionListRail: React.FC<SessionListRailProps> = ({
             </button>
           </div>
         </form>
-      )}
+      </SlideDrawer>
 
       {!railCollapsed && (
         <div className="session-rail-scroll">

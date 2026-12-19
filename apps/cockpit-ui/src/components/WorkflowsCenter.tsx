@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { WorkflowDagCanvas } from "./WorkflowDagCanvas";
 import type { LlmProviderRecord, ProjectRecord } from "../contracts/types";
 import type {
   AdvanceWorkflowRunOutcome,
@@ -437,25 +438,29 @@ export const WorkflowsCenter: React.FC<WorkflowsCenterProps> = ({
 
         {activeWorkflow && (
           <form onSubmit={handleLaunch} className="wf-launch-box">
-            <div className="session-top" style={{ marginBottom: 8 }}>
-              <strong style={{ fontSize: 12.5 }}>
-                {zh ? `执行链路预览：${activeWorkflow.nameZh}` : `Pipeline Preview: ${activeWorkflow.name}`}
-              </strong>
-              <span className="md-pill mono">{activeWorkflow.collabMode}</span>
-            </div>
-
-            <div className="wf-steps-row">
-              {activeWorkflow.steps.map((step, idx) => (
-                <div key={step.key} className="wf-step-pill">
-                  <span className="muted tabular-nums">{idx + 1}.</span>
-                  <span>{zh ? step.titleZh : step.title}</span>
-                  <span className="md-pill mono">{step.role}</span>
-                  {step.requiresGate && (
-                    <span className="md-pill warn">{zh ? "人工审批门" : "Gate"}</span>
-                  )}
-                </div>
-              ))}
-            </div>
+            <WorkflowDagCanvas
+              workflow={activeWorkflow}
+              verification={
+                selectedRun && selectedRun.workflowId === activeWorkflow.id
+                  ? selectedVerification
+                  : null
+              }
+              runStatus={
+                selectedRun && selectedRun.workflowId === activeWorkflow.id
+                  ? selectedRun.status
+                  : null
+              }
+              lang={lang}
+              canRecordGate={Boolean(
+                selectedRun &&
+                  selectedRun.workflowId === activeWorkflow.id &&
+                  selectedRun.status !== "completed"
+              )}
+              recording={recordingEvidence}
+              onRecordGate={(gate, passed, summary) =>
+                void handleRecordGateEvidence(gate, passed, summary)
+              }
+            />
 
             <div className="form-grid" style={{ marginTop: 10 }}>
               <select

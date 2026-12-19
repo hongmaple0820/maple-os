@@ -1205,6 +1205,49 @@ export class DeckClient {
     );
   }
 
+  steerBotGroup(
+    groupId: string,
+    text: string,
+    threadId?: string | null
+  ): Promise<{ ok: boolean; groupId: string; delivered: boolean }> {
+    return this.request<{ ok: boolean; groupId: string; delivered: boolean }>(
+      `/api/bots/groups/${encodeURIComponent(groupId)}/steer`,
+      {
+        method: "POST",
+        body: JSON.stringify({ text, threadId: threadId || undefined }),
+      }
+    );
+  }
+
+  cancelBotGroup(groupId: string): Promise<{ ok: boolean; groupId: string; cancelled: boolean }> {
+    return this.request<{ ok: boolean; groupId: string; cancelled: boolean }>(
+      `/api/bots/groups/${encodeURIComponent(groupId)}/cancel`,
+      { method: "POST" }
+    );
+  }
+
+  steerKernelSession(
+    sessionId: string,
+    text: string
+  ): Promise<{ ok: boolean; sessionId: string; delivered: boolean }> {
+    return this.request<{ ok: boolean; sessionId: string; delivered: boolean }>(
+      `/api/kernel/sessions/${encodeURIComponent(sessionId)}/steer`,
+      {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      }
+    );
+  }
+
+  cancelKernelSession(
+    sessionId: string
+  ): Promise<{ ok: boolean; sessionId: string; cancelled: boolean }> {
+    return this.request<{ ok: boolean; sessionId: string; cancelled: boolean }>(
+      `/api/kernel/sessions/${encodeURIComponent(sessionId)}/cancel`,
+      { method: "POST" }
+    );
+  }
+
   // --- MVP-2: Group Threads, Worktrees & Turn Dispatch Ledger ---
 
   listGroupThreads(groupId: string): Promise<{ at: number; threads: GroupThreadRecord[] }> {
