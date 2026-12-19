@@ -1,4 +1,5 @@
 pub mod bot_chat;
+pub mod bot_router;
 pub mod collab_runner;
 pub mod event_bus;
 pub mod gateway_skills;

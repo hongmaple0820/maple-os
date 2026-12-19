@@ -9,8 +9,10 @@ use magpie_contracts::approvals::{
     RiskLevel,
 };
 use magpie_contracts::domain::{
-    AgentDefinitionRecord, AgentInstanceRecord, BotChatMessageRecord, BotGroupRecord,
-    ChatToolCall, ChatTurnRecord, EventEnvelope, LlmProviderRecord, ProjectRecord,
+    AgentDefinitionRecord, AgentInstanceRecord, AgentPlatformKind, BotChatMessageRecord,
+    BotGroupRecord, BotThreadWorktreeRecord, ChatToolCall, ChatTurnRecord, EventEnvelope,
+    GroupMemberSpec, GroupThreadRecord, LlmProviderRecord, MessageAttachment, ProjectRecord,
+    TurnDispatchRecord,
 };
 use magpie_contracts::honesty::{enforce_honesty, OriginMode, SessionPhase, SessionSource, SourceKind, UnifiedSession};
 use magpie_contracts::mesh::{MeshPeer, MeshRoute};
@@ -483,10 +485,73 @@ impl Storage {
                created_at   INTEGER NOT NULL
              );
 
-             CREATE INDEX IF NOT EXISTS idx_session_attachments_session
-               ON session_attachments (session_id, created_at);
+              CREATE INDEX IF NOT EXISTS idx_session_attachments_session
+                ON session_attachments (session_id, created_at);
 
-             CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(
+              CREATE TABLE IF NOT EXISTS bot_threads (
+                id                   TEXT PRIMARY KEY,
+                room_kind            TEXT NOT NULL,
+                room_id              TEXT NOT NULL,
+                title                TEXT NOT NULL,
+                parent_thread_id     TEXT,
+                fork_from_message_id TEXT,
+                status               TEXT NOT NULL DEFAULT 'active',
+                active_dispatch_id   TEXT,
+                created_at           INTEGER NOT NULL,
+                updated_at           INTEGER NOT NULL
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_bot_threads_room
+                ON bot_threads (room_kind, room_id, updated_at DESC);
+
+              CREATE TABLE IF NOT EXISTS bot_thread_worktrees (
+                thread_id           TEXT NOT NULL,
+                bot_id              TEXT NOT NULL,
+                host_env_id         TEXT NOT NULL DEFAULT 'local',
+                agent_session_id    TEXT,
+                worktree_path       TEXT NOT NULL,
+                git_branch          TEXT,
+                last_checkpoint_ref TEXT,
+                updated_at          INTEGER NOT NULL,
+                PRIMARY KEY (thread_id, bot_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS bot_turn_dispatches (
+                operation_id            TEXT PRIMARY KEY,
+                dispatch_id             TEXT NOT NULL,
+                thread_id               TEXT NOT NULL,
+                round_no                INTEGER NOT NULL DEFAULT 1,
+                bot_id                  TEXT NOT NULL,
+                host_env_id             TEXT NOT NULL DEFAULT 'local',
+                platform                TEXT NOT NULL DEFAULT 'open_ai_compat',
+                agent_session_id        TEXT,
+                worktree_path           TEXT,
+                model_used              TEXT,
+                triggered_by_message_id TEXT NOT NULL,
+                triggered_by_actor      TEXT NOT NULL,
+                status                  TEXT NOT NULL,
+                pending_ask_id          TEXT,
+                fence_token             INTEGER,
+                handed_off_bot_ids_json TEXT NOT NULL DEFAULT '[]',
+                tokens_in               INTEGER,
+                tokens_out              INTEGER,
+                duration_ms             INTEGER,
+                error_code              TEXT,
+                error_message           TEXT,
+                created_at              INTEGER NOT NULL,
+                finished_at             INTEGER
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_bot_turn_dispatches_dispatch
+                ON bot_turn_dispatches (dispatch_id, round_no);
+
+              CREATE INDEX IF NOT EXISTS idx_bot_turn_dispatches_bot
+                ON bot_turn_dispatches (bot_id, status);
+
+              CREATE INDEX IF NOT EXISTS idx_bot_turn_dispatches_ask
+                ON bot_turn_dispatches (pending_ask_id);
+
+              CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(
                session_id UNINDEXED,
                title,
                client,
@@ -497,6 +562,7 @@ impl Storage {
 
         Self::ensure_usage_ledger_columns(&conn)?;
         Self::ensure_campaign1_columns(&conn)?;
+        Self::ensure_mvp2_bot_workspace_columns(&conn)?;
         Self::ensure_im_bindings_channels(&conn)?;
         Self::seed_starter_agent_templates(&conn)?;
 
@@ -1110,6 +1176,34 @@ impl Storage {
         Self::ensure_column(conn, "sessions", "parent_session_id", "TEXT")?;
         Self::ensure_column(conn, "sessions", "fork_from_turn_id", "TEXT")?;
         Self::ensure_column(conn, "sessions", "archived", "INTEGER NOT NULL DEFAULT 0")?;
+        Ok(())
+    }
+
+    fn ensure_mvp2_bot_workspace_columns(conn: &Connection) -> Result<(), String> {
+        Self::ensure_column(conn, "bot_groups", "workspace_root", "TEXT")?;
+        Self::ensure_column(conn, "bot_groups", "coordinator_bot_id", "TEXT")?;
+        Self::ensure_column(conn, "bot_groups", "members_json", "TEXT NOT NULL DEFAULT '[]'")?;
+        Self::ensure_column(conn, "bot_groups", "max_parallel_bots", "INTEGER NOT NULL DEFAULT 3")?;
+        Self::ensure_column(conn, "bot_groups", "default_scale_workflow_id", "TEXT")?;
+
+        Self::ensure_column(conn, "bot_chat_messages", "thread_id", "TEXT")?;
+        Self::ensure_column(conn, "bot_chat_messages", "dispatch_id", "TEXT")?;
+        Self::ensure_column(conn, "bot_chat_messages", "operation_id", "TEXT")?;
+        Self::ensure_column(conn, "bot_chat_messages", "attachments_json", "TEXT NOT NULL DEFAULT '[]'")?;
+        Self::ensure_column(conn, "bot_chat_messages", "input_source", "TEXT")?;
+
+        Self::ensure_column(conn, "pet_agent_bindings", "bot_id", "TEXT")?;
+        Self::ensure_column(conn, "pet_agent_bindings", "default_group_id", "TEXT")?;
+        Self::ensure_column(conn, "pet_agent_bindings", "default_thread_id", "TEXT")?;
+        Self::ensure_column(conn, "pet_agent_bindings", "mirror_bot_states", "INTEGER NOT NULL DEFAULT 1")?;
+        Self::ensure_column(conn, "pet_agent_bindings", "tts_summary_mode", "TEXT NOT NULL DEFAULT 'headline_only'")?;
+        Self::ensure_column(conn, "pet_agent_bindings", "mobile_overlay_enabled", "INTEGER NOT NULL DEFAULT 1")?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_bot_chat_thread ON bot_chat_messages (thread_id, created_at)",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -2502,11 +2596,13 @@ impl Storage {
         self.insert_usage_entries(std::slice::from_ref(entry))
     }
 
-    // --- Campaign 2: Bot Groups & Multi-Bot Chat Persistence ---
+    // --- Campaign 2 & MVP-2: Bot Groups, Threads, Worktrees, Turn Dispatches & Multi-Bot Chat ---
 
     fn row_to_bot_group(r: &rusqlite::Row<'_>) -> rusqlite::Result<BotGroupRecord> {
-        let members_json: String = r.get(3)?;
-        let member_bot_ids: Vec<String> = serde_json::from_str(&members_json).unwrap_or_default();
+        let members_ids_json: String = r.get(3)?;
+        let member_bot_ids: Vec<String> = serde_json::from_str(&members_ids_json).unwrap_or_default();
+        let members_spec_json: String = r.get(11)?;
+        let members: Vec<GroupMemberSpec> = serde_json::from_str(&members_spec_json).unwrap_or_default();
         Ok(BotGroupRecord {
             id: r.get(0)?,
             name: r.get(1)?,
@@ -2517,6 +2613,11 @@ impl Storage {
             routing_mode: r.get(6)?,
             created_at: r.get::<_, i64>(7)? as u64,
             updated_at: r.get::<_, i64>(8)? as u64,
+            workspace_root: r.get(9)?,
+            coordinator_bot_id: r.get(10)?,
+            members,
+            max_parallel_bots: r.get::<_, i64>(12)?.clamp(1, 16) as u32,
+            default_scale_workflow_id: r.get(13)?,
         })
     }
 
@@ -2535,16 +2636,31 @@ impl Storage {
         if grp.max_rounds == 0 {
             grp.max_rounds = 4;
         }
+        if grp.max_parallel_bots == 0 {
+            grp.max_parallel_bots = 3;
+        }
         if grp.routing_mode.trim().is_empty() {
             grp.routing_mode = "mention-or-auto".to_string();
         }
-        let members_json =
+        if grp.member_bot_ids.is_empty() && !grp.members.is_empty() {
+            grp.member_bot_ids = grp.members.iter().map(|m| m.bot_id.clone()).collect();
+        } else if !grp.members.is_empty() {
+            for m in &grp.members {
+                if !grp.member_bot_ids.iter().any(|id| id == &m.bot_id) {
+                    grp.member_bot_ids.push(m.bot_id.clone());
+                }
+            }
+        }
+        let members_ids_json =
             serde_json::to_string(&grp.member_bot_ids).map_err(|e| e.to_string())?;
+        let members_spec_json = serde_json::to_string(&grp.members).map_err(|e| e.to_string())?;
         let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
         conn.execute(
             "INSERT INTO bot_groups
-              (id, name, topic, member_bot_ids_json, default_project_id, max_rounds, routing_mode, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+              (id, name, topic, member_bot_ids_json, default_project_id, max_rounds, routing_mode,
+               created_at, updated_at, workspace_root, coordinator_bot_id, members_json,
+               max_parallel_bots, default_scale_workflow_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                topic = excluded.topic,
@@ -2552,17 +2668,27 @@ impl Storage {
                default_project_id = excluded.default_project_id,
                max_rounds = excluded.max_rounds,
                routing_mode = excluded.routing_mode,
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at,
+               workspace_root = excluded.workspace_root,
+               coordinator_bot_id = excluded.coordinator_bot_id,
+               members_json = excluded.members_json,
+               max_parallel_bots = excluded.max_parallel_bots,
+               default_scale_workflow_id = excluded.default_scale_workflow_id",
             params![
                 grp.id,
                 grp.name,
                 grp.topic,
-                members_json,
+                members_ids_json,
                 grp.default_project_id,
                 grp.max_rounds as i64,
                 grp.routing_mode,
                 grp.created_at as i64,
-                grp.updated_at as i64
+                grp.updated_at as i64,
+                grp.workspace_root,
+                grp.coordinator_bot_id,
+                members_spec_json,
+                grp.max_parallel_bots as i64,
+                grp.default_scale_workflow_id
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -2573,7 +2699,9 @@ impl Storage {
         let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, name, topic, member_bot_ids_json, default_project_id, max_rounds, routing_mode, created_at, updated_at
+                "SELECT id, name, topic, member_bot_ids_json, default_project_id, max_rounds, routing_mode,
+                        created_at, updated_at, workspace_root, coordinator_bot_id,
+                        COALESCE(members_json, '[]'), COALESCE(max_parallel_bots, 3), default_scale_workflow_id
                  FROM bot_groups ORDER BY updated_at DESC",
             )
             .map_err(|e| e.to_string())?;
@@ -2587,7 +2715,9 @@ impl Storage {
     pub fn get_bot_group(&self, id: &str) -> Result<Option<BotGroupRecord>, String> {
         let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
         conn.query_row(
-            "SELECT id, name, topic, member_bot_ids_json, default_project_id, max_rounds, routing_mode, created_at, updated_at
+            "SELECT id, name, topic, member_bot_ids_json, default_project_id, max_rounds, routing_mode,
+                    created_at, updated_at, workspace_root, coordinator_bot_id,
+                    COALESCE(members_json, '[]'), COALESCE(max_parallel_bots, 3), default_scale_workflow_id
              FROM bot_groups WHERE id = ?1",
             [id],
             Self::row_to_bot_group,
@@ -2598,6 +2728,18 @@ impl Storage {
 
     pub fn delete_bot_group(&self, id: &str) -> Result<bool, String> {
         let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let _ = conn.execute(
+            "DELETE FROM bot_thread_worktrees WHERE thread_id IN (SELECT id FROM bot_threads WHERE room_kind = 'group' AND room_id = ?1)",
+            [id],
+        );
+        let _ = conn.execute(
+            "DELETE FROM bot_turn_dispatches WHERE thread_id = ?1 OR thread_id IN (SELECT id FROM bot_threads WHERE room_kind = 'group' AND room_id = ?1)",
+            [id],
+        );
+        let _ = conn.execute(
+            "DELETE FROM bot_threads WHERE room_kind = 'group' AND room_id = ?1",
+            [id],
+        );
         let _ = conn.execute(
             "DELETE FROM bot_chat_messages WHERE room_kind = 'group' AND room_id = ?1",
             [id],
@@ -2611,6 +2753,9 @@ impl Storage {
     fn row_to_bot_chat_msg(r: &rusqlite::Row<'_>) -> rusqlite::Result<BotChatMessageRecord> {
         let mentions_json: String = r.get(8)?;
         let mentions: Vec<String> = serde_json::from_str(&mentions_json).unwrap_or_default();
+        let attachments_json: String = r.get(19)?;
+        let attachments: Vec<MessageAttachment> =
+            serde_json::from_str(&attachments_json).unwrap_or_default();
         Ok(BotChatMessageRecord {
             id: r.get(0)?,
             room_kind: r.get(1)?,
@@ -2628,16 +2773,25 @@ impl Storage {
             tokens_out: r.get::<_, Option<i64>>(13)?.map(|v| v.max(0) as u64),
             dispatched_ref: r.get(14)?,
             created_at: r.get::<_, i64>(15)? as u64,
+            thread_id: r.get(16)?,
+            dispatch_id: r.get(17)?,
+            operation_id: r.get(18)?,
+            attachments,
+            input_source: r.get(20)?,
         })
     }
 
     pub fn append_bot_chat_message(&self, msg: &BotChatMessageRecord) -> Result<(), String> {
         let mentions_json = serde_json::to_string(&msg.mentions).map_err(|e| e.to_string())?;
+        let attachments_json =
+            serde_json::to_string(&msg.attachments).map_err(|e| e.to_string())?;
         let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
         conn.execute(
             "INSERT OR REPLACE INTO bot_chat_messages
-              (id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning, mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+              (id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning,
+               mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref,
+               created_at, thread_id, dispatch_id, operation_id, attachments_json, input_source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
             params![
                 msg.id,
                 msg.room_kind,
@@ -2654,7 +2808,12 @@ impl Storage {
                 msg.tokens_in.map(|v| v as i64),
                 msg.tokens_out.map(|v| v as i64),
                 msg.dispatched_ref,
-                msg.created_at as i64
+                msg.created_at as i64,
+                msg.thread_id,
+                msg.dispatch_id,
+                msg.operation_id,
+                attachments_json,
+                msg.input_source
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -2671,9 +2830,13 @@ impl Storage {
         let cap = limit.clamp(1, 500) as i64;
         let mut stmt = conn
             .prepare(
-                "SELECT id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning, mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref, created_at
+                "SELECT id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning,
+                        mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref,
+                        created_at, thread_id, dispatch_id, operation_id, COALESCE(attachments_json, '[]'), input_source
                  FROM (
-                   SELECT id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning, mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref, created_at, rowid
+                   SELECT id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning,
+                          mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref,
+                          created_at, thread_id, dispatch_id, operation_id, attachments_json, input_source, rowid
                    FROM bot_chat_messages
                    WHERE room_kind = ?1 AND room_id = ?2
                    ORDER BY created_at DESC, rowid DESC
@@ -2689,16 +2852,399 @@ impl Storage {
             .map_err(|e| e.to_string())
     }
 
+    pub fn list_bot_chat_messages_for_thread(
+        &self,
+        room_kind: &str,
+        room_id: &str,
+        thread_id: &str,
+        limit: usize,
+    ) -> Result<Vec<BotChatMessageRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let cap = limit.clamp(1, 500) as i64;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning,
+                        mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref,
+                        created_at, thread_id, dispatch_id, operation_id, COALESCE(attachments_json, '[]'), input_source
+                 FROM (
+                   SELECT id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning,
+                          mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref,
+                          created_at, thread_id, dispatch_id, operation_id, attachments_json, input_source, rowid
+                   FROM bot_chat_messages
+                   WHERE room_kind = ?1 AND room_id = ?2 AND thread_id = ?3
+                   ORDER BY created_at DESC, rowid DESC
+                   LIMIT ?4
+                 )
+                 ORDER BY created_at ASC, rowid ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(
+                params![room_kind, room_id, thread_id, cap],
+                Self::row_to_bot_chat_msg,
+            )
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
     pub fn get_bot_chat_message(&self, id: &str) -> Result<Option<BotChatMessageRecord>, String> {
         let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
         conn.query_row(
-            "SELECT id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning, mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref, created_at
+            "SELECT id, room_kind, room_id, sender_kind, sender_id, sender_name, content, reasoning,
+                    mentions_json, round_no, model, provider_id, tokens_in, tokens_out, dispatched_ref,
+                    created_at, thread_id, dispatch_id, operation_id, COALESCE(attachments_json, '[]'), input_source
              FROM bot_chat_messages WHERE id = ?1",
             [id],
             Self::row_to_bot_chat_msg,
         )
         .optional()
         .map_err(|e| e.to_string())
+    }
+
+    // --- MVP-2: Group Threads, Per-Bot Worktrees & Turn Dispatch Ledger ---
+
+    fn row_to_bot_thread(r: &rusqlite::Row<'_>) -> rusqlite::Result<GroupThreadRecord> {
+        Ok(GroupThreadRecord {
+            id: r.get(0)?,
+            room_kind: r.get(1)?,
+            room_id: r.get(2)?,
+            title: r.get(3)?,
+            parent_thread_id: r.get(4)?,
+            fork_from_message_id: r.get(5)?,
+            status: r.get(6)?,
+            active_dispatch_id: r.get(7)?,
+            created_at: r.get::<_, i64>(8)? as u64,
+            updated_at: r.get::<_, i64>(9)? as u64,
+        })
+    }
+
+    pub fn create_bot_thread(
+        &self,
+        mut thread: GroupThreadRecord,
+    ) -> Result<GroupThreadRecord, String> {
+        let now = Self::now_ms();
+        if thread.id.trim().is_empty() {
+            thread.id = format!("thr_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        }
+        if thread.status.trim().is_empty() {
+            thread.status = "active".to_string();
+        }
+        if thread.created_at == 0 {
+            thread.created_at = now;
+        }
+        thread.updated_at = now;
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT OR REPLACE INTO bot_threads
+              (id, room_kind, room_id, title, parent_thread_id, fork_from_message_id, status, active_dispatch_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                thread.id,
+                thread.room_kind,
+                thread.room_id,
+                thread.title,
+                thread.parent_thread_id,
+                thread.fork_from_message_id,
+                thread.status,
+                thread.active_dispatch_id,
+                thread.created_at as i64,
+                thread.updated_at as i64
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(thread)
+    }
+
+    pub fn get_bot_thread(&self, thread_id: &str) -> Result<Option<GroupThreadRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.query_row(
+            "SELECT id, room_kind, room_id, title, parent_thread_id, fork_from_message_id, status, active_dispatch_id, created_at, updated_at
+             FROM bot_threads WHERE id = ?1",
+            [thread_id],
+            Self::row_to_bot_thread,
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn list_bot_threads(
+        &self,
+        room_kind: &str,
+        room_id: &str,
+    ) -> Result<Vec<GroupThreadRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, room_kind, room_id, title, parent_thread_id, fork_from_message_id, status, active_dispatch_id, created_at, updated_at
+                 FROM bot_threads WHERE room_kind = ?1 AND room_id = ?2 ORDER BY updated_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![room_kind, room_id], Self::row_to_bot_thread)
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn update_bot_thread_status(
+        &self,
+        thread_id: &str,
+        status: &str,
+        active_dispatch_id: Option<&str>,
+    ) -> Result<bool, String> {
+        let now = Self::now_ms() as i64;
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE bot_threads SET status = ?1, active_dispatch_id = ?2, updated_at = ?3 WHERE id = ?4",
+                params![status, active_dispatch_id, now, thread_id],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(changed > 0)
+    }
+
+    pub fn fork_bot_thread(
+        &self,
+        source_thread_id: &str,
+        new_title: Option<&str>,
+        from_message_id: Option<&str>,
+    ) -> Result<(GroupThreadRecord, usize), String> {
+        let source = self
+            .get_bot_thread(source_thread_id)?
+            .ok_or_else(|| format!("thread `{source_thread_id}` not found"))?;
+        let title = new_title
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{} (Fork)", source.title));
+        let now = Self::now_ms();
+        let forked = self.create_bot_thread(GroupThreadRecord {
+            id: format!("thr_{}", &Uuid::new_v4().simple().to_string()[..12]),
+            room_kind: source.room_kind.clone(),
+            room_id: source.room_id.clone(),
+            title,
+            parent_thread_id: Some(source.id.clone()),
+            fork_from_message_id: from_message_id
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+            status: "active".to_string(),
+            active_dispatch_id: None,
+            created_at: now,
+            updated_at: now,
+        })?;
+
+        let source_msgs = self.list_bot_chat_messages_for_thread(
+            &source.room_kind,
+            &source.room_id,
+            &source.id,
+            500,
+        )?;
+        let slice: Vec<BotChatMessageRecord> = if let Some(stop_id) =
+            from_message_id.map(str::trim).filter(|s| !s.is_empty())
+        {
+            if let Some(pos) = source_msgs.iter().position(|m| m.id == stop_id) {
+                source_msgs.into_iter().take(pos + 1).collect()
+            } else {
+                source_msgs
+            }
+        } else {
+            source_msgs
+        };
+
+        let mut copied = 0usize;
+        for mut m in slice {
+            m.id = format!("bmsg_{}", Uuid::new_v4().simple());
+            m.thread_id = Some(forked.id.clone());
+            self.append_bot_chat_message(&m)?;
+            copied += 1;
+        }
+        Ok((forked, copied))
+    }
+
+    pub fn delete_bot_thread(&self, thread_id: &str) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let _ = conn.execute("DELETE FROM bot_thread_worktrees WHERE thread_id = ?1", [thread_id]);
+        let _ = conn.execute("DELETE FROM bot_turn_dispatches WHERE thread_id = ?1", [thread_id]);
+        let _ = conn.execute("DELETE FROM bot_chat_messages WHERE thread_id = ?1", [thread_id]);
+        let changed = conn
+            .execute("DELETE FROM bot_threads WHERE id = ?1", [thread_id])
+            .map_err(|e| e.to_string())?;
+        Ok(changed > 0)
+    }
+
+    pub fn upsert_bot_thread_worktree(
+        &self,
+        mut wt: BotThreadWorktreeRecord,
+    ) -> Result<BotThreadWorktreeRecord, String> {
+        wt.updated_at = Self::now_ms();
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO bot_thread_worktrees
+              (thread_id, bot_id, host_env_id, agent_session_id, worktree_path, git_branch, last_checkpoint_ref, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(thread_id, bot_id) DO UPDATE SET
+               host_env_id = excluded.host_env_id,
+               agent_session_id = excluded.agent_session_id,
+               worktree_path = excluded.worktree_path,
+               git_branch = excluded.git_branch,
+               last_checkpoint_ref = excluded.last_checkpoint_ref,
+               updated_at = excluded.updated_at",
+            params![
+                wt.thread_id,
+                wt.bot_id,
+                wt.host_env_id,
+                wt.agent_session_id,
+                wt.worktree_path,
+                wt.git_branch,
+                wt.last_checkpoint_ref,
+                wt.updated_at as i64
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(wt)
+    }
+
+    pub fn list_bot_thread_worktrees(
+        &self,
+        thread_id: &str,
+    ) -> Result<Vec<BotThreadWorktreeRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT thread_id, bot_id, host_env_id, agent_session_id, worktree_path, git_branch, last_checkpoint_ref, updated_at
+                 FROM bot_thread_worktrees WHERE thread_id = ?1 ORDER BY bot_id ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([thread_id], |r| {
+                Ok(BotThreadWorktreeRecord {
+                    thread_id: r.get(0)?,
+                    bot_id: r.get(1)?,
+                    host_env_id: r.get(2)?,
+                    agent_session_id: r.get(3)?,
+                    worktree_path: r.get(4)?,
+                    git_branch: r.get(5)?,
+                    last_checkpoint_ref: r.get(6)?,
+                    updated_at: r.get::<_, i64>(7)? as u64,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    fn row_to_turn_dispatch(r: &rusqlite::Row<'_>) -> rusqlite::Result<TurnDispatchRecord> {
+        let plat_s: String = r.get(6)?;
+        let platform = AgentPlatformKind::parse_loose(&plat_s).unwrap_or_default();
+        let handed_json: String = r.get(15)?;
+        let handed_off_bot_ids: Vec<String> = serde_json::from_str(&handed_json).unwrap_or_default();
+        Ok(TurnDispatchRecord {
+            operation_id: r.get(0)?,
+            dispatch_id: r.get(1)?,
+            thread_id: r.get(2)?,
+            round_no: r.get::<_, i64>(3)?.max(0) as u32,
+            bot_id: r.get(4)?,
+            host_env_id: r.get(5)?,
+            platform,
+            agent_session_id: r.get(7)?,
+            worktree_path: r.get(8)?,
+            model_used: r.get(9)?,
+            triggered_by_message_id: r.get(10)?,
+            triggered_by_actor: r.get(11)?,
+            status: r.get(12)?,
+            pending_ask_id: r.get(13)?,
+            fence_token: r.get::<_, Option<i64>>(14)?.map(|v| v.max(0) as u64),
+            handed_off_bot_ids,
+            tokens_in: r.get::<_, Option<i64>>(16)?.map(|v| v.max(0) as u64),
+            tokens_out: r.get::<_, Option<i64>>(17)?.map(|v| v.max(0) as u64),
+            duration_ms: r.get::<_, Option<i64>>(18)?.map(|v| v.max(0) as u64),
+            error_code: r.get(19)?,
+            error_message: r.get(20)?,
+            created_at: r.get::<_, i64>(21)? as u64,
+            finished_at: r.get::<_, Option<i64>>(22)?.map(|v| v.max(0) as u64),
+        })
+    }
+
+    pub fn upsert_turn_dispatch(&self, rec: &TurnDispatchRecord) -> Result<(), String> {
+        let handed_json =
+            serde_json::to_string(&rec.handed_off_bot_ids).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO bot_turn_dispatches
+              (operation_id, dispatch_id, thread_id, round_no, bot_id, host_env_id, platform,
+               agent_session_id, worktree_path, model_used, triggered_by_message_id,
+               triggered_by_actor, status, pending_ask_id, fence_token, handed_off_bot_ids_json,
+               tokens_in, tokens_out, duration_ms, error_code, error_message, created_at, finished_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
+             ON CONFLICT(operation_id) DO UPDATE SET
+               status = excluded.status,
+               agent_session_id = excluded.agent_session_id,
+               worktree_path = excluded.worktree_path,
+               model_used = excluded.model_used,
+               pending_ask_id = excluded.pending_ask_id,
+               fence_token = excluded.fence_token,
+               handed_off_bot_ids_json = excluded.handed_off_bot_ids_json,
+               tokens_in = excluded.tokens_in,
+               tokens_out = excluded.tokens_out,
+               duration_ms = excluded.duration_ms,
+               error_code = excluded.error_code,
+               error_message = excluded.error_message,
+               finished_at = excluded.finished_at",
+            params![
+                rec.operation_id,
+                rec.dispatch_id,
+                rec.thread_id,
+                rec.round_no as i64,
+                rec.bot_id,
+                rec.host_env_id,
+                rec.platform.as_str(),
+                rec.agent_session_id,
+                rec.worktree_path,
+                rec.model_used,
+                rec.triggered_by_message_id,
+                rec.triggered_by_actor,
+                rec.status,
+                rec.pending_ask_id,
+                rec.fence_token.map(|v| v as i64),
+                handed_json,
+                rec.tokens_in.map(|v| v as i64),
+                rec.tokens_out.map(|v| v as i64),
+                rec.duration_ms.map(|v| v as i64),
+                rec.error_code,
+                rec.error_message,
+                rec.created_at as i64,
+                rec.finished_at.map(|v| v as i64)
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_turn_dispatches_by_group(
+        &self,
+        group_id: &str,
+        limit: usize,
+    ) -> Result<Vec<TurnDispatchRecord>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let cap = limit.clamp(1, 500) as i64;
+        let mut stmt = conn
+            .prepare(
+                "SELECT operation_id, dispatch_id, thread_id, round_no, bot_id, host_env_id, platform,
+                        agent_session_id, worktree_path, model_used, triggered_by_message_id,
+                        triggered_by_actor, status, pending_ask_id, fence_token, handed_off_bot_ids_json,
+                        tokens_in, tokens_out, duration_ms, error_code, error_message, created_at, finished_at
+                 FROM bot_turn_dispatches
+                 WHERE thread_id = ?1 OR thread_id IN (SELECT id FROM bot_threads WHERE room_kind = 'group' AND room_id = ?1)
+                 ORDER BY created_at DESC LIMIT ?2",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![group_id, cap], Self::row_to_turn_dispatch)
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn clear_bot_chat_messages(&self, room_kind: &str, room_id: &str) -> Result<usize, String> {

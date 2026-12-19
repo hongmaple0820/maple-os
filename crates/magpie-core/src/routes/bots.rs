@@ -1,17 +1,21 @@
 use std::sync::Arc;
 
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use magpie_contracts::domain::BotGroupRecord;
+use magpie_contracts::domain::{
+    AgentPlatformKind, BotAgentBinding, BotGroupRecord, BotThreadWorktreeRecord, GroupMemberSpec,
+    GroupThreadRecord, MessageAttachment,
+};
 use magpie_im::{AutomationRule, BotProfile};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::bot_chat::{
-    dispatch_bot_action, send_bot_dm, send_bot_group_message, BotDispatchRequest,
+    dispatch_bot_action, send_bot_dm, send_bot_group_message_with_options, BotDispatchRequest,
+    GroupChatSendOptions,
 };
 use crate::server::{now_ms, AppState};
 
@@ -33,8 +37,16 @@ pub struct SaveBotBody {
     #[serde(default)]
     pub id: Option<String>,
     pub name: String,
+    #[serde(default)]
+    pub aliases: Option<Vec<String>>,
     #[serde(default = "default_bot_role")]
     pub role: String,
+    #[serde(default)]
+    pub agent: Option<BotAgentBinding>,
+    #[serde(default)]
+    pub agent_platform: Option<String>,
+    #[serde(default)]
+    pub pet_id: Option<String>,
     #[serde(default)]
     pub default_project_id: Option<String>,
     #[serde(default)]
@@ -86,10 +98,33 @@ pub async fn handle_save_bot(
     let res = tokio::task::spawn_blocking(move || {
         let mut center = bots_arc.lock().map_err(|_| "bots lock poisoned".to_string())?;
         let existing = center.get_bot(&id);
+        let mut agent = match body.agent {
+            Some(a) => a,
+            None => existing
+                .as_ref()
+                .map(|e| e.agent.clone())
+                .unwrap_or_default(),
+        };
+        if let Some(ref raw_plat) = body.agent_platform {
+            let trimmed = raw_plat.trim();
+            if !trimmed.is_empty() {
+                let parsed = AgentPlatformKind::parse_loose(trimmed)
+                    .ok_or_else(|| format!("unsupported agentPlatform `{trimmed}`"))?;
+                agent.platform = parsed;
+            }
+        }
         let profile = BotProfile {
             id: id.clone(),
             name,
+            aliases: body
+                .aliases
+                .unwrap_or_else(|| existing.as_ref().map(|e| e.aliases.clone()).unwrap_or_default()),
             role: body.role.trim().to_string(),
+            agent,
+            pet_id: match body.pet_id {
+                Some(s) => (!s.trim().is_empty()).then(|| s.trim().to_string()),
+                None => existing.as_ref().and_then(|e| e.pet_id.clone()),
+            },
             default_project_id: body
                 .default_project_id
                 .or_else(|| existing.as_ref().and_then(|e| e.default_project_id.clone())),
@@ -368,6 +403,12 @@ pub struct BotChatBody {
     pub provider_id: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    #[serde(default)]
+    pub attachments: Vec<MessageAttachment>,
+    #[serde(default)]
+    pub input_source: Option<String>,
 }
 
 pub async fn handle_bot_dm_chat(
@@ -443,9 +484,19 @@ pub struct SaveBotGroupBody {
     #[serde(default)]
     pub default_project_id: Option<String>,
     #[serde(default)]
+    pub workspace_root: Option<String>,
+    #[serde(default)]
+    pub coordinator_bot_id: Option<String>,
+    #[serde(default)]
+    pub members: Vec<GroupMemberSpec>,
+    #[serde(default)]
     pub max_rounds: Option<u32>,
     #[serde(default)]
+    pub max_parallel_bots: Option<u32>,
+    #[serde(default)]
     pub routing_mode: Option<String>,
+    #[serde(default)]
+    pub default_scale_workflow_id: Option<String>,
 }
 
 pub async fn handle_save_bot_group(
@@ -479,6 +530,20 @@ pub async fn handle_save_bot_group(
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "mention-or-auto".to_string()),
+        workspace_root: body
+            .workspace_root
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        coordinator_bot_id: body
+            .coordinator_bot_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        members: body.members,
+        max_parallel_bots: body.max_parallel_bots.unwrap_or(3).clamp(1, 16),
+        default_scale_workflow_id: body
+            .default_scale_workflow_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
         created_at: 0,
         updated_at: 0,
     };
@@ -514,14 +579,30 @@ pub async fn handle_delete_bot_group(
     Json(json!({ "ok": true, "deleted": deleted }))
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupMessagesQuery {
+    #[serde(default)]
+    pub thread_id: Option<String>,
+}
+
 pub async fn handle_list_group_messages(
     State(state): State<AppState>,
     AxumPath(id): AxumPath<String>,
+    Query(q): Query<GroupMessagesQuery>,
 ) -> impl IntoResponse {
-    let messages = state
-        .storage
-        .list_bot_chat_messages("group", &id, 200)
-        .unwrap_or_default();
+    let messages = if let Some(tid) = q.thread_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    {
+        state
+            .storage
+            .list_bot_chat_messages_for_thread("group", &id, tid, 200)
+            .unwrap_or_default()
+    } else {
+        state
+            .storage
+            .list_bot_chat_messages("group", &id, 200)
+            .unwrap_or_default()
+    };
     Json(json!({ "at": now_ms(), "messages": messages }))
 }
 
@@ -547,7 +628,14 @@ pub async fn handle_group_chat(
     AxumPath(id): AxumPath<String>,
     Json(body): Json<BotChatBody>,
 ) -> Response {
-    match send_bot_group_message(state, id, body.text).await {
+    let opts = GroupChatSendOptions {
+        thread_id: body.thread_id,
+        provider_override: body.provider_id,
+        model_override: body.model,
+        attachments: body.attachments,
+        input_source: body.input_source,
+    };
+    match send_bot_group_message_with_options(state, id, body.text, opts).await {
         Ok((user_turn, responders)) => Json(json!({
             "ok": true,
             "userTurn": user_turn,
@@ -565,5 +653,207 @@ pub async fn handle_bot_dispatch(
     match dispatch_bot_action(state, body).await {
         Ok(val) => Json(val).into_response(),
         Err((code, err)) => (code, Json(err)).into_response(),
+    }
+}
+
+// --- MVP-2: Group Threads, Worktrees & Turn Dispatches Endpoints ---
+
+pub async fn handle_list_group_threads(
+    State(state): State<AppState>,
+    AxumPath(group_id): AxumPath<String>,
+) -> impl IntoResponse {
+    let threads = state
+        .storage
+        .list_bot_threads("group", &group_id)
+        .unwrap_or_default();
+    Json(json!({ "at": now_ms(), "threads": threads }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateGroupThreadBody {
+    pub title: String,
+}
+
+pub async fn handle_create_group_thread(
+    State(state): State<AppState>,
+    AxumPath(group_id): AxumPath<String>,
+    Json(body): Json<CreateGroupThreadBody>,
+) -> Response {
+    if state.storage.get_bot_group(&group_id).ok().flatten().is_none() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("bot group `{group_id}` not found") })),
+        )
+            .into_response();
+    }
+    let title = body.title.trim().to_string();
+    if title.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "thread title must not be empty" })),
+        )
+            .into_response();
+    }
+    let rec = GroupThreadRecord {
+        id: format!("thr_{}", &Uuid::new_v4().simple().to_string()[..12]),
+        room_kind: "group".to_string(),
+        room_id: group_id.clone(),
+        title,
+        parent_thread_id: None,
+        fork_from_message_id: None,
+        status: "active".to_string(),
+        active_dispatch_id: None,
+        created_at: 0,
+        updated_at: 0,
+    };
+    match state.storage.create_bot_thread(rec) {
+        Ok(thread) => {
+            state.event_bus.publish_with_meta(
+                "bot-room",
+                Some(&group_id),
+                json!({ "action": "thread_created", "thread": thread }),
+                None,
+            );
+            Json(json!({ "ok": true, "thread": thread })).into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkBotThreadBody {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub from_message_id: Option<String>,
+}
+
+pub async fn handle_fork_bot_thread(
+    State(state): State<AppState>,
+    AxumPath(thread_id): AxumPath<String>,
+    body: Option<Json<ForkBotThreadBody>>,
+) -> Response {
+    let opts = body.map(|b| b.0).unwrap_or_default();
+    match state.storage.fork_bot_thread(
+        &thread_id,
+        opts.title.as_deref(),
+        opts.from_message_id.as_deref(),
+    ) {
+        Ok((thread, copied_messages)) => {
+            state.event_bus.publish_with_meta(
+                "bot-room",
+                Some(&thread.room_id),
+                json!({
+                    "action": "thread_forked",
+                    "thread": thread,
+                    "copiedMessages": copied_messages,
+                }),
+                None,
+            );
+            Json(json!({
+                "ok": true,
+                "thread": thread,
+                "copiedMessages": copied_messages,
+            }))
+            .into_response()
+        }
+        Err(err) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn handle_delete_bot_thread(
+    State(state): State<AppState>,
+    AxumPath(thread_id): AxumPath<String>,
+) -> impl IntoResponse {
+    let deleted = state.storage.delete_bot_thread(&thread_id).unwrap_or(false);
+    state.event_bus.publish_with_meta(
+        "bot-room",
+        Some(&thread_id),
+        json!({ "action": "thread_deleted", "threadId": thread_id, "deleted": deleted }),
+        None,
+    );
+    Json(json!({ "ok": true, "deleted": deleted }))
+}
+
+pub async fn handle_list_group_dispatches(
+    State(state): State<AppState>,
+    AxumPath(group_id): AxumPath<String>,
+) -> impl IntoResponse {
+    let dispatches = state
+        .storage
+        .list_turn_dispatches_by_group(&group_id, 100)
+        .unwrap_or_default();
+    Json(json!({ "at": now_ms(), "dispatches": dispatches }))
+}
+
+pub async fn handle_list_thread_worktrees(
+    State(state): State<AppState>,
+    AxumPath(thread_id): AxumPath<String>,
+) -> impl IntoResponse {
+    let worktrees = state
+        .storage
+        .list_bot_thread_worktrees(&thread_id)
+        .unwrap_or_default();
+    Json(json!({ "at": now_ms(), "worktrees": worktrees }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpsertThreadWorktreeBody {
+    pub bot_id: String,
+    #[serde(default)]
+    pub host_env_id: Option<String>,
+    #[serde(default)]
+    pub agent_session_id: Option<String>,
+    pub worktree_path: String,
+    #[serde(default)]
+    pub git_branch: Option<String>,
+    #[serde(default)]
+    pub last_checkpoint_ref: Option<String>,
+}
+
+pub async fn handle_upsert_thread_worktree(
+    State(state): State<AppState>,
+    AxumPath(thread_id): AxumPath<String>,
+    Json(body): Json<UpsertThreadWorktreeBody>,
+) -> Response {
+    if state.storage.get_bot_thread(&thread_id).ok().flatten().is_none() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("thread `{thread_id}` not found") })),
+        )
+            .into_response();
+    }
+    let rec = BotThreadWorktreeRecord {
+        thread_id,
+        bot_id: body.bot_id.trim().to_string(),
+        host_env_id: body
+            .host_env_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "local".to_string()),
+        agent_session_id: body.agent_session_id,
+        worktree_path: body.worktree_path.trim().to_string(),
+        git_branch: body.git_branch,
+        last_checkpoint_ref: body.last_checkpoint_ref,
+        updated_at: 0,
+    };
+    match state.storage.upsert_bot_thread_worktree(rec) {
+        Ok(saved) => Json(json!({ "ok": true, "worktree": saved })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
     }
 }

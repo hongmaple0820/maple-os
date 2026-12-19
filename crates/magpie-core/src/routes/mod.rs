@@ -312,6 +312,26 @@ pub fn protected_router() -> Router<AppState> {
             get(bots::handle_list_group_messages).delete(bots::handle_clear_group_messages),
         )
         .route("/api/bots/groups/{id}/chat", post(bots::handle_group_chat))
+        .route(
+            "/api/bots/groups/{id}/threads",
+            get(bots::handle_list_group_threads).post(bots::handle_create_group_thread),
+        )
+        .route(
+            "/api/bots/groups/{id}/dispatches",
+            get(bots::handle_list_group_dispatches),
+        )
+        .route(
+            "/api/bots/threads/{thread_id}",
+            delete(bots::handle_delete_bot_thread),
+        )
+        .route(
+            "/api/bots/threads/{thread_id}/fork",
+            post(bots::handle_fork_bot_thread),
+        )
+        .route(
+            "/api/bots/threads/{thread_id}/worktrees",
+            get(bots::handle_list_thread_worktrees).post(bots::handle_upsert_thread_worktree),
+        )
         .route("/api/bots/dispatch", post(bots::handle_bot_dispatch))
         .route("/api/bots/{id}", delete(bots::handle_delete_bot))
         .route("/api/bots/{id}/history", get(bots::handle_bot_history))

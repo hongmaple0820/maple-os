@@ -3,62 +3,26 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use magpie_contracts::domain::{BotChatMessageRecord, BotGroupRecord};
+use magpie_contracts::domain::{
+    BotChatMessageRecord, BotGroupRecord, MessageAttachment, TurnDispatchRecord,
+};
 use magpie_contracts::honesty::SessionPhase;
 use magpie_im::{BotProfile, ImChannel};
 use magpie_orchestrator::{CollabMode, NewTaskInput};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::bot_router::{
+    parse_room_input, select_round1_responders, CircuitBreakerReason, GroupDispatchFsm,
+    RoundTransition, SettledTurnReport,
+};
 use crate::collab_runner::{record_llm_usage, trigger_run_execution};
 use crate::llm::{complete_chat, stream_chat_completion, LlmMessage, ResolvedLlmProvider};
 use crate::server::{now_ms, AppState};
 
-/// Extracts `@bot_id`, `@bot_name`, `@all`, or `@所有人` mentions in order of appearance.
+/// AST-safe extraction of `@bot_id`, `@alias`, `@name`, `@role:<role>`, `@all`, or `@所有人`.
 pub fn extract_mentions(text: &str, members: &[BotProfile]) -> Vec<String> {
-    let enabled_members: Vec<&BotProfile> = members.iter().filter(|m| m.enabled).collect();
-    if enabled_members.is_empty() {
-        return Vec::new();
-    }
-    let lower = text.to_lowercase();
-    if lower.contains("@all") || text.contains("@所有人") {
-        return enabled_members.into_iter().map(|m| m.id.clone()).collect();
-    }
-
-    let mut found: Vec<(usize, String)> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-
-    for m in &enabled_members {
-        let needles = [format!("@{}", m.id.to_lowercase()), format!("@{}", m.name.to_lowercase())];
-        let mut best_idx: Option<usize> = None;
-        for needle in &needles {
-            if needle.len() <= 1 {
-                continue;
-            }
-            let mut search_from = 0usize;
-            while let Some(pos) = lower[search_from..].find(needle) {
-                let abs_pos = search_from + pos;
-                let end_pos = abs_pos + needle.len();
-                let boundary_ok = match lower[end_pos..].chars().next() {
-                    None => true,
-                    Some(c) => !c.is_ascii_alphanumeric() && c != '-' && c != '_',
-                };
-                if boundary_ok {
-                    best_idx = Some(best_idx.map_or(abs_pos, |cur| cur.min(abs_pos)));
-                    break;
-                }
-                search_from = end_pos;
-            }
-        }
-        if let Some(idx) = best_idx {
-            if seen.insert(m.id.clone()) {
-                found.push((idx, m.id.clone()));
-            }
-        }
-    }
-
-    found.sort_by_key(|(idx, _)| *idx);
-    found.into_iter().map(|(_, id)| id).collect()
+    parse_room_input(text, members, None).mentioned_bot_ids
 }
 
 /// Extracts structured memory facts formatted as `[MEMORY: ...]` or `MEMORY: ...`.
@@ -90,87 +54,14 @@ pub fn extract_memory_notes(reply: &str) -> Vec<String> {
     notes
 }
 
-fn tokenize_keywords(text: &str) -> Vec<String> {
-    let mut tokens: Vec<String> = text
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric() && !('\u{4e00}'..='\u{9fff}').contains(&c))
-        .filter(|s| s.chars().count() >= 2)
-        .map(str::to_string)
-        .collect();
-    if tokens.is_empty() && !text.trim().is_empty() {
-        tokens.push(text.trim().to_lowercase());
-    }
-    tokens
-}
-
-/// Chooses Round-1 group responders from explicit `@mentions` or `group.routing_mode`.
+/// Chooses Round-1 group responders from AST-safe `@mentions` or `group.routing_mode`.
 pub fn select_initial_group_responders(
     group: &BotGroupRecord,
     members: &[BotProfile],
     text: &str,
     history: &[BotChatMessageRecord],
 ) -> Vec<BotProfile> {
-    let enabled: Vec<BotProfile> = members.iter().filter(|m| m.enabled).cloned().collect();
-    if enabled.is_empty() {
-        return Vec::new();
-    }
-
-    let explicit = extract_mentions(text, &enabled);
-    if !explicit.is_empty() {
-        let by_id: HashMap<String, BotProfile> =
-            enabled.into_iter().map(|b| (b.id.clone(), b)).collect();
-        return explicit
-            .into_iter()
-            .filter_map(|id| by_id.get(&id).cloned())
-            .collect();
-    }
-
-    match group.routing_mode.as_str() {
-        "all-members" => enabled,
-        "round-robin" => {
-            if let Some(last_bot) = history.iter().rev().find(|m| m.sender_kind == "bot") {
-                if let Some(pos) = enabled.iter().position(|b| b.id == last_bot.sender_id) {
-                    let next = (pos + 1) % enabled.len();
-                    return vec![enabled[next].clone()];
-                }
-            }
-            vec![enabled[0].clone()]
-        }
-        _ => {
-            let kw = tokenize_keywords(text);
-            let mut scored: Vec<(usize, usize, BotProfile)> = enabled
-                .iter()
-                .enumerate()
-                .map(|(idx, bot)| {
-                    let name_role =
-                        format!("{} {} {}", bot.id, bot.name, bot.role).to_lowercase();
-                    let soul_lower = bot.soul_md.to_lowercase();
-                    let mut score = 0usize;
-                    for tok in &kw {
-                        if name_role.contains(tok) {
-                            score += 3;
-                        } else if soul_lower.contains(tok) {
-                            score += 1;
-                        }
-                    }
-                    (score, idx, bot.clone())
-                })
-                .collect();
-            scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-            let top = scored[0].0;
-            if top == 0 {
-                vec![enabled[0].clone()]
-            } else {
-                let threshold = (top / 2).max(1);
-                scored
-                    .into_iter()
-                    .filter(|(s, _, _)| *s >= threshold)
-                    .take(2)
-                    .map(|(_, _, b)| b)
-                    .collect()
-            }
-        }
-    }
+    select_round1_responders(group, members, text, history).1
 }
 
 pub fn resolve_bot_llm(
@@ -305,6 +196,7 @@ fn commit_auto_memory_notes(state: &AppState, bot_id: &str, reply_text: &str) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn execute_bot_reply(
     state: &AppState,
     room_kind: &str,
@@ -315,11 +207,21 @@ async fn execute_bot_reply(
     round_no: u32,
     group_ctx: Option<(&BotGroupRecord, &[BotProfile])>,
     reply_msg_id: String,
+    thread_id: Option<&str>,
+    dispatch_id: Option<&str>,
+    operation_id: Option<&str>,
 ) -> Result<BotChatMessageRecord, String> {
-    let history = state
-        .storage
-        .list_bot_chat_messages(room_kind, room_id, 40)
-        .unwrap_or_default();
+    let history = if let Some(tid) = thread_id {
+        state
+            .storage
+            .list_bot_chat_messages_for_thread(room_kind, room_id, tid, 40)
+            .unwrap_or_default()
+    } else {
+        state
+            .storage
+            .list_bot_chat_messages(room_kind, room_id, 40)
+            .unwrap_or_default()
+    };
     let proj_path = bot.default_project_id.as_deref().and_then(|pid| {
         state
             .storage
@@ -378,7 +280,8 @@ async fn execute_bot_reply(
                 false,
             );
             let mentions = match group_ctx {
-                Some((_, members)) => extract_mentions(&res.content, members)
+                Some((grp, members)) => parse_room_input(&res.content, members, Some(grp))
+                    .mentioned_bot_ids
                     .into_iter()
                     .filter(|id| id != &bot.id)
                     .collect(),
@@ -400,6 +303,11 @@ async fn execute_bot_reply(
                 tokens_in: res.tokens_in,
                 tokens_out: res.tokens_out,
                 dispatched_ref: None,
+                thread_id: thread_id.map(str::to_string),
+                dispatch_id: dispatch_id.map(str::to_string),
+                operation_id: operation_id.map(str::to_string),
+                attachments: Vec::new(),
+                input_source: Some("agent".to_string()),
                 created_at: now_ms(),
             };
             state
@@ -522,6 +430,11 @@ pub async fn send_bot_dm(
         tokens_in: None,
         tokens_out: None,
         dispatched_ref: None,
+        thread_id: None,
+        dispatch_id: None,
+        operation_id: None,
+        attachments: Vec::new(),
+        input_source: Some("text".to_string()),
         created_at: now_ms(),
     };
     state
@@ -548,6 +461,9 @@ pub async fn send_bot_dm(
             0,
             None,
             rid_clone,
+            None,
+            None,
+            None,
         )
         .await;
     });
@@ -555,11 +471,31 @@ pub async fn send_bot_dm(
     Ok((user_msg, reply_id))
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct GroupChatSendOptions {
+    pub thread_id: Option<String>,
+    pub provider_override: Option<String>,
+    pub model_override: Option<String>,
+    pub attachments: Vec<MessageAttachment>,
+    pub input_source: Option<String>,
+}
+
 /// Posts a user message into a multi-bot group chat and runs bounded turn-limited discussion rounds.
 pub async fn send_bot_group_message(
     state: AppState,
     group_id: String,
     text: String,
+) -> Result<(BotChatMessageRecord, Vec<String>), (StatusCode, Value)> {
+    send_bot_group_message_with_options(state, group_id, text, GroupChatSendOptions::default()).await
+}
+
+/// MVP-2 Multi-Bot Group Chat entry point driven by `GroupDispatchFsm` (4-guard anti-loop protection),
+/// `TurnDispatchRecord` SQLite ledger, inline `/model` directives, and Pet paper-plane handoffs.
+pub async fn send_bot_group_message_with_options(
+    state: AppState,
+    group_id: String,
+    text: String,
+    opts: GroupChatSendOptions,
 ) -> Result<(BotChatMessageRecord, Vec<String>), (StatusCode, Value)> {
     let clean = text.trim();
     if clean.is_empty() {
@@ -600,16 +536,34 @@ pub async fn send_bot_group_message(
         ));
     }
 
-    // Ensure at least one responder can resolve an enabled LLM provider before accepting
-    resolve_bot_llm(&state, &members[0], None, None)
-        .map_err(|e| (StatusCode::BAD_REQUEST, json!({ "ok": false, "error": e })))?;
+    let prior_history = if let Some(ref tid) = opts.thread_id {
+        state
+            .storage
+            .list_bot_chat_messages_for_thread("group", &group.id, tid, 40)
+            .unwrap_or_default()
+    } else {
+        state
+            .storage
+            .list_bot_chat_messages("group", &group.id, 40)
+            .unwrap_or_default()
+    };
 
-    let prior_history = state
-        .storage
-        .list_bot_chat_messages("group", &group.id, 40)
-        .unwrap_or_default();
-    let round1 = select_initial_group_responders(&group, &members, clean, &prior_history);
+    let (parsed, round1) = select_round1_responders(&group, &members, clean, &prior_history);
     let round1_ids: Vec<String> = round1.iter().map(|b| b.id.clone()).collect();
+    let effective_model_override = opts.model_override.or(parsed.model_override.clone());
+    let dispatch_id = format!("dsp_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let effective_thread_id = opts.thread_id.clone().unwrap_or_else(|| group.id.clone());
+
+    // Validate provider only when at least one responder will be woken
+    if let Some(first_bot) = round1.first() {
+        resolve_bot_llm(
+            &state,
+            first_bot,
+            opts.provider_override.as_deref(),
+            effective_model_override.as_deref(),
+        )
+        .map_err(|e| (StatusCode::BAD_REQUEST, json!({ "ok": false, "error": e })))?;
+    }
 
     let user_msg = BotChatMessageRecord {
         id: format!("bmsg_{}", Uuid::new_v4().simple()),
@@ -620,13 +574,18 @@ pub async fn send_bot_group_message(
         sender_name: "Operator".to_string(),
         content: clean.to_string(),
         reasoning: None,
-        mentions: extract_mentions(clean, &members),
+        mentions: parsed.mentioned_bot_ids.clone(),
         round_no: 0,
-        model: None,
-        provider_id: None,
+        model: effective_model_override.clone(),
+        provider_id: opts.provider_override.clone(),
         tokens_in: None,
         tokens_out: None,
         dispatched_ref: None,
+        thread_id: opts.thread_id.clone(),
+        dispatch_id: Some(dispatch_id.clone()),
+        operation_id: None,
+        attachments: opts.attachments,
+        input_source: Some(opts.input_source.unwrap_or_else(|| "text".to_string())),
         created_at: now_ms(),
     };
     state
@@ -636,114 +595,281 @@ pub async fn send_bot_group_message(
     state.event_bus.publish_with_meta(
         "bots",
         Some(&group.id),
-        json!({ "action": "message-added", "roomKind": "group", "roomId": group.id }),
+        json!({
+            "action": "message-added",
+            "roomKind": "group",
+            "roomId": group.id,
+            "threadId": opts.thread_id,
+            "dispatchId": dispatch_id,
+        }),
         None,
     );
 
-    let max_rounds = group.max_rounds.clamp(1, 8);
+    if round1_ids.is_empty() {
+        return Ok((user_msg, round1_ids));
+    }
+
     let st = state.clone();
+    let user_msg_id = user_msg.id.clone();
+    let thread_opt = opts.thread_id.clone();
+    let prov_override = opts.provider_override.clone();
+    let initial_round1_ids = round1_ids.clone();
     tokio::spawn(async move {
-        let mut queue = round1;
-        for round in 1..=max_rounds {
-            if queue.is_empty() {
+        let mut fsm = GroupDispatchFsm::new(
+            dispatch_id.clone(),
+            group.max_rounds,
+            group.max_parallel_bots,
+            group.coordinator_bot_id.clone(),
+        );
+        let Ok(mut active_ids) = fsm.start_round1(initial_round1_ids) else {
+            return;
+        };
+        if let Some(ref tid) = thread_opt {
+            let _ = st
+                .storage
+                .update_bot_thread_status(tid, "running", Some(&dispatch_id));
+        }
+
+        let mut round: u32 = 1;
+        let mut triggered_by_actor = "user".to_string();
+
+        loop {
+            if active_ids.is_empty() || fsm.is_terminal() {
                 break;
             }
-            let mut next_round_ids: Vec<String> = Vec::new();
-            let mut next_seen: HashSet<String> = HashSet::new();
-            let mut spoke_this_round: HashSet<String> = HashSet::new();
+            let mut reports: Vec<SettledTurnReport> = Vec::new();
+            let mut next_trigger_actor = triggered_by_actor.clone();
 
-            for bot in queue {
-                if !spoke_this_round.insert(bot.id.clone()) {
-                    continue;
-                }
-                let Ok((prov, model)) = resolve_bot_llm(&st, &bot, None, None) else {
+            for bot_id in &active_ids {
+                let Some(bot) = members.iter().find(|m| &m.id == bot_id) else {
                     continue;
                 };
+                let Ok((prov, model)) = resolve_bot_llm(
+                    &st,
+                    bot,
+                    prov_override.as_deref(),
+                    effective_model_override.as_deref(),
+                ) else {
+                    continue;
+                };
+
+                let op_id = format!("op_{}", &Uuid::new_v4().simple().to_string()[..12]);
                 let reply_id = format!("bmsg_{}", Uuid::new_v4().simple());
-                if let Ok(reply) = execute_bot_reply(
+                let started_at = now_ms();
+                let mut turn_rec = TurnDispatchRecord {
+                    operation_id: op_id.clone(),
+                    dispatch_id: dispatch_id.clone(),
+                    thread_id: effective_thread_id.clone(),
+                    round_no: round,
+                    bot_id: bot.id.clone(),
+                    host_env_id: bot.agent.execution_host_id.clone(),
+                    platform: bot.agent.platform,
+                    agent_session_id: None,
+                    worktree_path: group.workspace_root.clone(),
+                    model_used: Some(model.clone()),
+                    triggered_by_message_id: user_msg_id.clone(),
+                    triggered_by_actor: triggered_by_actor.clone(),
+                    status: "thinking".to_string(),
+                    pending_ask_id: None,
+                    fence_token: None,
+                    handed_off_bot_ids: Vec::new(),
+                    tokens_in: None,
+                    tokens_out: None,
+                    duration_ms: None,
+                    error_code: None,
+                    error_message: None,
+                    created_at: started_at,
+                    finished_at: None,
+                };
+                let _ = st.storage.upsert_turn_dispatch(&turn_rec);
+
+                match execute_bot_reply(
                     &st,
                     "group",
                     &group.id,
-                    &bot,
+                    bot,
                     &prov,
                     &model,
                     round,
                     Some((&group, &members)),
                     reply_id,
+                    thread_opt.as_deref(),
+                    Some(&dispatch_id),
+                    Some(&op_id),
                 )
                 .await
                 {
-                    for m_id in reply.mentions {
-                        if m_id != bot.id && next_seen.insert(m_id.clone()) {
-                            next_round_ids.push(m_id);
-                        }
+                    Ok(reply) => {
+                        let finished = now_ms();
+                        turn_rec.status = "completed".to_string();
+                        turn_rec.handed_off_bot_ids = reply.mentions.clone();
+                        turn_rec.tokens_in = reply.tokens_in;
+                        turn_rec.tokens_out = reply.tokens_out;
+                        turn_rec.duration_ms = Some(finished.saturating_sub(started_at));
+                        turn_rec.finished_at = Some(finished);
+                        let _ = st.storage.upsert_turn_dispatch(&turn_rec);
+                        next_trigger_actor = format!("@{}", bot.id);
+                        reports.push(SettledTurnReport {
+                            operation_id: op_id,
+                            bot_id: bot.id.clone(),
+                            reply_text: reply.content,
+                            artifact_delta: 0,
+                        });
+                    }
+                    Err(err) => {
+                        let finished = now_ms();
+                        turn_rec.status = "failed".to_string();
+                        turn_rec.duration_ms = Some(finished.saturating_sub(started_at));
+                        turn_rec.error_code = Some("LLM_COMPLETION_FAILED".to_string());
+                        turn_rec.error_message = Some(err);
+                        turn_rec.finished_at = Some(finished);
+                        let _ = st.storage.upsert_turn_dispatch(&turn_rec);
                     }
                 }
             }
 
-            if next_round_ids.is_empty() {
-                st.event_bus.publish_with_meta(
-                    "bot-stream",
-                    Some(&group.id),
-                    json!({
-                        "roomKind": "group",
-                        "roomId": group.id,
-                        "event": "discussion-complete",
-                        "roundNo": round,
-                    }),
-                    None,
-                );
-                return;
+            match fsm.settle_round(&group, &members, &reports) {
+                RoundTransition::NextRound {
+                    round: next_round,
+                    targets,
+                    handoff_pairs,
+                } => {
+                    // Trigger desktop/mobile Pet paper-plane handoff animations
+                    for (from_id, to_id) in &handoff_pairs {
+                        let from_pet = members
+                            .iter()
+                            .find(|m| &m.id == from_id)
+                            .and_then(|m| m.pet_id.as_deref())
+                            .unwrap_or(from_id.as_str());
+                        let to_pet = members
+                            .iter()
+                            .find(|m| &m.id == to_id)
+                            .and_then(|m| m.pet_id.as_deref())
+                            .unwrap_or(to_id.as_str());
+                        if let Ok(mut director) = st.pets.lock() {
+                            director.trigger_paper_plane(
+                                from_pet,
+                                to_pet,
+                                &format!("@{from_id} → @{to_id} (R{next_round})"),
+                                now_ms(),
+                            );
+                        }
+                        st.event_bus.publish_with_meta(
+                            "pets",
+                            Some(&group.id),
+                            json!({
+                                "action": "paper-plane-flight",
+                                "fromBot": from_id,
+                                "toBot": to_id,
+                                "fromPet": from_pet,
+                                "toPet": to_pet,
+                                "roundNo": next_round,
+                            }),
+                            None,
+                        );
+                    }
+                    round = next_round;
+                    active_ids = targets;
+                    triggered_by_actor = next_trigger_actor;
+                }
+                RoundTransition::Completed { total_rounds } => {
+                    if let Some(ref tid) = thread_opt {
+                        let _ = st.storage.update_bot_thread_status(tid, "active", None);
+                    }
+                    st.event_bus.publish_with_meta(
+                        "bot-stream",
+                        Some(&group.id),
+                        json!({
+                            "roomKind": "group",
+                            "roomId": group.id,
+                            "threadId": thread_opt,
+                            "dispatchId": dispatch_id,
+                            "event": "discussion-complete",
+                            "roundNo": total_rounds,
+                        }),
+                        None,
+                    );
+                    return;
+                }
+                RoundTransition::CircuitBroken {
+                    reason,
+                    halted_targets,
+                } => {
+                    let reason_text = match reason {
+                        CircuitBreakerReason::MaxRoundsReached => {
+                            format!("Reached maxRounds ({})", fsm.max_rounds)
+                        }
+                        CircuitBreakerReason::PingPongCycleDetected => {
+                            "Detected zero-progress ping-pong @mention cycle".to_string()
+                        }
+                        CircuitBreakerReason::PerBotTurnCapReached => {
+                            "Reached per-bot turn quota within dispatch batch".to_string()
+                        }
+                    };
+                    let breaker_msg = BotChatMessageRecord {
+                        id: format!("bmsg_{}", Uuid::new_v4().simple()),
+                        room_kind: "group".to_string(),
+                        room_id: group.id.clone(),
+                        sender_kind: "system".to_string(),
+                        sender_id: "circuit-breaker".to_string(),
+                        sender_name: "Convergence Guard".to_string(),
+                        content: format!(
+                            "{reason_text}; halting further @mention handoffs ({}).",
+                            halted_targets.join(", ")
+                        ),
+                        reasoning: None,
+                        mentions: Vec::new(),
+                        round_no: round,
+                        model: None,
+                        provider_id: None,
+                        tokens_in: None,
+                        tokens_out: None,
+                        dispatched_ref: None,
+                        thread_id: thread_opt.clone(),
+                        dispatch_id: Some(dispatch_id.clone()),
+                        operation_id: None,
+                        attachments: Vec::new(),
+                        input_source: Some("system".to_string()),
+                        created_at: now_ms(),
+                    };
+                    let _ = st.storage.append_bot_chat_message(&breaker_msg);
+                    if let Some(ref tid) = thread_opt {
+                        let _ = st.storage.update_bot_thread_status(tid, "active", None);
+                    }
+                    st.event_bus.publish_with_meta(
+                        "bot-stream",
+                        Some(&group.id),
+                        json!({
+                            "roomKind": "group",
+                            "roomId": group.id,
+                            "threadId": thread_opt,
+                            "dispatchId": dispatch_id,
+                            "event": "circuit-breaker",
+                            "reason": reason,
+                            "roundNo": round,
+                            "turn": breaker_msg,
+                        }),
+                        None,
+                    );
+                    st.event_bus.publish_with_meta(
+                        "bots",
+                        Some(&group.id),
+                        json!({ "action": "message-added", "roomKind": "group", "roomId": group.id }),
+                        None,
+                    );
+                    return;
+                }
+                RoundTransition::IgnoredStale => {
+                    if let Some(ref tid) = thread_opt {
+                        let _ = st.storage.update_bot_thread_status(tid, "active", None);
+                    }
+                    return;
+                }
             }
+        }
 
-            if round == max_rounds {
-                let breaker_msg = BotChatMessageRecord {
-                    id: format!("bmsg_{}", Uuid::new_v4().simple()),
-                    room_kind: "group".to_string(),
-                    room_id: group.id.clone(),
-                    sender_kind: "system".to_string(),
-                    sender_id: "circuit-breaker".to_string(),
-                    sender_name: "Convergence Guard".to_string(),
-                    content: format!(
-                        "Reached maxRounds ({max_rounds}); halting further @mention handoffs ({}).",
-                        next_round_ids.join(", ")
-                    ),
-                    reasoning: None,
-                    mentions: Vec::new(),
-                    round_no: round,
-                    model: None,
-                    provider_id: None,
-                    tokens_in: None,
-                    tokens_out: None,
-                    dispatched_ref: None,
-                    created_at: now_ms(),
-                };
-                let _ = st.storage.append_bot_chat_message(&breaker_msg);
-                st.event_bus.publish_with_meta(
-                    "bot-stream",
-                    Some(&group.id),
-                    json!({
-                        "roomKind": "group",
-                        "roomId": group.id,
-                        "event": "circuit-breaker",
-                        "roundNo": round,
-                        "turn": breaker_msg,
-                    }),
-                    None,
-                );
-                st.event_bus.publish_with_meta(
-                    "bots",
-                    Some(&group.id),
-                    json!({ "action": "message-added", "roomKind": "group", "roomId": group.id }),
-                    None,
-                );
-                return;
-            }
-
-            queue = next_round_ids
-                .into_iter()
-                .filter_map(|id| members.iter().find(|m| m.id == id).cloned())
-                .collect();
+        if let Some(ref tid) = thread_opt {
+            let _ = st.storage.update_bot_thread_status(tid, "active", None);
         }
     });
 
@@ -989,6 +1115,11 @@ pub fn reply_bot_im_blocking(
         tokens_in: None,
         tokens_out: None,
         dispatched_ref: None,
+        thread_id: None,
+        dispatch_id: None,
+        operation_id: None,
+        attachments: Vec::new(),
+        input_source: Some("im".to_string()),
         created_at: now_ms(),
     };
     state.storage.append_bot_chat_message(&user_msg)?;
@@ -1030,6 +1161,11 @@ pub fn reply_bot_im_blocking(
         tokens_in: result.tokens_in,
         tokens_out: result.tokens_out,
         dispatched_ref: None,
+        thread_id: None,
+        dispatch_id: None,
+        operation_id: None,
+        attachments: Vec::new(),
+        input_source: Some("im".to_string()),
         created_at: now_ms(),
     };
     let _ = state.storage.append_bot_chat_message(&reply_rec);
@@ -1054,7 +1190,10 @@ mod tests {
         BotProfile {
             id: id.to_string(),
             name: name.to_string(),
+            aliases: Vec::new(),
             role: role.to_string(),
+            agent: magpie_contracts::domain::BotAgentBinding::default(),
+            pet_id: None,
             default_project_id: None,
             default_agent_def_id: None,
             provider_id: None,
@@ -1108,6 +1247,11 @@ mod tests {
             default_project_id: None,
             max_rounds: 3,
             routing_mode: "mention-or-auto".to_string(),
+            workspace_root: None,
+            coordinator_bot_id: None,
+            members: Vec::new(),
+            max_parallel_bots: 3,
+            default_scale_workflow_id: None,
             created_at: 1,
             updated_at: 1,
         };

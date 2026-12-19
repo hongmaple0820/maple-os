@@ -5,6 +5,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use magpie_contracts::domain::{AgentPlatformKind, BotAgentBinding, WorkspaceIsolationPolicy};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -40,7 +41,15 @@ fn snippet_of(content: &str, max_chars: usize) -> String {
 pub struct BotProfile {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     pub role: String,
+    /// Strict 1:1 Agent Platform binding (MVP-2). Legacy `bot.json` without `agent` defaults cleanly.
+    #[serde(default)]
+    pub agent: BotAgentBinding,
+    /// Optional linked Desktop/Mobile Pet actor ID (e.g. "pip", "claude", "codex").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pet_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_project_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -347,7 +356,14 @@ impl BotCenter {
             let steward = BotProfile {
                 id: "magpie-steward".to_string(),
                 name: "鹊枢值守管家".to_string(),
+                aliases: vec!["管家".to_string(), "steward".to_string()],
                 role: "steward".to_string(),
+                agent: BotAgentBinding {
+                    platform: AgentPlatformKind::OpenAiCompat,
+                    isolation: WorkspaceIsolationPolicy::BotHomeSandbox,
+                    ..Default::default()
+                },
+                pet_id: Some("pip".to_string()),
                 default_project_id: None,
                 default_agent_def_id: None,
                 provider_id: None,
@@ -450,6 +466,41 @@ impl BotCenter {
         if !is_safe_id(&bot.id) {
             return Err(format!("invalid bot id `{}`", bot.id));
         }
+        // Validate strict 1:1 Agent Platform binding and keep legacy fields synchronized
+        bot.agent.validate()?;
+        if bot.agent.provider_id.is_none() && bot.provider_id.is_some() {
+            bot.agent.provider_id = bot.provider_id.clone();
+        } else if bot.provider_id.is_none() && bot.agent.provider_id.is_some() {
+            bot.provider_id = bot.agent.provider_id.clone();
+        }
+        if bot.agent.default_model.is_none() && bot.model.is_some() {
+            bot.agent.default_model = bot.model.clone();
+        } else if bot.model.is_none() && bot.agent.default_model.is_some() {
+            bot.model = bot.agent.default_model.clone();
+        }
+        if bot.agent.reasoning_effort.is_none() && bot.reasoning_effort.is_some() {
+            bot.agent.reasoning_effort = bot.reasoning_effort.clone();
+        } else if bot.reasoning_effort.is_none() && bot.agent.reasoning_effort.is_some() {
+            bot.reasoning_effort = bot.agent.reasoning_effort.clone();
+        }
+        // Normalize & deduplicate @aliases (disallow control chars and leading `@`)
+        let mut clean_aliases = Vec::new();
+        for a in bot.aliases {
+            let trimmed = a.trim().trim_start_matches('@').trim();
+            if trimmed.is_empty()
+                || trimmed.len() > 40
+                || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                continue;
+            }
+            if !clean_aliases
+                .iter()
+                .any(|x: &String| x.eq_ignore_ascii_case(trimmed))
+            {
+                clean_aliases.push(trimmed.to_string());
+            }
+        }
+        bot.aliases = clean_aliases;
         let ts = now_ms();
         if bot.created_at == 0 {
             bot.created_at = ts;
@@ -800,7 +851,15 @@ mod tests {
             let custom = BotProfile {
                 id: "release-bot".to_string(),
                 name: "发布巡检官".to_string(),
+                aliases: vec!["@发布".to_string(), "rel".to_string(), "REL".to_string()],
                 role: "release-guard".to_string(),
+                agent: BotAgentBinding {
+                    platform: AgentPlatformKind::ClaudeCode,
+                    isolation: WorkspaceIsolationPolicy::DedicatedWorktree,
+                    permission_ceiling: "execute".to_string(),
+                    ..Default::default()
+                },
+                pet_id: Some("claude".to_string()),
                 default_project_id: Some("proj_main".to_string()),
                 default_agent_def_id: Some("claude-code".to_string()),
                 provider_id: None,
@@ -815,7 +874,11 @@ mod tests {
                 created_at: 0,
                 updated_at: 0,
             };
-            center.save_bot(custom).unwrap();
+            let saved_custom = center.save_bot(custom).unwrap();
+            assert_eq!(saved_custom.aliases, vec!["发布".to_string(), "rel".to_string()]);
+            assert_eq!(saved_custom.agent.platform, AgentPlatformKind::ClaudeCode);
+            assert_eq!(saved_custom.agent.isolation, WorkspaceIsolationPolicy::DedicatedWorktree);
+            assert_eq!(saved_custom.pet_id.as_deref(), Some("claude"));
             assert_eq!(center.list_bots().len(), 2);
         }
 
