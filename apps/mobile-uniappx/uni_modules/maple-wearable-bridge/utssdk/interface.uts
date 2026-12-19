@@ -1,0 +1,27 @@
+import {
+  type HapticWaveform,
+  type WearableCapabilities
+} from "../../../contracts/wearable.uts"
+
+export type QuickReplyCallback = (askId: string, fenceToken: number, replyText: string) => void
+export type WatchActionCallback = (payload: UTSJSONObject) => void
+export type BiometricResultCallback = (verified: boolean, error: string | null) => void
+
+export declare function getWearableCapabilities(): WearableCapabilities
+export declare function postTier1Ask(
+  askId: string,
+  fenceToken: number,
+  hostLabel: string,
+  toolName: string,
+  summary: string,
+  riskRank: number
+): boolean
+export declare function playHaptic(waveform: HapticWaveform): boolean
+export declare function sendVelaFrame(frameJson: string): UTSJSONObject
+export declare function sendHuaweiFrame(frameJson: string): UTSJSONObject
+export declare function authenticateBiometric(
+  promptTitle: string,
+  cb: BiometricResultCallback
+): void
+export declare function onQuickReply(cb: QuickReplyCallback): void
+export declare function onWatchAction(cb: WatchActionCallback): void

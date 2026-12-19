@@ -1,0 +1,47 @@
+/**
+ * Non-ADB Companion Agent & Mobile Overlay Contracts aligned with `packages/android-companion-core`.
+ */
+
+export type CompanionPlatform = "android" | "ios" | "mp-weixin"
+
+export type CompanionStatus = {
+  platform: CompanionPlatform
+  supported: boolean
+  reasonCode: string
+  accessibilityEnabled: boolean
+  accessibilityConnected: boolean
+  notificationListenerEnabled: boolean
+  notificationListenerConnected: boolean
+  notificationCaptureEnabled: boolean
+  overlayPermissionGranted: boolean
+  hudOverlayRunning: boolean
+  hudOverlayMode: string
+  hudOverlaySkin: string
+  hudOverlayMood: string
+  hudOverlayAutoEdgeHide: boolean
+  automationEnabled: boolean
+  emergencyStopActive: boolean
+  foregroundPackage: string | null
+  auditCount: number
+}
+
+export type OverlayUpdateOptions = {
+  enabled: boolean
+  busy: number
+  asks: number
+  pendingDeviceTasks: number
+  label: string
+  mode: string
+  mood?: string | null
+  skin?: string | null
+  bubble?: string | null
+  autoEdgeHide?: boolean
+  urgentAskId?: string | null
+}
+
+export type CompanionActionResult = {
+  ok: boolean
+  code: string
+  message: string
+  data?: UTSJSONObject | null
+}

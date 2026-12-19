@@ -1,0 +1,157 @@
+/**
+ * Android UTS Wearable & Biometric Bridge (`maple-wearable-bridge`).
+ * Consumes `WearableNotificationBridge`, `QuickReplyReceiver`, `VelaInterconnectBridge`,
+ * `WearEngineBridge`, and `WearableCore` from the shared AAR provided by `maple-companion-native`.
+ */
+
+import Context from "android.content.Context"
+import Build from "android.os.Build"
+import VibrationEffect from "android.os.VibrationEffect"
+import Vibrator from "android.os.Vibrator"
+import BiometricManager from "androidx.biometric.BiometricManager"
+import BiometricPrompt from "androidx.biometric.BiometricPrompt"
+import ContextCompat from "androidx.core.content.ContextCompat"
+import FragmentActivity from "androidx.fragment.app.FragmentActivity"
+import UTSAndroid from "io.dcloud.uts.UTSAndroid"
+
+import QuickReplyReceiver from "top.hongmaple.magpiedeck.QuickReplyReceiver"
+import VelaInterconnectBridge from "top.hongmaple.magpiedeck.VelaInterconnectBridge"
+import WearableNotificationBridge from "top.hongmaple.magpiedeck.WearableNotificationBridge"
+import WearEngineBridge from "top.hongmaple.magpiedeck.WearEngineBridge"
+import WearableCore from "top.hongmaple.magpiedeck.wearable.WearableCore"
+
+import {
+  type HapticWaveform,
+  type WearableCapabilities
+} from "../../../contracts/wearable.uts"
+import {
+  type BiometricResultCallback,
+  type QuickReplyCallback,
+  type WatchActionCallback
+} from "../interface.uts"
+
+function requireCtx(): Context {
+  return UTSAndroid.getAppContext()!
+}
+
+export function getWearableCapabilities(): WearableCapabilities {
+  const ctx = requireCtx()
+  const bioMgr = BiometricManager.from(ctx)
+  const bioOk =
+    bioMgr.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ===
+    BiometricManager.BIOMETRIC_SUCCESS
+  return {
+    tier1NotificationReply: true,
+    tier2VelaAvailable:
+      VelaInterconnectBridge.isVendorHostInstalled(ctx) &&
+      VelaInterconnectBridge.isVendorSdkLinked(),
+    tier2VelaSdkLinked: VelaInterconnectBridge.isVendorSdkLinked(),
+    tier2HuaweiAvailable:
+      WearEngineBridge.isWearEngineAvailable(ctx) &&
+      WearEngineBridge.isVendorSdkLinked(),
+    tier2HuaweiSdkLinked: WearEngineBridge.isVendorSdkLinked(),
+    biometricAvailable: bioOk
+  }
+}
+
+export function postTier1Ask(
+  askId: string,
+  fenceToken: number,
+  hostLabel: string,
+  toolName: string,
+  summary: string,
+  riskRank: number
+): boolean {
+  WearableNotificationBridge.postApprovalNotification(
+    requireCtx(),
+    askId,
+    fenceToken.toLong(),
+    hostLabel,
+    toolName,
+    summary,
+    riskRank.toInt()
+  )
+  return true
+}
+
+export function playHaptic(waveform: HapticWaveform): boolean {
+  const ctx = requireCtx()
+  const timings = WearableCore.phoneWaveformTimings(waveform)
+  const vibrator = ctx.getSystemService(Vibrator.class.java)
+  if (vibrator != null && vibrator.hasVibrator() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    vibrator.vibrate(VibrationEffect.createWaveform(timings, -1))
+    return true
+  }
+  return false
+}
+
+export function sendVelaFrame(frameJson: string): UTSJSONObject {
+  const res = VelaInterconnectBridge.sendCompactFrame(requireCtx(), frameJson)
+  return {
+    ok: res.get("ok") ?? false,
+    tier: res.get("tier") ?? "tier-1-fallback",
+    reason: res.get("reason") ?? "",
+    bytes: res.get("bytes") ?? 0
+  }
+}
+
+export function sendHuaweiFrame(frameJson: string): UTSJSONObject {
+  const res = WearEngineBridge.pushCompactFrame(requireCtx(), frameJson)
+  return {
+    ok: res.get("ok") ?? false,
+    tier: res.get("tier") ?? "tier-1-fallback",
+    reason: res.get("reason") ?? "",
+    bytes: res.get("bytes") ?? 0
+  }
+}
+
+export function authenticateBiometric(
+  promptTitle: string,
+  cb: BiometricResultCallback
+): void {
+  const act = UTSAndroid.getUniActivity()
+  if (act == null || !(act instanceof FragmentActivity)) {
+    cb(false, "BIOMETRIC_HOST_ACTIVITY_UNAVAILABLE")
+    return
+  }
+  const executor = ContextCompat.getMainExecutor(act)
+  const prompt = new BiometricPrompt(
+    act,
+    executor,
+    object : BiometricPrompt.AuthenticationCallback() {
+      override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+        cb(true, null)
+      }
+      override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+        cb(false, errString.toString())
+      }
+      override fun onAuthenticationFailed() {
+        cb(false, "BIOMETRIC_MISMATCH")
+      }
+    }
+  )
+  const info = new BiometricPrompt.PromptInfo.Builder()
+    .setTitle(promptTitle)
+    .setNegativeButtonText("取消")
+    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+    .build()
+  prompt.authenticate(info)
+}
+
+export function onQuickReply(cb: QuickReplyCallback): void {
+  QuickReplyReceiver.onReplyDispatched = (askId: string, fenceToken: Long, replyText: string) => {
+    cb(askId, fenceToken.toDouble(), replyText)
+  }
+}
+
+export function onWatchAction(cb: WatchActionCallback): void {
+  const forward = (payload: Map<string, any>) => {
+    const obj: UTSJSONObject = {}
+    payload.forEach((v, k) => {
+      obj.set(k, v)
+    })
+    cb(obj)
+  }
+  VelaInterconnectBridge.onWatchAction = forward
+  WearEngineBridge.onWatchAction = forward
+}

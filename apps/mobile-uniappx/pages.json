@@ -1,0 +1,88 @@
+{
+  "pages": [
+    {
+      "path": "pages/cockpit/index",
+      "style": {
+        "navigationBarTitleText": "MapleOS 工作台",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/rooms/index",
+      "style": {
+        "navigationBarTitleText": "会话与群组",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/approvals/index",
+      "style": {
+        "navigationBarTitleText": "互动审批",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/devices/index",
+      "style": {
+        "navigationBarTitleText": "设备与伴侣",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/rooms/chat",
+      "style": {
+        "navigationBarTitleText": "会话详情"
+      }
+    },
+    {
+      "path": "pages/devices/pair-scan",
+      "style": {
+        "navigationBarTitleText": "扫码配对设备"
+      }
+    },
+    {
+      "path": "pages/devices/terminal",
+      "style": {
+        "navigationBarTitleText": "远程 PTY 终端"
+      }
+    },
+    {
+      "path": "pages/settings/index",
+      "style": {
+        "navigationBarTitleText": "外观与系统设置"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "MapleOS",
+    "navigationBarBackgroundColor": "#f4f6fb",
+    "backgroundColor": "#eef2f8",
+    "backgroundColorTop": "#f5f7fc",
+    "backgroundColorBottom": "#eaeff7"
+  },
+  "tabBar": {
+    "color": "#64748b",
+    "selectedColor": "#007aff",
+    "borderStyle": "white",
+    "backgroundColor": "#f8fafe",
+    "list": [
+      {
+        "pagePath": "pages/cockpit/index",
+        "text": "工作台"
+      },
+      {
+        "pagePath": "pages/rooms/index",
+        "text": "会话"
+      },
+      {
+        "pagePath": "pages/approvals/index",
+        "text": "审批"
+      },
+      {
+        "pagePath": "pages/devices/index",
+        "text": "设备"
+      }
+    ]
+  }
+}

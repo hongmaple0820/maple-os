@@ -1,0 +1,2 @@
+# Synced via `node scripts/sync-android-companion-aar.mjs`
+# Holds `android-companion-core-release.aar` and `wearable-core.jar` locally for UniApp X Android builds.

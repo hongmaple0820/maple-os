@@ -1,0 +1,252 @@
+/**
+ * Android UTS Native Bridge for `maple-companion-native`.
+ * Directly invokes the shared host-agnostic Kotlin classes packaged in
+ * `libs/android-companion-core-release.aar` (built from `packages/android-companion-core`).
+ */
+
+import Context from "android.content.Context"
+import Intent from "android.content.Intent"
+import Uri from "android.net.Uri"
+import Settings from "android.provider.Settings"
+import ContextCompat from "androidx.core.content.ContextCompat"
+import UTSAndroid from "io.dcloud.uts.UTSAndroid"
+
+import MagpieKeepAliveService from "top.hongmaple.magpiedeck.MagpieKeepAliveService"
+import CompanionAppController from "top.hongmaple.magpiedeck.companion.CompanionAppController"
+import CompanionSafetyGate from "top.hongmaple.magpiedeck.companion.CompanionSafetyGate"
+import MapleAccessibilityService from "top.hongmaple.magpiedeck.companion.MapleAccessibilityService"
+import MapleNotificationListener from "top.hongmaple.magpiedeck.companion.MapleNotificationListener"
+import MobileHudOverlayService from "top.hongmaple.magpiedeck.companion.MobileHudOverlayService"
+
+import {
+  type CompanionActionResult,
+  type CompanionStatus,
+  type OverlayUpdateOptions
+} from "../../../contracts/companion.uts"
+import { type OverlayNavigateCallback } from "../interface.uts"
+
+let navCallback: OverlayNavigateCallback | null = null
+let intentHookRegistered: boolean = false
+
+function requireCtx(): Context {
+  return UTSAndroid.getAppContext()!
+}
+
+function mapToActionResult(raw: Map<string, any | null>): CompanionActionResult {
+  const ok = (raw.get("ok") as boolean | null) ?? false
+  const code = (raw.get("code") as string | null) ?? (ok ? "OK" : "ERROR")
+  const message = (raw.get("message") as string | null) ?? ""
+  return { ok, code, message, data: null }
+}
+
+export function getCompanionStatus(): CompanionStatus {
+  const ctx = requireCtx()
+  return {
+    platform: "android",
+    supported: true,
+    reasonCode: "OK",
+    accessibilityEnabled: MapleAccessibilityService.isEnabledInSettings(ctx),
+    accessibilityConnected: MapleAccessibilityService.isConnected(),
+    notificationListenerEnabled: MapleNotificationListener.isEnabledInSettings(ctx),
+    notificationListenerConnected: MapleNotificationListener.isConnected(),
+    notificationCaptureEnabled: MapleNotificationListener.isCaptureEnabled(),
+    overlayPermissionGranted: MobileHudOverlayService.canDrawOverlay(ctx),
+    hudOverlayRunning: MobileHudOverlayService.isRunning,
+    hudOverlayMode: MobileHudOverlayService.currentMode,
+    hudOverlaySkin: MobileHudOverlayService.currentSkin,
+    hudOverlayMood: MobileHudOverlayService.currentMood,
+    hudOverlayAutoEdgeHide: MobileHudOverlayService.autoEdgeHide,
+    automationEnabled: CompanionSafetyGate.isAutomationEnabled(),
+    emergencyStopActive: CompanionSafetyGate.isEmergencyStopped(),
+    foregroundPackage: MapleAccessibilityService.currentForegroundPackage,
+    auditCount: CompanionSafetyGate.auditCount()
+  }
+}
+
+export function setCompanionPolicy(opts: UTSJSONObject): boolean {
+  const auto = opts.getBoolean("automationEnabled")
+  if (auto != null) {
+    CompanionSafetyGate.setAutomationEnabled(auto)
+  }
+  const stop = opts.getBoolean("emergencyStopActive")
+  if (stop != null) {
+    if (stop) {
+      CompanionSafetyGate.triggerEmergencyStop("Halted from UniApp X policy")
+    } else {
+      CompanionSafetyGate.clearEmergencyStop()
+    }
+  }
+  const notif = opts.getBoolean("notificationCaptureEnabled")
+  if (notif != null) {
+    MapleNotificationListener.setCaptureEnabled(notif)
+  }
+  return true
+}
+
+export function triggerEmergencyStop(reason: string): boolean {
+  CompanionSafetyGate.triggerEmergencyStop(reason)
+  return true
+}
+
+export function openSystemSetting(target: string): CompanionActionResult {
+  return mapToActionResult(CompanionAppController.openSystemSetting(requireCtx(), target))
+}
+
+export function captureUiTree(maxNodes: number, maxDepth: number): CompanionActionResult {
+  return mapToActionResult(
+    MapleAccessibilityService.captureSafeUiTree(maxNodes.toInt(), maxDepth.toInt())
+  )
+}
+
+export function executeControlledAction(
+  action: string,
+  params: UTSJSONObject,
+  confirmed: boolean
+): CompanionActionResult {
+  const mapParams = new Map<string, any | null>()
+  params.toMap().forEach((v, k) => {
+    mapParams.set(k, v)
+  })
+  return mapToActionResult(
+    MapleAccessibilityService.executeControlledAction(action, mapParams, confirmed)
+  )
+}
+
+export function listInstalledApps(
+  query: string | null,
+  limit: number
+): Array<UTSJSONObject> {
+  const raw = CompanionAppController.listLaunchableApps(requireCtx(), query, limit.toInt())
+  const out: Array<UTSJSONObject> = []
+  for (let i = 0; i < raw.size; i++) {
+    const item = raw.get(i)
+    const obj: UTSJSONObject = {
+      packageName: item.get("packageName") ?? "",
+      label: item.get("label") ?? "",
+      sensitiveBlocked: item.get("sensitiveBlocked") ?? false
+    }
+    out.push(obj)
+  }
+  return out
+}
+
+export function launchApp(packageName: string, confirmed: boolean): CompanionActionResult {
+  return mapToActionResult(CompanionAppController.launchApp(requireCtx(), packageName, confirmed))
+}
+
+export function openDeepLink(uri: string, confirmed: boolean): CompanionActionResult {
+  return mapToActionResult(CompanionAppController.openDeepLink(requireCtx(), uri, confirmed))
+}
+
+export function readClipboard(): CompanionActionResult {
+  return mapToActionResult(CompanionAppController.readClipboard(requireCtx()))
+}
+
+export function writeClipboard(text: string, confirmed: boolean): CompanionActionResult {
+  return mapToActionResult(CompanionAppController.writeClipboard(requireCtx(), text, confirmed))
+}
+
+export function getNotifications(limit: number): Array<UTSJSONObject> {
+  const raw = MapleNotificationListener.listRecent(limit.toInt())
+  const out: Array<UTSJSONObject> = []
+  for (let i = 0; i < raw.size; i++) {
+    const item = raw.get(i)
+    out.push({
+      id: item.get("id") ?? "",
+      packageName: item.get("packageName") ?? "",
+      title: item.get("title") ?? "",
+      text: item.get("text") ?? "",
+      postedAt: item.get("postedAt") ?? 0
+    })
+  }
+  return out
+}
+
+export function clearNotifications(): boolean {
+  MapleNotificationListener.clearRecent()
+  return true
+}
+
+export function setMobileHudOverlay(opts: OverlayUpdateOptions): CompanionActionResult {
+  const ctx = requireCtx()
+  if (opts.enabled && !MobileHudOverlayService.canDrawOverlay(ctx)) {
+    return {
+      ok: false,
+      code: "OVERLAY_PERMISSION_MISSING",
+      message: "Grant SYSTEM_ALERT_WINDOW permission first"
+    }
+  }
+  const intent = new Intent(ctx, MobileHudOverlayService.class.java)
+  intent.setAction(MobileHudOverlayService.ACTION_UPDATE)
+  intent.putExtra(MobileHudOverlayService.EXTRA_BUSY, opts.busy.toInt())
+  intent.putExtra(MobileHudOverlayService.EXTRA_ASKS, opts.asks.toInt())
+  intent.putExtra(MobileHudOverlayService.EXTRA_DEVICE_TASKS, opts.pendingDeviceTasks.toInt())
+  intent.putExtra(MobileHudOverlayService.EXTRA_LABEL, opts.label)
+  intent.putExtra(MobileHudOverlayService.EXTRA_MODE, opts.mode)
+  if (opts.skin != null) intent.putExtra(MobileHudOverlayService.EXTRA_SKIN, opts.skin!)
+  if (opts.mood != null) intent.putExtra(MobileHudOverlayService.EXTRA_MOOD, opts.mood!)
+  if (opts.bubble != null) intent.putExtra(MobileHudOverlayService.EXTRA_BUBBLE, opts.bubble!)
+  if (opts.autoEdgeHide != null) {
+    intent.putExtra(MobileHudOverlayService.EXTRA_AUTO_EDGE_HIDE, opts.autoEdgeHide!)
+  }
+  if (opts.urgentAskId != null) {
+    intent.putExtra(MobileHudOverlayService.EXTRA_URGENT_ASK_ID, opts.urgentAskId!)
+  }
+  if (opts.enabled) {
+    ctx.startService(intent)
+    return { ok: true, code: "OK", message: "Overlay running" }
+  } else {
+    ctx.stopService(intent)
+    return { ok: true, code: "OK", message: "Overlay stopped" }
+  }
+}
+
+export function setKeepAlive(enabled: boolean): boolean {
+  const ctx = requireCtx()
+  const intent = new Intent(ctx, MagpieKeepAliveService.class.java)
+  if (enabled) {
+    ContextCompat.startForegroundService(ctx, intent)
+  } else {
+    ctx.stopService(intent)
+  }
+  return true
+}
+
+export function requestBatteryExemption(): boolean {
+  const ctx = requireCtx()
+  const intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+  intent.setData(Uri.parse(`package:${ctx.packageName}`))
+  intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+  ctx.startActivity(intent)
+  return true
+}
+
+export function getAuditLog(limit: number): Array<UTSJSONObject> {
+  const raw = CompanionSafetyGate.listAuditLog(limit.toInt())
+  const out: Array<UTSJSONObject> = []
+  for (let i = 0; i < raw.size; i++) {
+    const item = raw.get(i)
+    out.push({
+      tsMs: item.get("tsMs") ?? 0,
+      action: item.get("action") ?? "",
+      targetPackage: item.get("targetPackage") ?? "",
+      verdict: item.get("verdict") ?? "",
+      code: item.get("code") ?? ""
+    })
+  }
+  return out
+}
+
+export function onOverlayNavigate(cb: OverlayNavigateCallback): void {
+  navCallback = cb
+  if (!intentHookRegistered) {
+    intentHookRegistered = true
+    UTSAndroid.onAppActivityNewIntent((intent: Intent) => {
+      const tabIdx = intent.getIntExtra(MobileHudOverlayService.EXTRA_INITIAL_TAB, -1)
+      const askId = intent.getStringExtra(MobileHudOverlayService.EXTRA_URGENT_ASK_ID)
+      if (tabIdx >= 0 && navCallback != null) {
+        navCallback!(tabIdx, askId)
+      }
+    })
+  }
+}

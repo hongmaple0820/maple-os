@@ -1,0 +1,97 @@
+<template>
+  <scroll-view class="maple-page" :class="{ 'is-dark': dark }" scroll-y="true">
+    <view class="glass-card">
+      <text class="section-title">iOS 毛玻璃外观模式</text>
+      <view class="seg-row">
+        <view
+          class="maple-btn"
+          :class="{ 'maple-btn-primary': store.glass.themeMode === 'light' }"
+          @click="setTheme('light')"
+        >
+          <text class="maple-btn-text">浅色毛玻璃</text>
+        </view>
+        <view
+          class="maple-btn"
+          :class="{ 'maple-btn-primary': store.glass.themeMode === 'dark' }"
+          @click="setTheme('dark')"
+        >
+          <text class="maple-btn-text">深色毛玻璃</text>
+        </view>
+        <view
+          class="maple-btn"
+          :class="{ 'maple-btn-primary': store.glass.themeMode === 'auto' }"
+          @click="setTheme('auto')"
+        >
+          <text class="maple-btn-text">跟随系统</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="glass-card">
+      <text class="section-title">光影与毛玻璃精细调节</text>
+
+      <text class="slider-lbl">画面亮度：{{ Math.round(store.glass.brightness * 100) }}%</text>
+      <slider :min="85" :max="120" :value="Math.round(store.glass.brightness * 100)" @change="onBrightness" />
+
+      <text class="slider-lbl">毛玻璃不透明度：{{ Math.round(store.glass.opacity * 100) }}%</text>
+      <slider :min="50" :max="96" :value="Math.round(store.glass.opacity * 100)" @change="onOpacity" />
+
+      <text class="slider-lbl">高斯模糊强度：{{ Math.round(store.glass.blurPx) }}px</text>
+      <slider :min="8" :max="36" :value="Math.round(store.glass.blurPx)" @change="onBlur" />
+
+      <text class="slider-lbl">阴影层次提升：{{ store.glass.shadowLift.toFixed(2) }}×</text>
+      <slider :min="0" :max="180" :value="Math.round(store.glass.shadowLift * 100)" @change="onShadow" />
+
+      <text class="slider-lbl">边缘暗角氛围：{{ Math.round(store.glass.vignette * 100) }}%</text>
+      <slider :min="0" :max="35" :value="Math.round(store.glass.vignette * 100)" @change="onVignette" />
+    </view>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import {
+  appStore,
+  type GlassThemeMode,
+  isDarkTheme,
+  saveGlassSettings
+} from "../../stores/app-store.uts"
+
+export default {
+  computed: {
+    store() {
+      return appStore
+    },
+    dark(): boolean {
+      return isDarkTheme()
+    }
+  },
+  methods: {
+    setTheme(mode: GlassThemeMode) {
+      saveGlassSettings({ ...appStore.glass, themeMode: mode })
+    },
+    onBrightness(e: UniSliderChangeEvent) {
+      saveGlassSettings({ ...appStore.glass, brightness: e.detail.value / 100 })
+    },
+    onOpacity(e: UniSliderChangeEvent) {
+      saveGlassSettings({ ...appStore.glass, opacity: e.detail.value / 100 })
+    },
+    onBlur(e: UniSliderChangeEvent) {
+      saveGlassSettings({ ...appStore.glass, blurPx: e.detail.value })
+    },
+    onShadow(e: UniSliderChangeEvent) {
+      saveGlassSettings({ ...appStore.glass, shadowLift: e.detail.value / 100 })
+    },
+    onVignette(e: UniSliderChangeEvent) {
+      saveGlassSettings({ ...appStore.glass, vignette: e.detail.value / 100 })
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../../uni.scss";
+
+.section-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+.seg-row { flex-direction: row; gap: 8px; }
+.slider-lbl { font-size: 12px; color: $maple-muted-light; margin-top: 8px; }
+</style>

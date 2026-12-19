@@ -1,0 +1,37 @@
+/**
+ * Compact Wearable Sync Contracts mirrored from `crates/magpie-contracts/src/mesh.rs` & `wearable-core`.
+ */
+
+export const MAX_WEARABLE_FRAME_BYTES: number = 512
+
+export type HapticWaveform =
+  | "task-completed"
+  | "pending-normal-ask"
+  | "high-risk-or-low-quota"
+  | "paper-plane-collab"
+
+export type WearableAskSummary = {
+  id: string
+  ft: number
+  nd: string
+  ag: string
+  rk: number
+  sm: string
+}
+
+export type WearableCompactFrame = {
+  v: number
+  ts: number
+  busy: number
+  qMin: number
+  ask?: WearableAskSummary | null
+}
+
+export type WearableCapabilities = {
+  tier1NotificationReply: boolean
+  tier2VelaAvailable: boolean
+  tier2VelaSdkLinked: boolean
+  tier2HuaweiAvailable: boolean
+  tier2HuaweiSdkLinked: boolean
+  biometricAvailable: boolean
+}

@@ -1,0 +1,165 @@
+<template>
+  <scroll-view class="maple-page" :class="{ 'is-dark': dark }" scroll-y="true">
+    <view class="header-row">
+      <view>
+        <text class="page-title">MapleOS 工作台</text>
+        <text class="page-sub">跨设备多 Agent 中枢 · iOS 毛玻璃</text>
+      </view>
+      <view class="maple-btn" @click="openSettings">
+        <text class="maple-btn-text">外观</text>
+      </view>
+    </view>
+
+    <MobileIslandBar />
+
+    <MiniPetCanvas :mood="store.petMood" :bubble="store.petBubble" />
+
+    <view class="kpi-row">
+      <view class="kpi-box glass-card">
+        <text class="kpi-num">{{ store.peers.length }}</text>
+        <text class="kpi-lbl">配对设备</text>
+      </view>
+      <view class="kpi-box glass-card">
+        <text class="kpi-num">{{ store.sessions.length }}</text>
+        <text class="kpi-lbl">活跃会话</text>
+      </view>
+      <view class="kpi-box glass-card">
+        <text class="kpi-num">{{ store.asks.length }}</text>
+        <text class="kpi-lbl">待审批</text>
+      </view>
+      <view class="kpi-box glass-card">
+        <text class="kpi-num">{{ store.outboxCount }}</text>
+        <text class="kpi-lbl">离线队列</text>
+      </view>
+    </view>
+
+    <view v-if="store.asks.length > 0">
+      <text class="section-title">待审批事项</text>
+      <ApprovalActionSheet
+        v-for="ask in store.asks"
+        :key="ask.askId"
+        :ask="ask"
+        @decide="onDecide"
+      />
+    </view>
+
+    <view class="glass-card">
+      <text class="section-title">快捷入口</text>
+      <view class="quick-row">
+        <view class="maple-btn maple-btn-primary" @click="openPairScan">
+          <text class="maple-btn-text">扫码配对 PC</text>
+        </view>
+        <view class="maple-btn" @click="openTerminal">
+          <text class="maple-btn-text">远程终端</text>
+        </view>
+        <view class="maple-btn" @click="openDevices">
+          <text class="maple-btn-text">悬浮灵动岛</text>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import ApprovalActionSheet from "../../components/ApprovalActionSheet.uvue"
+import MiniPetCanvas from "../../components/MiniPetCanvas.uvue"
+import MobileIslandBar from "../../components/MobileIslandBar.uvue"
+import { type ApprovalAsk, type DecisionAction } from "../../contracts/session.uts"
+import {
+  appStore,
+  handleApprovalDecision,
+  isDarkTheme
+} from "../../stores/app-store.uts"
+
+export default {
+  components: {
+    ApprovalActionSheet,
+    MiniPetCanvas,
+    MobileIslandBar
+  },
+  computed: {
+    store() {
+      return appStore
+    },
+    dark(): boolean {
+      return isDarkTheme()
+    }
+  },
+  methods: {
+    openSettings() {
+      uni.navigateTo({ url: "/pages/settings/index" })
+    },
+    openPairScan() {
+      uni.navigateTo({ url: "/pages/devices/pair-scan" })
+    },
+    openTerminal() {
+      uni.navigateTo({ url: "/pages/devices/terminal" })
+    },
+    openDevices() {
+      uni.switchTab({ url: "/pages/devices/index" })
+    },
+    onDecide(ask: ApprovalAsk, action: DecisionAction, answer: string | null) {
+      handleApprovalDecision(ask, action, answer, (_ok: boolean, msg: string) => {
+        uni.showToast({ title: msg, icon: "none" })
+      })
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../../uni.scss";
+
+.header-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 36px;
+  margin-bottom: 12px;
+}
+
+.page-title {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.page-sub {
+  font-size: 12px;
+  color: $maple-muted-light;
+}
+
+.kpi-row {
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kpi-box {
+  flex: 1;
+  align-items: center;
+  padding: 10px 6px;
+}
+
+.kpi-num {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.kpi-lbl {
+  font-size: 11px;
+  color: $maple-muted-light;
+  margin-top: 2px;
+}
+
+.section-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.quick-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+</style>

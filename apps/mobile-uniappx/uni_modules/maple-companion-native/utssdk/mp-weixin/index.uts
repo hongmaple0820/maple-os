@@ -1,0 +1,58 @@
+/**
+ * WeChat MiniProgram Implementation for `maple-companion-native`.
+ * Honestly declares sandbox boundaries (`UNSUPPORTED_ON_WEIXIN`); never fabricates success.
+ */
+
+import {
+  type CompanionActionResult,
+  type CompanionStatus,
+  type OverlayUpdateOptions
+} from "../../../contracts/companion.uts"
+import { type OverlayNavigateCallback } from "../interface.uts"
+
+const UNSUPPORTED: CompanionActionResult = {
+  ok: false,
+  code: "UNSUPPORTED_ON_WEIXIN",
+  message: "WeChat MiniProgram sandbox does not permit system overlays or device automation"
+}
+
+export function getCompanionStatus(): CompanionStatus {
+  return {
+    platform: "mp-weixin",
+    supported: false,
+    reasonCode: "UNSUPPORTED_ON_WEIXIN",
+    accessibilityEnabled: false,
+    accessibilityConnected: false,
+    notificationListenerEnabled: false,
+    notificationListenerConnected: false,
+    notificationCaptureEnabled: false,
+    overlayPermissionGranted: false,
+    hudOverlayRunning: false,
+    hudOverlayMode: "in-app",
+    hudOverlaySkin: "cyber",
+    hudOverlayMood: "idle",
+    hudOverlayAutoEdgeHide: false,
+    automationEnabled: false,
+    emergencyStopActive: false,
+    foregroundPackage: null,
+    auditCount: 0
+  }
+}
+
+export function setCompanionPolicy(_opts: UTSJSONObject): boolean { return false }
+export function triggerEmergencyStop(_reason: string): boolean { return true }
+export function openSystemSetting(_target: string): CompanionActionResult { return UNSUPPORTED }
+export function captureUiTree(_maxNodes: number, _maxDepth: number): CompanionActionResult { return UNSUPPORTED }
+export function executeControlledAction(_a: string, _p: UTSJSONObject, _c: boolean): CompanionActionResult { return UNSUPPORTED }
+export function listInstalledApps(_q: string | null, _l: number): Array<UTSJSONObject> { return [] }
+export function launchApp(_pkg: string, _c: boolean): CompanionActionResult { return UNSUPPORTED }
+export function openDeepLink(_u: string, _c: boolean): CompanionActionResult { return UNSUPPORTED }
+export function readClipboard(): CompanionActionResult { return UNSUPPORTED }
+export function writeClipboard(_t: string, _c: boolean): CompanionActionResult { return UNSUPPORTED }
+export function getNotifications(_l: number): Array<UTSJSONObject> { return [] }
+export function clearNotifications(): boolean { return false }
+export function setMobileHudOverlay(_opts: OverlayUpdateOptions): CompanionActionResult { return UNSUPPORTED }
+export function setKeepAlive(_enabled: boolean): boolean { return false }
+export function requestBatteryExemption(): boolean { return false }
+export function getAuditLog(_l: number): Array<UTSJSONObject> { return [] }
+export function onOverlayNavigate(_cb: OverlayNavigateCallback): void {}

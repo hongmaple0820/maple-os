@@ -1,0 +1,276 @@
+/**
+ * Zero-Trust E2EE Session Controller (UTS)
+ * Byte-for-byte compatible with `crates/magpie-mesh/src/e2ee.rs` and `fixtures/e2ee-golden-vectors.json`.
+ *
+ * Protocol constants:
+ * - Mailbox ID: Base64URL_NoPad(SHA256("maple-mailbox:" + lower(hostEd25519PubHex)))
+ * - Key derivation: HKDF-SHA256(ikm=sharedSecret, salt=nonceC||nonceH, info="maple-e2ee-v1:c2h" / ":h2c", len=32)
+ * - Nonce (12B): 4B direction prefix ([0x43,0x32,0x48,0x01] for C2H, [0x48,0x32,0x43,0x01] for H2C) || 8B big-endian seq
+ * - AAD: "v1|<sessionId>|<fromEnvId>|<toEnvId>|<seq>"
+ */
+
+import {
+  type E2eeHandshakeAccept,
+  type E2eeHandshakeInit,
+  type E2eeRole,
+  type RelayEnvelope
+} from "../contracts/mesh.uts"
+import {
+  aes256GcmOpen,
+  aes256GcmSeal,
+  computeMailboxId as nativeComputeMailboxId,
+  hkdfSha256DeriveKeys,
+  signEd25519,
+  verifyEd25519,
+  x25519GenerateKeyPair,
+  x25519SharedSecret
+} from "../uni_modules/maple-mesh-crypto/utssdk/interface.uts"
+
+export const E2EE_PROTOCOL_VERSION: number = 1
+export const E2EE_INFO_C2H: string = "maple-e2ee-v1:c2h"
+export const E2EE_INFO_H2C: string = "maple-e2ee-v1:h2c"
+export const E2EE_DIR_PREFIX_C2H: Array<number> = [0x43, 0x32, 0x48, 0x01]
+export const E2EE_DIR_PREFIX_H2C: Array<number> = [0x48, 0x32, 0x43, 0x01]
+
+export function computeMailboxId(hostEd25519PubHex: string): string {
+  return nativeComputeMailboxId(hostEd25519PubHex)
+}
+
+export function buildAadUtf8(
+  version: number,
+  sessionId: string,
+  fromEnvId: string,
+  toEnvId: string,
+  seq: number
+): string {
+  return `v${version}|${sessionId}|${fromEnvId}|${toEnvId}|${seq}`
+}
+
+export function buildRelayRegisterSigPayload(
+  mailboxId: string,
+  envId: string,
+  ts: number,
+  role: string
+): string {
+  return `${mailboxId}:${envId}:${ts}:${role}`
+}
+
+export function buildHandshakeInitSigPayload(
+  sessionId: string,
+  mailboxId: string,
+  clientEnvId: string,
+  hostEnvId: string,
+  clientEphPubB64: string,
+  nonceCB64: string
+): string {
+  return `maple-e2ee-v1:init|${sessionId}|${mailboxId}|${clientEnvId}|${hostEnvId}|${clientEphPubB64}|${nonceCB64}`
+}
+
+export function buildHandshakeAcceptSigPayload(
+  sessionId: string,
+  mailboxId: string,
+  hostEnvId: string,
+  clientEnvId: string,
+  hostEphPubB64: string,
+  clientEphPubB64: string,
+  nonceCB64: string,
+  nonceHB64: string
+): string {
+  return `maple-e2ee-v1:accept|${sessionId}|${mailboxId}|${hostEnvId}|${clientEnvId}|${hostEphPubB64}|${clientEphPubB64}|${nonceCB64}|${nonceHB64}`
+}
+
+export function buildDirectionNonceHex(role: E2eeRole, seq: number): string {
+  const prefix = role === "client" ? E2EE_DIR_PREFIX_C2H : E2EE_DIR_PREFIX_H2C
+  let hex = ""
+  for (let i = 0; i < prefix.length; i++) {
+    hex += prefix[i].toString(16).padStart(2, "0")
+  }
+  const hi = Math.floor(seq / 4294967296)
+  const lo = seq % 4294967296
+  hex += hi.toString(16).padStart(8, "0")
+  hex += lo.toString(16).padStart(8, "0")
+  return hex
+}
+
+export type PendingClientHandshake = {
+  sessionId: string
+  mailboxId: string
+  clientEnvId: string
+  hostEnvId: string
+  expectedHostPubHex: string
+  clientEphPrivHex: string
+  clientEphPubB64: string
+  nonceCHex: string
+  nonceCB64: string
+}
+
+export class E2eeSession {
+  readonly role: E2eeRole
+  readonly sessionId: string
+  readonly mailboxId: string
+  readonly localEnvId: string
+  readonly peerEnvId: string
+  private txKeyHex: string
+  private rxKeyHex: string
+  private nextTxSeq: number = 1
+  private lastRxSeq: number = 0
+
+  constructor(
+    role: E2eeRole,
+    sessionId: string,
+    mailboxId: string,
+    localEnvId: string,
+    peerEnvId: string,
+    txKeyHex: string,
+    rxKeyHex: string
+  ) {
+    this.role = role
+    this.sessionId = sessionId
+    this.mailboxId = mailboxId
+    this.localEnvId = localEnvId
+    this.peerEnvId = peerEnvId
+    this.txKeyHex = txKeyHex
+    this.rxKeyHex = rxKeyHex
+  }
+
+  static startClientHandshake(
+    clientEnvId: string,
+    clientEd25519PubHex: string,
+    clientEd25519SeedHex: string,
+    hostEnvId: string,
+    expectedHostPubHex: string,
+    sessionId: string
+  ): { pending: PendingClientHandshake; init: E2eeHandshakeInit } {
+    const kp = x25519GenerateKeyPair()
+    const mailboxId = computeMailboxId(expectedHostPubHex)
+    const sigPayload = buildHandshakeInitSigPayload(
+      sessionId,
+      mailboxId,
+      clientEnvId,
+      hostEnvId,
+      kp.publicKeyB64,
+      kp.nonce16B64
+    )
+    const sigB64 = signEd25519(clientEd25519SeedHex, sigPayload)
+    const init: E2eeHandshakeInit = {
+      v: E2EE_PROTOCOL_VERSION,
+      sessionId,
+      mailboxId,
+      fromEnvId: clientEnvId,
+      toEnvId: hostEnvId,
+      clientPubHex: clientEd25519PubHex,
+      clientEphPubB64: kp.publicKeyB64,
+      nonceCB64: kp.nonce16B64,
+      sigB64
+    }
+    const pending: PendingClientHandshake = {
+      sessionId,
+      mailboxId,
+      clientEnvId,
+      hostEnvId,
+      expectedHostPubHex: expectedHostPubHex.trim().toLowerCase(),
+      clientEphPrivHex: kp.privateKeyHex,
+      clientEphPubB64: kp.publicKeyB64,
+      nonceCHex: kp.nonce16Hex,
+      nonceCB64: kp.nonce16B64
+    }
+    return { pending, init }
+  }
+
+  static finishClientHandshake(
+    pending: PendingClientHandshake,
+    accept: E2eeHandshakeAccept
+  ): E2eeSession {
+    if (accept.v !== E2EE_PROTOCOL_VERSION) {
+      throw new Error(`Unsupported E2EE version ${accept.v}`)
+    }
+    if (accept.sessionId !== pending.sessionId || accept.mailboxId !== pending.mailboxId) {
+      throw new Error("E2EE handshake sessionId or mailboxId mismatch")
+    }
+    if (accept.hostPubHex.trim().toLowerCase() !== pending.expectedHostPubHex) {
+      throw new Error("E2EE_SIG_MISMATCH: untrusted host public key")
+    }
+    const sigPayload = buildHandshakeAcceptSigPayload(
+      pending.sessionId,
+      pending.mailboxId,
+      pending.hostEnvId,
+      pending.clientEnvId,
+      accept.hostEphPubB64,
+      pending.clientEphPubB64,
+      pending.nonceCB64,
+      accept.nonceHB64
+    )
+    const sigOk = verifyEd25519(pending.expectedHostPubHex, sigPayload, accept.sigB64)
+    if (!sigOk) {
+      throw new Error("E2EE_SIG_MISMATCH: invalid host handshake signature")
+    }
+    const sharedSecretHex = x25519SharedSecret(pending.clientEphPrivHex, accept.hostEphPubB64)
+    const keys = hkdfSha256DeriveKeys(sharedSecretHex, pending.nonceCHex, accept.nonceHB64)
+    return new E2eeSession(
+      "client",
+      pending.sessionId,
+      pending.mailboxId,
+      pending.clientEnvId,
+      pending.hostEnvId,
+      keys.keyC2hHex,
+      keys.keyH2cHex
+    )
+  }
+
+  sealUtf8(plaintextUtf8: string): RelayEnvelope {
+    const seq = this.nextTxSeq
+    this.nextTxSeq += 1
+    const nonceHex = buildDirectionNonceHex(this.role, seq)
+    const aadUtf8 = buildAadUtf8(
+      E2EE_PROTOCOL_VERSION,
+      this.sessionId,
+      this.localEnvId,
+      this.peerEnvId,
+      seq
+    )
+    const sealed = aes256GcmSeal(this.txKeyHex, nonceHex, aadUtf8, plaintextUtf8)
+    return {
+      v: E2EE_PROTOCOL_VERSION,
+      mailboxId: this.mailboxId,
+      sessionId: this.sessionId,
+      fromEnvId: this.localEnvId,
+      toEnvId: this.peerEnvId,
+      seq,
+      nonceB64: sealed.nonceB64,
+      ciphertextB64: sealed.ciphertextB64
+    }
+  }
+
+  openUtf8(envelope: RelayEnvelope): string {
+    if (envelope.v !== E2EE_PROTOCOL_VERSION) {
+      throw new Error(`E2EE_VERSION_MISMATCH: ${envelope.v}`)
+    }
+    if (envelope.sessionId !== this.sessionId || envelope.mailboxId !== this.mailboxId) {
+      throw new Error("E2EE_SESSION_MISMATCH")
+    }
+    if (envelope.fromEnvId !== this.peerEnvId || envelope.toEnvId !== this.localEnvId) {
+      throw new Error("E2EE_ENDPOINT_MISMATCH")
+    }
+    if (envelope.seq <= 0 || envelope.seq <= this.lastRxSeq) {
+      throw new Error(`E2EE_REPLAY_REJECTED: seq ${envelope.seq} <= ${this.lastRxSeq}`)
+    }
+    const senderRole: E2eeRole = this.role === "client" ? "host" : "client"
+    const expectedNonceHex = buildDirectionNonceHex(senderRole, envelope.seq)
+    const aadUtf8 = buildAadUtf8(
+      envelope.v,
+      envelope.sessionId,
+      envelope.fromEnvId,
+      envelope.toEnvId,
+      envelope.seq
+    )
+    const plain = aes256GcmOpen(
+      this.rxKeyHex,
+      expectedNonceHex,
+      envelope.nonceB64,
+      aadUtf8,
+      envelope.ciphertextB64
+    )
+    this.lastRxSeq = envelope.seq
+    return plain
+  }
+}

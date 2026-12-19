@@ -1,0 +1,18 @@
+{
+  "id": "maple-wearable-bridge",
+  "displayName": "MapleOS Wearable 3-Tier Bridge & Biometric Lock",
+  "version": "3.0.0",
+  "description": "UTS native plugin wrapping WearableNotificationBridge, QuickReplyReceiver, VelaInterconnectBridge, WearEngineBridge, WearableCore (via maple-companion-native shared AAR) and biometric approval lock.",
+  "dependencies": {
+    "maple-companion-native": "^3.0.0"
+  },
+  "uni_modules": {
+    "type": "uts-api",
+    "dependencies": ["maple-companion-native"],
+    "platforms": {
+      "app-android": true,
+      "app-ios": true,
+      "mp-weixin": true
+    }
+  }
+}

@@ -1,0 +1,70 @@
+/**
+ * Session, Approval, and Multi-Bot Group Contracts mirrored from `crates/magpie-contracts`.
+ */
+
+export type SessionPhase = "running" | "waiting" | "idle" | "ended" | "unknown"
+export type SourceKind = "events" | "tap" | "registry" | "transcript" | "mtime" | "none"
+export type AskKind = "approval" | "question" | "plan-review"
+export type RiskLevel = "low" | "medium" | "high" | "critical"
+export type DecisionAction = "allow-once" | "allow-always" | "deny" | "answer"
+export type DecisionChannel = "desktop" | "mobile" | "wearable" | "im" | "mcp"
+
+export type UnifiedSession = {
+  id: string
+  environmentId: string
+  hostLabel: string
+  client: string
+  originMode: "attached-external" | "managed-deck"
+  title: string
+  projectPath: string
+  worktreePath?: string | null
+  phase: SessionPhase
+  sourceKind: SourceKind
+  verified: boolean
+  updatedAt: number
+}
+
+export type ApprovalAsk = {
+  askId: string
+  sessionId: string
+  environmentId: string
+  kind: AskKind
+  fenceToken: number
+  toolName: string
+  summary: string
+  rawArgs: string
+  riskLevel: RiskLevel
+  status: "pending" | "resolved" | "expired"
+  createdAt: number
+  expiresAt: number
+}
+
+export type DecisionRequest = {
+  askId: string
+  fenceToken: number
+  action: DecisionAction
+  channel: DecisionChannel
+  answerText?: string | null
+  biometricVerified: boolean
+}
+
+export type BotGroupSummary = {
+  id: string
+  name: string
+  topic: string
+  memberBotIds: Array<string>
+  defaultProjectId?: string | null
+  routingMode: string
+  unreadCount: number
+}
+
+export function riskLevelRank(level: RiskLevel): number {
+  if (level === "low") return 0
+  if (level === "medium") return 1
+  if (level === "high") return 2
+  return 3
+}
+
+export function requiresBiometricUnlock(ask: ApprovalAsk): boolean {
+  return riskLevelRank(ask.riskLevel) >= 2
+}

@@ -1,0 +1,107 @@
+<template>
+  <view class="maple-page" :class="{ 'is-dark': dark }">
+    <view class="glass-card">
+      <text class="section-title">扫描 PC 端配对二维码</text>
+      <text class="meta-text">
+        仅接受位于 URL Fragment (`#pair=...`) 且全部使用 `wss://` 加密通道的配对码，严禁明文降级。
+      </text>
+      <view class="maple-btn maple-btn-primary" @click="scanQr">
+        <text class="maple-btn-text">调用相机扫码</text>
+      </view>
+    </view>
+
+    <view class="glass-card">
+      <text class="section-title">或手动粘贴配对 URI</text>
+      <textarea
+        class="uri-input"
+        v-model="rawUri"
+        placeholder="magpie-deck://pair#pair=..."
+      />
+      <view class="maple-btn maple-btn-ok" @click="submitUri">
+        <text class="maple-btn-text">校验并绑定节点</text>
+      </view>
+      <text v-if="errorMsg.length > 0" class="err-text">{{ errorMsg }}</text>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import { type MeshPeer, parsePairingUri } from "../../contracts/mesh.uts"
+import { isDarkTheme, upsertPairedPeer } from "../../stores/app-store.uts"
+import { decodeBase64UrlUtf8 } from "../../uni_modules/maple-mesh-crypto/utssdk/interface.uts"
+
+export default {
+  data() {
+    return {
+      rawUri: "",
+      errorMsg: ""
+    }
+  },
+  computed: {
+    dark(): boolean {
+      return isDarkTheme()
+    }
+  },
+  methods: {
+    scanQr() {
+      uni.scanCode({
+        onlyFromCamera: false,
+        success: (res) => {
+          this.rawUri = res.result
+          this.submitUri()
+        }
+      })
+    },
+    submitUri() {
+      this.errorMsg = ""
+      const parsed = parsePairingUri(this.rawUri, decodeBase64UrlUtf8)
+      if (!parsed.ok || parsed.payload == null) {
+        this.errorMsg = parsed.error ?? "配对码校验失败"
+        return
+      }
+      const p = parsed.payload
+      const now = Date.now()
+      const peer: MeshPeer = {
+        environmentId: p.environmentId,
+        hostLabel: p.hostLabel,
+        publicKeyHex: p.publicKeyHex,
+        tlsPinSha256: p.tlsPinSha256,
+        routes: p.routes,
+        trustHash: `${p.publicKeyHex.slice(0, 16)}:${p.tlsPinSha256.slice(0, 16)}`,
+        lastSeenAt: now,
+        createdAt: now,
+        relay: p.relay ?? null
+      }
+      upsertPairedPeer(peer)
+      uni.showToast({ title: `已绑定 ${peer.hostLabel}`, icon: "success" })
+      uni.navigateBack()
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../../uni.scss";
+
+.section-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.meta-text { font-size: 12px; color: $maple-muted-light; line-height: 19px; margin-bottom: 10px; }
+
+.uri-input {
+  width: 100%;
+  height: 96px;
+  padding: 8px 10px;
+  border-radius: $maple-radius-sm;
+  border-width: 1px;
+  border-style: solid;
+  border-color: $maple-line-strong-light;
+  background-color: $maple-card-2-light;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.err-text {
+  font-size: 12px;
+  color: $maple-bad;
+  margin-top: 8px;
+}
+</style>

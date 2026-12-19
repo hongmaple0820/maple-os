@@ -1,0 +1,155 @@
+/**
+ * MapleOS Unified iOS Frosted Glass Design Tokens (UniApp X / UVUE)
+ * Aligned with desktop `apps/cockpit-ui/src/styles/tokens.css`.
+ * Default: Light Frosted Glass, with full Dark Frosted Glass palette & live visual tuning params.
+ */
+
+// --- Core Light Frosted Glass Tokens (Default) ---
+$maple-bg-light: #eef2f8;
+$maple-bg-canvas-start: #f5f7fc;
+$maple-bg-canvas-end: #eaeff7;
+$maple-card-light: rgba(255, 255, 255, 0.78);
+$maple-card-2-light: rgba(244, 247, 252, 0.86);
+$maple-island-light: rgba(248, 250, 254, 0.90);
+$maple-border-light: rgba(255, 255, 255, 0.80);
+$maple-line-light: rgba(15, 23, 42, 0.09);
+$maple-line-strong-light: rgba(15, 23, 42, 0.16);
+$maple-fg-light: #111827;
+$maple-fg-2-light: #334155;
+$maple-muted-light: #64748b;
+
+// --- Core Dark Frosted Glass Tokens ---
+$maple-bg-dark: #111319;
+$maple-card-dark: rgba(28, 31, 40, 0.78);
+$maple-card-2-dark: rgba(38, 42, 54, 0.86);
+$maple-island-dark: rgba(20, 22, 30, 0.90);
+$maple-border-dark: rgba(255, 255, 255, 0.14);
+$maple-line-dark: rgba(255, 255, 255, 0.09);
+$maple-fg-dark: #f4f6fa;
+$maple-fg-2-dark: #cbd5e1;
+$maple-muted-dark: #94a3b8;
+
+// --- Semantic Accent Palette ---
+$maple-primary: #007aff;
+$maple-primary-soft: rgba(0, 122, 255, 0.13);
+$maple-ok: #059669;
+$maple-ok-soft: rgba(16, 185, 129, 0.14);
+$maple-warn: #d97706;
+$maple-warn-soft: rgba(245, 158, 11, 0.15);
+$maple-bad: #dc2626;
+$maple-bad-soft: rgba(239, 68, 68, 0.13);
+$maple-purple: #7c3aed;
+$maple-purple-soft: rgba(124, 58, 237, 0.12);
+
+// --- Geometry & Typography ---
+$maple-radius-xl: 20px;
+$maple-radius-lg: 14px;
+$maple-radius-md: 10px;
+$maple-radius-sm: 7px;
+$maple-glass-blur: 24px;
+$maple-shadow-light: 0 10px 28px rgba(15, 23, 42, 0.10);
+$maple-shadow-dark: 0 10px 28px rgba(0, 0, 0, 0.42);
+
+// --- Reusable Frosted Glass Utility Classes ---
+.maple-page {
+  flex: 1;
+  background-color: $maple-bg-light;
+  padding: 12px 14px 28px 14px;
+}
+
+.maple-page.is-dark {
+  background-color: $maple-bg-dark;
+}
+
+.glass-card {
+  background-color: $maple-card-light;
+  border-width: 1px;
+  border-style: solid;
+  border-color: $maple-border-light;
+  border-radius: $maple-radius-lg;
+  box-shadow: $maple-shadow-light;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.is-dark .glass-card {
+  background-color: $maple-card-dark;
+  border-color: $maple-border-dark;
+  box-shadow: $maple-shadow-dark;
+}
+
+.glass-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background-color: $maple-card-2-light;
+  border-width: 1px;
+  border-style: solid;
+  border-color: $maple-line-light;
+}
+
+.glass-pill-text {
+  font-size: 11px;
+  color: $maple-muted-light;
+}
+
+.pill-primary {
+  background-color: $maple-primary-soft;
+  border-color: transparent;
+}
+
+.pill-ok {
+  background-color: $maple-ok-soft;
+  border-color: transparent;
+}
+
+.pill-warn {
+  background-color: $maple-warn-soft;
+  border-color: transparent;
+}
+
+.pill-bad {
+  background-color: $maple-bad-soft;
+  border-color: transparent;
+}
+
+.pill-purple {
+  background-color: $maple-purple-soft;
+  border-color: transparent;
+}
+
+.maple-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: $maple-radius-sm;
+  border-width: 1px;
+  border-style: solid;
+  border-color: $maple-line-strong-light;
+  background-color: $maple-card-2-light;
+  justify-content: center;
+  align-items: center;
+}
+
+.maple-btn-primary {
+  background-color: $maple-primary;
+  border-color: $maple-primary;
+}
+
+.maple-btn-ok {
+  background-color: $maple-ok-soft;
+  border-color: $maple-ok;
+}
+
+.maple-btn-danger {
+  background-color: $maple-bad-soft;
+  border-color: $maple-bad;
+}
+
+.maple-btn-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: $maple-fg-light;
+}
+
+.maple-btn-primary .maple-btn-text {
+  color: #ffffff;
+}

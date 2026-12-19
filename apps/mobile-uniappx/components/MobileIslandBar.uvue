@@ -1,0 +1,152 @@
+<template>
+  <view class="island-wrap" :class="{ 'is-dark': dark, 'is-urgent': askCount > 0 }" @click="onTapIsland">
+    <view class="island-left">
+      <view class="island-dot" :class="dotClass" />
+      <text class="island-label">{{ routeLabel }}</text>
+    </view>
+    <view class="island-center">
+      <text class="island-status">{{ statusHeadline }}</text>
+    </view>
+    <view class="island-right">
+      <view v-if="askCount > 0" class="glass-pill pill-warn">
+        <text class="glass-pill-text">{{ askCount }} 待批</text>
+      </view>
+      <view v-else class="glass-pill pill-primary">
+        <text class="glass-pill-text">{{ activeSessions }} 活跃</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import { appStore, isDarkTheme } from "../stores/app-store.uts"
+
+export default {
+  name: "MobileIslandBar",
+  computed: {
+    dark(): boolean {
+      return isDarkTheme()
+    },
+    askCount(): number {
+      return appStore.asks.length
+    },
+    activeSessions(): number {
+      let n = 0
+      for (let i = 0; i < appStore.sessions.length; i++) {
+        const p = appStore.sessions[i].phase
+        if (p === "running" || p === "waiting") n += 1
+      }
+      return n
+    },
+    dotClass(): string {
+      if (appStore.asks.length > 0) return "dot-warn"
+      if (appStore.connected) return "dot-ok"
+      return "dot-off"
+    },
+    routeLabel(): string {
+      if (appStore.activeTier === "lan-direct") return "LAN 直连"
+      if (appStore.activeTier === "tailscale-direct") return "Tailscale"
+      if (appStore.activeTier === "e2ee-relay") return "E2EE 中继"
+      return "未连接"
+    },
+    statusHeadline(): string {
+      if (appStore.asks.length > 0) {
+        return appStore.asks[0].summary
+      }
+      if (!appStore.connected) {
+        return "点击扫码配对 PC 节点"
+      }
+      return appStore.petBubble
+    }
+  },
+  methods: {
+    onTapIsland() {
+      if (appStore.asks.length > 0) {
+        uni.switchTab({ url: "/pages/approvals/index" })
+      } else if (!appStore.connected) {
+        uni.navigateTo({ url: "/pages/devices/pair-scan" })
+      } else {
+        uni.switchTab({ url: "/pages/rooms/index" })
+      }
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../uni.scss";
+
+.island-wrap {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background-color: $maple-island-light;
+  border-width: 1px;
+  border-style: solid;
+  border-color: $maple-border-light;
+  box-shadow: $maple-shadow-light;
+  margin-bottom: 12px;
+}
+
+.island-wrap.is-dark {
+  background-color: $maple-island-dark;
+  border-color: $maple-border-dark;
+  box-shadow: $maple-shadow-dark;
+}
+
+.island-wrap.is-urgent {
+  border-color: $maple-warn;
+}
+
+.island-left {
+  flex-direction: row;
+  align-items: center;
+}
+
+.island-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  margin-right: 6px;
+}
+
+.dot-ok {
+  background-color: $maple-ok;
+}
+
+.dot-warn {
+  background-color: $maple-warn;
+}
+
+.dot-off {
+  background-color: $maple-muted-light;
+}
+
+.island-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: $maple-fg-2-light;
+}
+
+.is-dark .island-label {
+  color: $maple-fg-2-dark;
+}
+
+.island-center {
+  flex: 1;
+  padding: 0 10px;
+}
+
+.island-status {
+  font-size: 12px;
+  color: $maple-fg-light;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.is-dark .island-status {
+  color: $maple-fg-dark;
+}
+</style>

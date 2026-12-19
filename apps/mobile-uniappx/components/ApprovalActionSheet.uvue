@@ -1,0 +1,214 @@
+<template>
+  <view class="ask-sheet glass-card" :class="kindClass">
+    <view class="ask-head">
+      <view class="ask-badges">
+        <view class="glass-pill" :class="kindPillClass">
+          <text class="glass-pill-text">{{ kindLabel }}</text>
+        </view>
+        <view class="glass-pill" :class="riskPillClass">
+          <text class="glass-pill-text">{{ ask.riskLevel }}</text>
+        </view>
+        <text class="ask-tool">{{ ask.toolName }}</text>
+      </view>
+      <text class="ask-fence">f:{{ ask.fenceToken }}</text>
+    </view>
+
+    <text class="ask-summary">{{ ask.summary }}</text>
+
+    <view v-if="isHighRisk" class="risk-guard">
+      <text class="risk-guard-text">高风险操作 (rk&gt;=2)：批准时将触发生物识别验证与单调 fenceToken 保护</text>
+    </view>
+
+    <view v-if="ask.rawArgs.length > 0 && showArgs" class="args-box">
+      <text class="args-text">{{ ask.rawArgs }}</text>
+    </view>
+
+    <view v-if="ask.rawArgs.length > 0 && ask.kind !== 'question'" class="args-toggle" @click="showArgs = !showArgs">
+      <text class="args-toggle-text">{{ showArgs ? "▾ 收起参数详情" : "▸ 查看参数 / Diff" }}</text>
+    </view>
+
+    <view v-if="ask.kind === 'question'" class="question-block">
+      <input
+        class="maple-input"
+        v-model="draft"
+        placeholder="输入回复内容后提交…"
+      />
+      <view class="action-row">
+        <view class="maple-btn maple-btn-primary" @click="submit('answer')">
+          <text class="maple-btn-text">提交回复</text>
+        </view>
+      </view>
+    </view>
+
+    <view v-else class="action-row">
+      <view class="maple-btn maple-btn-ok" @click="submit('allow-once')">
+        <text class="maple-btn-text">{{ ask.kind === "plan-review" ? "批准计划" : "批准一次" }}</text>
+      </view>
+      <view class="maple-btn" @click="submit('allow-always')">
+        <text class="maple-btn-text">始终信任</text>
+      </view>
+      <view class="maple-btn maple-btn-danger" @click="submit('deny')">
+        <text class="maple-btn-text">拒绝</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import {
+  type ApprovalAsk,
+  type DecisionAction,
+  requiresBiometricUnlock
+} from "../contracts/session.uts"
+
+export default {
+  name: "ApprovalActionSheet",
+  props: {
+    ask: {
+      type: Object as PropType<ApprovalAsk>,
+      required: true
+    }
+  },
+  emits: ["decide"],
+  data() {
+    return {
+      draft: "",
+      showArgs: false
+    }
+  },
+  computed: {
+    isHighRisk(): boolean {
+      return requiresBiometricUnlock(this.ask)
+    },
+    kindClass(): string {
+      if (this.ask.kind === "plan-review") return "kind-plan"
+      if (this.ask.kind === "question") return "kind-question"
+      return "kind-tool"
+    },
+    kindLabel(): string {
+      if (this.ask.kind === "plan-review") return "计划审批"
+      if (this.ask.kind === "question") return "交互提问"
+      return "工具授权"
+    },
+    kindPillClass(): string {
+      if (this.ask.kind === "plan-review") return "pill-purple"
+      if (this.ask.kind === "question") return "pill-primary"
+      return "pill-warn"
+    },
+    riskPillClass(): string {
+      if (this.ask.riskLevel === "high" || this.ask.riskLevel === "critical") return "pill-bad"
+      if (this.ask.riskLevel === "medium") return "pill-warn"
+      return "pill-ok"
+    }
+  },
+  methods: {
+    submit(action: DecisionAction) {
+      const answer = this.draft.trim().length > 0 ? this.draft.trim() : null
+      this.$emit("decide", this.ask, action, answer)
+      this.draft = ""
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../uni.scss";
+
+.ask-sheet {
+  border-left-width: 3px;
+}
+
+.kind-tool {
+  border-left-color: $maple-warn;
+}
+
+.kind-plan {
+  border-left-color: $maple-purple;
+}
+
+.kind-question {
+  border-left-color: $maple-primary;
+}
+
+.ask-head {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.ask-badges {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ask-tool {
+  font-size: 12px;
+  font-weight: 600;
+  margin-left: 6px;
+}
+
+.ask-fence {
+  font-size: 11px;
+  color: $maple-muted-light;
+}
+
+.ask-summary {
+  font-size: 13px;
+  line-height: 20px;
+  margin-bottom: 8px;
+}
+
+.risk-guard {
+  background-color: $maple-bad-soft;
+  border-radius: $maple-radius-sm;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+}
+
+.risk-guard-text {
+  font-size: 11px;
+  color: $maple-bad;
+}
+
+.args-box {
+  background-color: rgba(15, 23, 42, 0.06);
+  border-radius: $maple-radius-sm;
+  padding: 8px;
+  margin-bottom: 6px;
+}
+
+.args-text {
+  font-size: 11px;
+  color: $maple-fg-2-light;
+}
+
+.args-toggle {
+  margin-bottom: 8px;
+}
+
+.args-toggle-text {
+  font-size: 11px;
+  color: $maple-primary;
+}
+
+.maple-input {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: $maple-radius-sm;
+  border-width: 1px;
+  border-style: solid;
+  border-color: $maple-line-strong-light;
+  background-color: $maple-card-2-light;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.action-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+</style>

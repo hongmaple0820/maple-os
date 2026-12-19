@@ -47,4 +47,8 @@ apps/mobile-flutter/android/wearable-core/.kotlin/
 apps/mobile-flutter/android/wearable-core/build/
 apps/mobile-flutter/android/app/build/
 apps/mobile-flutter/android/app/debug/
+apps/mobile-uniappx/unpackage/
+apps/mobile-uniappx/node_modules/
+apps/mobile-uniappx/uni_modules/*/utssdk/app-android/libs/*.aar
+apps/mobile-uniappx/uni_modules/*/utssdk/app-android/libs/*.jar
 

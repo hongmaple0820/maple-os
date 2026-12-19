@@ -1,0 +1,11 @@
+{
+  "name": "maple-os-mobile-uniappx",
+  "version": "3.0.0",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "description": "MapleOS UniApp X multi-target mobile & WeChat MiniProgram client (iOS Frosted Glass, E2EE Relay, Dynamic Island HUD, Non-ADB Android Companion & Wearable Bridge)",
+  "scripts": {
+    "sync:aar": "node ../../scripts/sync-android-companion-aar.mjs",
+    "verify": "node scripts/verify-scaffold.mjs"
+  }
+}

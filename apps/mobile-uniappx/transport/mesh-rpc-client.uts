@@ -1,0 +1,295 @@
+/**
+ * High-Level Mesh & E2EE Relay RPC Client for UniApp X.
+ * Bridges `EndpointManager`, `E2eeSession`, and `MobileOutboxQueue`.
+ */
+
+import {
+  type E2eeHandshakeAccept,
+  type MeshPeer,
+  type RelayEnvelope
+} from "../contracts/mesh.uts"
+import { type DecisionRequest } from "../contracts/session.uts"
+import {
+  buildRelayRegisterSigPayload,
+  computeMailboxId,
+  E2eeSession,
+  type PendingClientHandshake
+} from "./e2ee-session.uts"
+import {
+  type ActiveRouteTier,
+  buildRoutePlan,
+  computeReconnectDelayMs,
+  rememberGoodTier,
+  tierForRouteType
+} from "./endpoint-manager.uts"
+import { MobileOutboxQueue, type OutboxEntry } from "./outbox-queue.uts"
+import {
+  connectPinnedWss,
+  signEd25519,
+  type PinnedSocketHandle
+} from "../uni_modules/maple-mesh-crypto/utssdk/interface.uts"
+
+export type MeshClientCallbacks = {
+  onStateChange: (connected: boolean, tier: ActiveRouteTier, hostOnline: boolean) => void
+  onDecryptedWireMessage: (msgJson: string) => void
+  onError: (code: string, message: string) => void
+}
+
+export class MapleMeshRpcClient {
+  private localEnvId: string
+  private localPubHex: string
+  private localSeedHex: string
+  private outbox: MobileOutboxQueue
+  private activePeer: MeshPeer | null = null
+  private socket: PinnedSocketHandle | null = null
+  private pendingHandshake: PendingClientHandshake | null = null
+  private e2eeSession: E2eeSession | null = null
+  private activeTier: ActiveRouteTier = "disconnected"
+  private reconnectAttempts: number = 0
+  private callbacks: MeshClientCallbacks
+
+  constructor(
+    localEnvId: string,
+    localPubHex: string,
+    localSeedHex: string,
+    outbox: MobileOutboxQueue,
+    callbacks: MeshClientCallbacks
+  ) {
+    this.localEnvId = localEnvId
+    this.localPubHex = localPubHex
+    this.localSeedHex = localSeedHex
+    this.outbox = outbox
+    this.callbacks = callbacks
+  }
+
+  connectToPeer(peer: MeshPeer): void {
+    this.disconnect()
+    this.activePeer = peer
+    const plan = buildRoutePlan(peer)
+    if (plan.candidates.length === 0) {
+      this.callbacks.onError("NO_REACHABLE_ROUTE", "No compatible wss:// route for current platform")
+      return
+    }
+
+    const first = plan.candidates[0]
+    const tier = tierForRouteType(first.type)
+    const isRelay = first.type === "relay"
+    const tlsPin = isRelay ? null : peer.tlsPinSha256
+
+    this.socket = connectPinnedWss(
+      first.url,
+      tlsPin,
+      () => {
+        this.reconnectAttempts = 0
+        this.activeTier = tier
+        rememberGoodTier(peer.environmentId, tier)
+        if (isRelay) {
+          this.sendRelayRegister(peer)
+        } else {
+          this.callbacks.onStateChange(true, tier, true)
+          this.flushOutbox()
+        }
+      },
+      (text: string) => {
+        this.handleInboundText(text, isRelay)
+      },
+      (reason: string) => {
+        this.e2eeSession = null
+        this.pendingHandshake = null
+        this.activeTier = "disconnected"
+        this.callbacks.onStateChange(false, "disconnected", false)
+        const delayMs = computeReconnectDelayMs(this.reconnectAttempts)
+        this.reconnectAttempts += 1
+        this.callbacks.onError("SOCKET_CLOSED", `${reason} (next retry in ${delayMs}ms)`)
+      }
+    )
+  }
+
+  disconnect(): void {
+    if (this.socket != null) {
+      this.socket.close()
+      this.socket = null
+    }
+    this.e2eeSession = null
+    this.pendingHandshake = null
+    this.activeTier = "disconnected"
+    this.callbacks.onStateChange(false, "disconnected", false)
+  }
+
+  sendPing(): void {
+    const wire = JSON.stringify({ type: "ping", ts: Date.now() })
+    this.sendWireMessage(wire)
+  }
+
+  sendDecideAsk(req: DecisionRequest): void {
+    const peer = this.activePeer
+    if (peer == null) return
+    const reqId = `dec_${Date.now()}_${req.fenceToken}`
+    const sigPayload = `${reqId}:${req.askId}:${req.fenceToken}:${req.action}`
+    const sigB64 = signEd25519(this.localSeedHex, sigPayload)
+    const msg = JSON.stringify({
+      type: "decide-ask",
+      requestId: reqId,
+      askId: req.askId,
+      fenceToken: req.fenceToken,
+      action: req.action,
+      channel: req.channel,
+      answerText: req.answerText ?? null,
+      biometricVerified: req.biometricVerified,
+      signerEnvId: this.localEnvId,
+      signatureB64: sigB64
+    })
+
+    if (!this.sendWireMessage(msg)) {
+      const entry: OutboxEntry = {
+        idempotencyKey: `decide:${req.askId}:${req.fenceToken}`,
+        kind: "decide-ask",
+        targetEnvId: peer.environmentId,
+        askId: req.askId,
+        fenceToken: req.fenceToken,
+        payloadJson: msg,
+        createdAt: Date.now(),
+        attempts: 0
+      }
+      this.outbox.enqueue(entry)
+    }
+  }
+
+  sendPrompt(sessionId: string, text: string): void {
+    const peer = this.activePeer
+    if (peer == null) return
+    const reqId = `prm_${Date.now()}`
+    const sigB64 = signEd25519(this.localSeedHex, `${reqId}:${sessionId}:${text}`)
+    const msg = JSON.stringify({
+      type: "send-prompt",
+      requestId: reqId,
+      sessionId,
+      text,
+      signerEnvId: this.localEnvId,
+      signatureB64: sigB64
+    })
+    if (!this.sendWireMessage(msg)) {
+      this.outbox.enqueue({
+        idempotencyKey: `prompt:${reqId}`,
+        kind: "send-prompt",
+        targetEnvId: peer.environmentId,
+        payloadJson: msg,
+        createdAt: Date.now(),
+        attempts: 0
+      })
+    }
+  }
+
+  private sendRelayRegister(peer: MeshPeer): void {
+    const sock = this.socket
+    if (sock == null) return
+    const mailboxId = peer.relay?.mailboxId ?? computeMailboxId(peer.publicKeyHex)
+    const ts = Date.now()
+    const sigB64 = signEd25519(
+      this.localSeedHex,
+      buildRelayRegisterSigPayload(mailboxId, this.localEnvId, ts, "client")
+    )
+    const frame = JSON.stringify({
+      op: "register",
+      role: "client",
+      mailboxId,
+      envId: this.localEnvId,
+      pubKeyHex: this.localPubHex,
+      ts,
+      relayToken: peer.relay?.relayToken ?? null,
+      sigB64
+    })
+    sock.send(frame)
+  }
+
+  private beginE2eeHandshake(peer: MeshPeer): void {
+    const sock = this.socket
+    if (sock == null) return
+    const sessionId = `rs_mob_${Date.now()}`
+    const started = E2eeSession.startClientHandshake(
+      this.localEnvId,
+      this.localPubHex,
+      this.localSeedHex,
+      peer.environmentId,
+      peer.publicKeyHex,
+      sessionId
+    )
+    this.pendingHandshake = started.pending
+    sock.send(JSON.stringify({ op: "handshake-init", payload: started.init }))
+  }
+
+  private sendWireMessage(wireJson: string): boolean {
+    const sock = this.socket
+    if (sock == null) return false
+    if (this.activeTier === "e2ee-relay") {
+      const sess = this.e2eeSession
+      if (sess == null) return false
+      const env = sess.sealUtf8(wireJson)
+      sock.send(JSON.stringify({ op: "envelope", ...env }))
+      return true
+    }
+    if (this.activeTier === "lan-direct" || this.activeTier === "tailscale-direct") {
+      sock.send(wireJson)
+      return true
+    }
+    return false
+  }
+
+  private flushOutbox(): void {
+    const items = this.outbox.list()
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (this.sendWireMessage(item.payloadJson)) {
+        this.outbox.removeByKey(item.idempotencyKey)
+      }
+    }
+  }
+
+  private handleInboundText(text: string, isRelay: boolean): void {
+    if (!isRelay) {
+      this.callbacks.onDecryptedWireMessage(text)
+      return
+    }
+    const peer = this.activePeer
+    if (peer == null) return
+    try {
+      const obj = JSON.parse<UTSJSONObject>(text)
+      if (obj == null) return
+      const op = obj.getString("op") ?? ""
+      if (op === "registered") {
+        const hostOnline = obj.getBoolean("hostOnline") ?? false
+        this.callbacks.onStateChange(true, "e2ee-relay", hostOnline)
+        if (hostOnline) {
+          this.beginE2eeHandshake(peer)
+        }
+      } else if (op === "peer-status") {
+        const hostOnline = obj.getBoolean("hostOnline") ?? false
+        this.callbacks.onStateChange(true, "e2ee-relay", hostOnline)
+        if (hostOnline && this.e2eeSession == null) {
+          this.beginE2eeHandshake(peer)
+        }
+      } else if (op === "handshake-accept") {
+        const payload = obj.getJSON("payload")
+        if (payload != null && this.pendingHandshake != null) {
+          const accept = JSON.parse<E2eeHandshakeAccept>(JSON.stringify(payload))
+          if (accept != null) {
+            this.e2eeSession = E2eeSession.finishClientHandshake(this.pendingHandshake, accept)
+            this.pendingHandshake = null
+            this.flushOutbox()
+          }
+        }
+      } else if (op === "envelope") {
+        if (this.e2eeSession == null) return
+        const env = JSON.parse<RelayEnvelope>(text)
+        if (env != null) {
+          const plaintext = this.e2eeSession.openUtf8(env)
+          this.callbacks.onDecryptedWireMessage(plaintext)
+        }
+      } else if (op === "error") {
+        this.callbacks.onError(obj.getString("code") ?? "RELAY_ERROR", obj.getString("message") ?? "")
+      }
+    } catch (err) {
+      this.callbacks.onError("E2EE_DECODE_FAILED", `${err}`)
+    }
+  }
+}

@@ -1,0 +1,246 @@
+/**
+ * Unified Reactive Store for MapleOS UniApp X (Cockpit, Rooms, Approvals, Devices, Companion & Glass Theme).
+ */
+
+import { reactive } from "vue"
+import { type CompanionStatus } from "../contracts/companion.uts"
+import { type MeshPeer } from "../contracts/mesh.uts"
+import {
+  type ApprovalAsk,
+  type BotGroupSummary,
+  type DecisionAction,
+  type UnifiedSession,
+  requiresBiometricUnlock
+} from "../contracts/session.uts"
+import { type WearableCapabilities } from "../contracts/wearable.uts"
+import { type ActiveRouteTier } from "../transport/endpoint-manager.uts"
+import { MobileOutboxQueue } from "../transport/outbox-queue.uts"
+import {
+  getCompanionStatus,
+  onOverlayNavigate,
+  setMobileHudOverlay,
+  triggerEmergencyStop
+} from "../uni_modules/maple-companion-native/utssdk/interface.uts"
+import {
+  authenticateBiometric,
+  getWearableCapabilities,
+  playHaptic,
+  postTier1Ask
+} from "../uni_modules/maple-wearable-bridge/utssdk/interface.uts"
+
+export type GlassThemeMode = "light" | "dark" | "auto"
+
+export type MobileGlassPrefs = {
+  themeMode: GlassThemeMode
+  brightness: number
+  opacity: number
+  blurPx: number
+  shadowLift: number
+  vignette: number
+}
+
+export type MapleAppState = {
+  initialized: boolean
+  connected: boolean
+  hostOnline: boolean
+  activeTier: ActiveRouteTier
+  activePeerId: string | null
+  peers: Array<MeshPeer>
+  sessions: Array<UnifiedSession>
+  botGroups: Array<BotGroupSummary>
+  asks: Array<ApprovalAsk>
+  outboxCount: number
+  petMood: string
+  petBubble: string
+  companion: CompanionStatus
+  wearable: WearableCapabilities
+  glass: MobileGlassPrefs
+  lastNotice: string
+}
+
+const PEERS_STORAGE_KEY = "mapleos.mobile.peers.v1"
+const GLASS_STORAGE_KEY = "mapleos.mobile.glass.v1"
+
+export const outboxQueue = new MobileOutboxQueue()
+
+export const appStore = reactive<MapleAppState>({
+  initialized: false,
+  connected: false,
+  hostOnline: false,
+  activeTier: "disconnected",
+  activePeerId: null,
+  peers: [],
+  sessions: [],
+  botGroups: [],
+  asks: [],
+  outboxCount: outboxQueue.size(),
+  petMood: "idle",
+  petBubble: "MapleOS 已就绪 · 扫码连接你的桌面工作站",
+  companion: getCompanionStatus(),
+  wearable: getWearableCapabilities(),
+  glass: {
+    themeMode: "light",
+    brightness: 1.0,
+    opacity: 0.78,
+    blurPx: 24,
+    shadowLift: 1.0,
+    vignette: 0.05
+  },
+  lastNotice: ""
+})
+
+export function isDarkTheme(): boolean {
+  return appStore.glass.themeMode === "dark"
+}
+
+export function refreshNativeCapabilities(): void {
+  appStore.companion = getCompanionStatus()
+  appStore.wearable = getWearableCapabilities()
+  syncAndroidOverlayFromStore()
+}
+
+export function initMapleStore(): void {
+  if (appStore.initialized) return
+  appStore.initialized = true
+
+  try {
+    const rawPeers = uni.getStorageSync(PEERS_STORAGE_KEY)
+    if (typeof rawPeers === "string" && rawPeers.length > 0) {
+      const loaded = JSON.parse<Array<MeshPeer>>(rawPeers)
+      if (loaded != null) {
+        appStore.peers = loaded
+        if (loaded.length > 0) {
+          appStore.activePeerId = loaded[0].environmentId
+        }
+      }
+    }
+    const rawGlass = uni.getStorageSync(GLASS_STORAGE_KEY)
+    if (typeof rawGlass === "string" && rawGlass.length > 0) {
+      const loadedGlass = JSON.parse<MobileGlassPrefs>(rawGlass)
+      if (loadedGlass != null) {
+        appStore.glass = loadedGlass
+      }
+    }
+  } catch {
+    // keep clean defaults
+  }
+
+  refreshNativeCapabilities()
+
+  onOverlayNavigate((tabIndex: number, _askId: string | null) => {
+    if (tabIndex === 1) {
+      uni.switchTab({ url: "/pages/approvals/index" })
+    } else if (tabIndex === 3) {
+      uni.switchTab({ url: "/pages/devices/index" })
+    } else {
+      uni.switchTab({ url: "/pages/cockpit/index" })
+    }
+  })
+}
+
+export function saveGlassSettings(next: MobileGlassPrefs): void {
+  appStore.glass = next
+  try {
+    uni.setStorageSync(GLASS_STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    // ignore
+  }
+}
+
+export function upsertPairedPeer(peer: MeshPeer): void {
+  const next = appStore.peers.filter((p: MeshPeer): boolean => p.environmentId !== peer.environmentId)
+  next.unshift(peer)
+  appStore.peers = next
+  appStore.activePeerId = peer.environmentId
+  try {
+    uni.setStorageSync(PEERS_STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    // ignore
+  }
+  appStore.lastNotice = `已配对节点：${peer.hostLabel}`
+}
+
+export function notifyLifecycleForeground(foreground: boolean): void {
+  if (foreground) {
+    refreshNativeCapabilities()
+  }
+}
+
+export function syncAndroidOverlayFromStore(): void {
+  if (!appStore.companion.supported || !appStore.companion.hudOverlayRunning) return
+  let busy = 0
+  for (let i = 0; i < appStore.sessions.length; i++) {
+    const p = appStore.sessions[i].phase
+    if (p === "running" || p === "waiting") busy += 1
+  }
+  const urgent = appStore.asks.length > 0 ? appStore.asks[0] : null
+  setMobileHudOverlay({
+    enabled: true,
+    busy,
+    asks: appStore.asks.length,
+    pendingDeviceTasks: 0,
+    label: "MapleOS",
+    mode: appStore.companion.hudOverlayMode,
+    mood: appStore.asks.length > 0 ? "waiting" : busy > 0 ? "working" : "idle",
+    skin: appStore.companion.hudOverlaySkin,
+    bubble: urgent != null ? urgent.summary : appStore.petBubble,
+    autoEdgeHide: appStore.companion.hudOverlayAutoEdgeHide,
+    urgentAskId: urgent != null ? urgent.askId : null
+  })
+}
+
+export function pushAskToWearableIfNeeded(ask: ApprovalAsk): void {
+  const rank = ask.riskLevel === "critical" ? 3 : ask.riskLevel === "high" ? 2 : ask.riskLevel === "medium" ? 1 : 0
+  postTier1Ask(ask.askId, ask.fenceToken, "MapleOS", ask.toolName, ask.summary, rank)
+  playHaptic(rank >= 2 ? "high-risk-or-low-quota" : "pending-normal-ask")
+}
+
+export function handleApprovalDecision(
+  ask: ApprovalAsk,
+  action: DecisionAction,
+  answerText: string | null,
+  onDone: (ok: boolean, msg: string) => void
+): void {
+  const submit = (biometricVerified: boolean) => {
+    outboxQueue.enqueue({
+      idempotencyKey: `decide:${ask.askId}:${ask.fenceToken}`,
+      kind: "decide-ask",
+      targetEnvId: ask.environmentId,
+      askId: ask.askId,
+      fenceToken: ask.fenceToken,
+      payloadJson: JSON.stringify({
+        askId: ask.askId,
+        fenceToken: ask.fenceToken,
+        action,
+        channel: "mobile",
+        answerText,
+        biometricVerified
+      }),
+      createdAt: Date.now(),
+      attempts: 0
+    })
+    appStore.asks = appStore.asks.filter((a: ApprovalAsk): boolean => a.askId !== ask.askId)
+    appStore.outboxCount = outboxQueue.size()
+    syncAndroidOverlayFromStore()
+    onDone(true, `已提交审批决策 (f:${ask.fenceToken})`)
+  }
+
+  if (requiresBiometricUnlock(ask) && action !== "deny") {
+    authenticateBiometric(`高危审批确认 (${ask.toolName})`, (verified: boolean, err: string | null) => {
+      if (!verified) {
+        onDone(false, err ?? "生物识别未通过，高风险审批已取消")
+        return
+      }
+      submit(true)
+    })
+  } else {
+    submit(false)
+  }
+}
+
+export function activateEmergencyStop(): void {
+  triggerEmergencyStop("Triggered from MapleOS UniApp X UI")
+  refreshNativeCapabilities()
+  appStore.petMood = "halted"
+  appStore.petBubble = "已触发紧急急停，所有本机伴侣操作已阻断"
+}

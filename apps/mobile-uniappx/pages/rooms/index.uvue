@@ -1,0 +1,109 @@
+<template>
+  <scroll-view class="maple-page" :class="{ 'is-dark': dark }" scroll-y="true">
+    <view class="header-row">
+      <text class="page-title">会话与多 Bot 群组</text>
+      <view class="maple-btn maple-btn-primary" @click="openNewChat">
+        <text class="maple-btn-text">+ 新建对话</text>
+      </view>
+    </view>
+
+    <MobileIslandBar />
+
+    <view class="glass-card">
+      <text class="section-title">活跃 Agent 会话 ({{ store.sessions.length }})</text>
+      <view v-if="store.sessions.length === 0" class="empty-tip">
+        <text class="empty-text">暂无远端会话。配对 PC 节点后，所有 Claude Code / Codex / OpenCode 会话将自动同步至此。</text>
+      </view>
+      <view
+        v-for="s in store.sessions"
+        :key="s.id"
+        class="room-row"
+        @click="openSession(s.id, s.title)"
+      >
+        <view class="room-main">
+          <text class="room-title">{{ s.title }}</text>
+          <text class="room-meta">{{ s.client }} · {{ s.hostLabel }}</text>
+        </view>
+        <view class="glass-pill pill-primary">
+          <text class="glass-pill-text">{{ s.phase }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="glass-card">
+      <text class="section-title">多 Bot 项目群组 ({{ store.botGroups.length }})</text>
+      <view v-if="store.botGroups.length === 0" class="empty-tip">
+        <text class="empty-text">支持一个群组作为一个项目工作区入口，拉入多个绑定单一 Agent 平台的 Bot 并通过 @Bot 协同。</text>
+      </view>
+      <view
+        v-for="g in store.botGroups"
+        :key="g.id"
+        class="room-row"
+        @click="openSession(g.id, g.name)"
+      >
+        <view class="room-main">
+          <text class="room-title"># {{ g.name }}</text>
+          <text class="room-meta">{{ g.memberBotIds.length }} Bot · {{ g.routingMode }}</text>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import MobileIslandBar from "../../components/MobileIslandBar.uvue"
+import { appStore, isDarkTheme } from "../../stores/app-store.uts"
+
+export default {
+  components: { MobileIslandBar },
+  computed: {
+    store() {
+      return appStore
+    },
+    dark(): boolean {
+      return isDarkTheme()
+    }
+  },
+  methods: {
+    openNewChat() {
+      uni.navigateTo({ url: "/pages/rooms/chat?id=new&title=新建对话" })
+    },
+    openSession(id: string, title: string) {
+      uni.navigateTo({
+        url: `/pages/rooms/chat?id=${encodeURIComponent(id)}&title=${encodeURIComponent(title)}`
+      })
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../../uni.scss";
+
+.header-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 36px;
+  margin-bottom: 12px;
+}
+
+.page-title { font-size: 20px; font-weight: 700; }
+.section-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.empty-tip { padding: 12px 0; }
+.empty-text { font-size: 12px; color: $maple-muted-light; line-height: 19px; }
+
+.room-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: $maple-line-light;
+}
+
+.room-main { flex: 1; margin-right: 8px; }
+.room-title { font-size: 14px; font-weight: 600; }
+.room-meta { font-size: 11px; color: $maple-muted-light; margin-top: 2px; }
+</style>

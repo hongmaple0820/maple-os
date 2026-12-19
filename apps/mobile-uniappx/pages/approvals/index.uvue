@@ -1,0 +1,67 @@
+<template>
+  <scroll-view class="maple-page" :class="{ 'is-dark': dark }" scroll-y="true">
+    <view class="header-row">
+      <text class="page-title">强互动审批中心</text>
+      <view class="glass-pill" :class="store.asks.length > 0 ? 'pill-warn' : 'pill-ok'">
+        <text class="glass-pill-text">{{ store.asks.length }} 待批</text>
+      </view>
+    </view>
+
+    <MobileIslandBar />
+
+    <view v-if="store.asks.length === 0" class="glass-card empty-box">
+      <text class="empty-title">当前无阻塞审批</text>
+      <text class="empty-sub">任意设备上的 Agent 触发工具授权、计划评审或提问时，将通过 E2EE 通道与手环震动实时推送到此页。</text>
+    </view>
+
+    <ApprovalActionSheet
+      v-for="ask in store.asks"
+      :key="ask.askId"
+      :ask="ask"
+      @decide="onDecide"
+    />
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import ApprovalActionSheet from "../../components/ApprovalActionSheet.uvue"
+import MobileIslandBar from "../../components/MobileIslandBar.uvue"
+import { type ApprovalAsk, type DecisionAction } from "../../contracts/session.uts"
+import { appStore, handleApprovalDecision, isDarkTheme } from "../../stores/app-store.uts"
+
+export default {
+  components: { ApprovalActionSheet, MobileIslandBar },
+  computed: {
+    store() {
+      return appStore
+    },
+    dark(): boolean {
+      return isDarkTheme()
+    }
+  },
+  methods: {
+    onDecide(ask: ApprovalAsk, action: DecisionAction, answer: string | null) {
+      handleApprovalDecision(ask, action, answer, (_ok: boolean, msg: string) => {
+        uni.showToast({ title: msg, icon: "none" })
+      })
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../../uni.scss";
+
+.header-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 36px;
+  margin-bottom: 12px;
+}
+
+.page-title { font-size: 20px; font-weight: 700; }
+.empty-box { padding: 24px 16px; align-items: center; }
+.empty-title { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.empty-sub { font-size: 12px; color: $maple-muted-light; text-align: center; line-height: 19px; }
+</style>

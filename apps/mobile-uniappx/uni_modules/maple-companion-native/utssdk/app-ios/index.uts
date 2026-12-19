@@ -1,0 +1,116 @@
+/**
+ * iOS UTS Native Shell for `maple-companion-native`.
+ * Honestly reports Apple platform restrictions: global accessibility automation and cross-app
+ * floating pet overlays are unavailable on iOS; ActivityKit Live Activities (Dynamic Island)
+ * and App Intents / URL Scheme hooks are supported via official iOS APIs.
+ */
+
+import {
+  type CompanionActionResult,
+  type CompanionStatus,
+  type OverlayUpdateOptions
+} from "../../../contracts/companion.uts"
+import { type OverlayNavigateCallback } from "../interface.uts"
+
+export function getCompanionStatus(): CompanionStatus {
+  return {
+    platform: "ios",
+    supported: false,
+    reasonCode: "IOS_RESTRICTED_TO_LIVE_ACTIVITIES_AND_APP_INTENTS",
+    accessibilityEnabled: false,
+    accessibilityConnected: false,
+    notificationListenerEnabled: false,
+    notificationListenerConnected: false,
+    notificationCaptureEnabled: false,
+    overlayPermissionGranted: false,
+    hudOverlayRunning: false,
+    hudOverlayMode: "live-activity",
+    hudOverlaySkin: "cyber",
+    hudOverlayMood: "idle",
+    hudOverlayAutoEdgeHide: false,
+    automationEnabled: false,
+    emergencyStopActive: false,
+    foregroundPackage: null,
+    auditCount: 0
+  }
+}
+
+export function setCompanionPolicy(_opts: UTSJSONObject): boolean {
+  return false
+}
+
+export function triggerEmergencyStop(_reason: string): boolean {
+  return true
+}
+
+export function openSystemSetting(_target: string): CompanionActionResult {
+  return {
+    ok: false,
+    code: "UNSUPPORTED_ON_IOS",
+    message: "System accessibility & overlay settings are Android-only"
+  }
+}
+
+export function captureUiTree(_maxNodes: number, _maxDepth: number): CompanionActionResult {
+  return { ok: false, code: "UNSUPPORTED_ON_IOS", message: "iOS forbids cross-app UI tree inspection" }
+}
+
+export function executeControlledAction(
+  _action: string,
+  _params: UTSJSONObject,
+  _confirmed: boolean
+): CompanionActionResult {
+  return { ok: false, code: "UNSUPPORTED_ON_IOS", message: "Use iOS App Intents or URL Scheme" }
+}
+
+export function listInstalledApps(_query: string | null, _limit: number): Array<UTSJSONObject> {
+  return []
+}
+
+export function launchApp(_packageName: string, _confirmed: boolean): CompanionActionResult {
+  return { ok: false, code: "UNSUPPORTED_ON_IOS", message: "Use openDeepLink with URL Scheme on iOS" }
+}
+
+export function openDeepLink(_uri: string, _confirmed: boolean): CompanionActionResult {
+  return { ok: false, code: "IOS_URL_SCHEME_PENDING", message: "Hook UIApplication.shared.open in Swift implementation" }
+}
+
+export function readClipboard(): CompanionActionResult {
+  return { ok: false, code: "IOS_CLIPBOARD_PENDING", message: "Use uni.getClipboardData on iOS" }
+}
+
+export function writeClipboard(_text: string, _confirmed: boolean): CompanionActionResult {
+  return { ok: false, code: "IOS_CLIPBOARD_PENDING", message: "Use uni.setClipboardData on iOS" }
+}
+
+export function getNotifications(_limit: number): Array<UTSJSONObject> {
+  return []
+}
+
+export function clearNotifications(): boolean {
+  return false
+}
+
+export function setMobileHudOverlay(_opts: OverlayUpdateOptions): CompanionActionResult {
+  return {
+    ok: false,
+    code: "IOS_LIVE_ACTIVITY_EXTENSION_REQUIRED",
+    message: "Dynamic Island on iOS requires WidgetKit ActivityKit extension target"
+  }
+}
+
+export function setKeepAlive(_enabled: boolean): boolean {
+  return false
+}
+
+export function requestBatteryExemption(): boolean {
+  return false
+}
+
+export function getAuditLog(_limit: number): Array<UTSJSONObject> {
+  return []
+}
+
+export function onOverlayNavigate(_cb: OverlayNavigateCallback): void {
+  // Handled via iOS Universal Link / ActivityKit deep link
+}

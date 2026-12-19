@@ -1,0 +1,33 @@
+import {
+  type CompanionActionResult,
+  type CompanionStatus,
+  type OverlayUpdateOptions
+} from "../../../contracts/companion.uts"
+
+export type OverlayNavigateCallback = (tabIndex: number, askId: string | null) => void
+
+export declare function getCompanionStatus(): CompanionStatus
+export declare function setCompanionPolicy(opts: UTSJSONObject): boolean
+export declare function triggerEmergencyStop(reason: string): boolean
+export declare function openSystemSetting(target: string): CompanionActionResult
+export declare function captureUiTree(maxNodes: number, maxDepth: number): CompanionActionResult
+export declare function executeControlledAction(
+  action: string,
+  params: UTSJSONObject,
+  confirmed: boolean
+): CompanionActionResult
+export declare function listInstalledApps(
+  query: string | null,
+  limit: number
+): Array<UTSJSONObject>
+export declare function launchApp(packageName: string, confirmed: boolean): CompanionActionResult
+export declare function openDeepLink(uri: string, confirmed: boolean): CompanionActionResult
+export declare function readClipboard(): CompanionActionResult
+export declare function writeClipboard(text: string, confirmed: boolean): CompanionActionResult
+export declare function getNotifications(limit: number): Array<UTSJSONObject>
+export declare function clearNotifications(): boolean
+export declare function setMobileHudOverlay(opts: OverlayUpdateOptions): CompanionActionResult
+export declare function setKeepAlive(enabled: boolean): boolean
+export declare function requestBatteryExemption(): boolean
+export declare function getAuditLog(limit: number): Array<UTSJSONObject>
+export declare function onOverlayNavigate(cb: OverlayNavigateCallback): void

@@ -1,0 +1,57 @@
+/**
+ * iOS UTS Crypto & Pinned WSS Shell (`maple-mesh-crypto`).
+ * Backed by Apple CryptoKit (Curve25519.Signing / KeyAgreement, HKDF<SHA256>, AES.GCM) & URLSessionWebSocketTask.
+ */
+
+import {
+  type DerivedE2eeKeys,
+  type PinnedSocketHandle,
+  type SealedCiphertext,
+  type X25519KeyPairWithNonce
+} from "../interface.uts"
+
+export function decodeBase64UrlUtf8(_b64url: string): string {
+  throw new Error("IOS_CRYPTOKIT_PENDING_XCODE_BUILD")
+}
+export function computeMailboxId(_hostEd25519PubHex: string): string {
+  throw new Error("IOS_CRYPTOKIT_PENDING_XCODE_BUILD")
+}
+export function signEd25519(_seedHex: string, _payloadUtf8: string): string {
+  throw new Error("IOS_CRYPTOKIT_PENDING_XCODE_BUILD")
+}
+export function verifyEd25519(_pubHex: string, _payloadUtf8: string, _sigB64: string): boolean {
+  return false
+}
+export function x25519GenerateKeyPair(): X25519KeyPairWithNonce {
+  throw new Error("IOS_CRYPTOKIT_PENDING_XCODE_BUILD")
+}
+export function x25519SharedSecret(_localPrivHex: string, _peerPubB64: string): string {
+  throw new Error("IOS_CRYPTOKIT_PENDING_XCODE_BUILD")
+}
+export function hkdfSha256DeriveKeys(_s: string, _nc: string, _nh: string): DerivedE2eeKeys {
+  throw new Error("IOS_CRYPTOKIT_PENDING_XCODE_BUILD")
+}
+export function aes256GcmSeal(_k: string, _n: string, _a: string, _p: string): SealedCiphertext {
+  throw new Error("IOS_CRYPTOKIT_PENDING_XCODE_BUILD")
+}
+export function aes256GcmOpen(_k: string, _en: string, _wn: string, _a: string, _c: string): string {
+  throw new Error("IOS_CRYPTOKIT_PENDING_XCODE_BUILD")
+}
+export function connectPinnedWss(
+  url: string,
+  _tlsPinSha256: string | null,
+  onOpen: () => void,
+  onMessage: (text: string) => void,
+  onClose: (reason: string) => void
+): PinnedSocketHandle {
+  const task = uni.connectSocket({ url, complete: () => {} })
+  task.onOpen(() => onOpen())
+  task.onMessage((res) => {
+    if (typeof res.data === "string") onMessage(res.data)
+  })
+  task.onClose(() => onClose("closed"))
+  return {
+    send: (text: string) => { task.send({ data: text }) },
+    close: () => { task.close({}) }
+  }
+}

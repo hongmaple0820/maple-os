@@ -1,0 +1,53 @@
+export type X25519KeyPairWithNonce = {
+  privateKeyHex: string
+  publicKeyB64: string
+  nonce16Hex: string
+  nonce16B64: string
+}
+
+export type DerivedE2eeKeys = {
+  keyC2hHex: string
+  keyH2cHex: string
+}
+
+export type SealedCiphertext = {
+  nonceB64: string
+  ciphertextB64: string
+}
+
+export type PinnedSocketHandle = {
+  send: (text: string) => void
+  close: () => void
+}
+
+export declare function decodeBase64UrlUtf8(b64url: string): string
+export declare function computeMailboxId(hostEd25519PubHex: string): string
+export declare function signEd25519(seedHex: string, payloadUtf8: string): string
+export declare function verifyEd25519(pubHex: string, payloadUtf8: string, sigB64: string): boolean
+export declare function x25519GenerateKeyPair(): X25519KeyPairWithNonce
+export declare function x25519SharedSecret(localPrivHex: string, peerPubB64: string): string
+export declare function hkdfSha256DeriveKeys(
+  sharedSecretHex: string,
+  nonceCHex: string,
+  nonceHB64: string
+): DerivedE2eeKeys
+export declare function aes256GcmSeal(
+  keyHex: string,
+  nonceHex: string,
+  aadUtf8: string,
+  plaintextUtf8: string
+): SealedCiphertext
+export declare function aes256GcmOpen(
+  keyHex: string,
+  expectedNonceHex: string,
+  wireNonceB64: string,
+  aadUtf8: string,
+  ciphertextB64: string
+): string
+export declare function connectPinnedWss(
+  url: string,
+  tlsPinSha256: string | null,
+  onOpen: () => void,
+  onMessage: (text: string) => void,
+  onClose: (reason: string) => void
+): PinnedSocketHandle

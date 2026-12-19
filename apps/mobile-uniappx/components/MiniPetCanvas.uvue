@@ -1,0 +1,100 @@
+<template>
+  <view class="pet-card glass-card">
+    <view class="pet-avatar" :class="moodClass">
+      <text class="pet-glyph">鹊</text>
+    </view>
+    <view class="pet-body">
+      <view class="pet-top">
+        <text class="pet-name">小鹊 · Pip</text>
+        <view class="glass-pill pill-primary">
+          <text class="glass-pill-text">{{ moodLabel }}</text>
+        </view>
+      </view>
+      <text class="pet-bubble">{{ bubble }}</text>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+export default {
+  name: "MiniPetCanvas",
+  props: {
+    mood: {
+      type: String,
+      default: "idle"
+    },
+    bubble: {
+      type: String,
+      default: "随时待命"
+    }
+  },
+  computed: {
+    moodClass(): string {
+      if (this.mood === "halted") return "ring-bad"
+      if (this.mood === "alert" || this.mood === "waiting") return "ring-warn"
+      if (this.mood === "working") return "ring-ok"
+      return "ring-primary"
+    },
+    moodLabel(): string {
+      if (this.mood === "halted") return "急停"
+      if (this.mood === "alert") return "告警"
+      if (this.mood === "waiting") return "待批"
+      if (this.mood === "working") return "执行中"
+      return "在线"
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../uni.scss";
+
+.pet-card {
+  flex-direction: row;
+  align-items: center;
+}
+
+.pet-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  border-width: 2px;
+  border-style: solid;
+  background-color: $maple-card-2-light;
+  justify-content: center;
+  align-items: center;
+  margin-right: 12px;
+}
+
+.ring-primary { border-color: $maple-primary; }
+.ring-ok { border-color: $maple-ok; }
+.ring-warn { border-color: $maple-warn; }
+.ring-bad { border-color: $maple-bad; }
+
+.pet-glyph {
+  font-size: 16px;
+  font-weight: 700;
+  color: $maple-fg-light;
+}
+
+.pet-body {
+  flex: 1;
+}
+
+.pet-top {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.pet-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pet-bubble {
+  font-size: 12px;
+  color: $maple-muted-light;
+}
+</style>

@@ -1,0 +1,128 @@
+<template>
+  <view class="maple-page chat-page" :class="{ 'is-dark': dark }">
+    <view class="glass-card chat-head">
+      <text class="chat-title">{{ roomTitle }}</text>
+      <text class="chat-sub">支持 @Bot 提及 · 模型覆盖 · 文件引用 · 语音指令</text>
+    </view>
+
+    <scroll-view class="chat-scroll" scroll-y="true">
+      <view v-for="(m, idx) in messages" :key="idx" class="glass-card msg-bubble">
+        <text class="msg-role">{{ m.role }}</text>
+        <text class="msg-text">{{ m.text }}</text>
+      </view>
+    </scroll-view>
+
+    <view class="glass-card composer-bar">
+      <view class="composer-chips">
+        <view class="glass-pill pill-primary" @click="insertMention('@codex ')">
+          <text class="glass-pill-text">@codex</text>
+        </view>
+        <view class="glass-pill pill-purple" @click="insertMention('@claude ')">
+          <text class="glass-pill-text">@claude</text>
+        </view>
+        <view class="glass-pill" @click="insertMention('/model ')">
+          <text class="glass-pill-text">切模型</text>
+        </view>
+      </view>
+      <view class="composer-row">
+        <input class="composer-input" v-model="draft" placeholder="输入指令或 @Bot…" />
+        <view class="maple-btn maple-btn-primary" @click="sendDraft">
+          <text class="maple-btn-text">发送</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import { appStore, isDarkTheme, outboxQueue } from "../../stores/app-store.uts"
+
+type LocalTurn = {
+  role: string
+  text: string
+}
+
+export default {
+  data() {
+    return {
+      roomId: "",
+      roomTitle: "会话详情",
+      draft: "",
+      messages: [
+        { role: "system", text: "已接入 MapleOS 统一会话工作空间；离线时指令会自动进入持久化 Outbox 队列。" }
+      ] as Array<LocalTurn>
+    }
+  },
+  computed: {
+    dark(): boolean {
+      return isDarkTheme()
+    }
+  },
+  onLoad(options: OnLoadOptions) {
+    const id = options["id"]
+    const title = options["title"]
+    if (typeof id === "string") this.roomId = id
+    if (typeof title === "string") this.roomTitle = decodeURIComponent(title)
+  },
+  methods: {
+    insertMention(token: string) {
+      this.draft = `${this.draft}${token}`
+    },
+    sendDraft() {
+      const text = this.draft.trim()
+      if (text.length === 0) return
+      this.messages.push({ role: "user", text })
+      outboxQueue.enqueue({
+        idempotencyKey: `prompt:${this.roomId}:${Date.now()}`,
+        kind: "send-prompt",
+        targetEnvId: appStore.activePeerId ?? "local",
+        payloadJson: JSON.stringify({ sessionId: this.roomId, text }),
+        createdAt: Date.now(),
+        attempts: 0
+      })
+      appStore.outboxCount = outboxQueue.size()
+      this.draft = ""
+      uni.showToast({ title: "已入队发送", icon: "none" })
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../../uni.scss";
+
+.chat-page {
+  flex: 1;
+  justify-content: space-between;
+}
+
+.chat-title { font-size: 15px; font-weight: 700; }
+.chat-sub { font-size: 11px; color: $maple-muted-light; margin-top: 2px; }
+.chat-scroll { flex: 1; }
+.msg-role { font-size: 11px; color: $maple-primary; font-weight: 600; margin-bottom: 4px; }
+.msg-text { font-size: 13px; line-height: 20px; }
+
+.composer-chips {
+  flex-direction: row;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.composer-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.composer-input {
+  flex: 1;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: $maple-radius-sm;
+  border-width: 1px;
+  border-style: solid;
+  border-color: $maple-line-strong-light;
+  background-color: $maple-card-2-light;
+  font-size: 13px;
+}
+</style>

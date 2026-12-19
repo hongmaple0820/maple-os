@@ -1,0 +1,107 @@
+/**
+ * 3-Tier Adaptive Endpoint Manager (LAN mDNS -> Tailscale -> Zero-Trust E2EE Relay).
+ * Inspired by Orca's direct-grace & direct-return upgrade model:
+ * - On MP-WEIXIN: skips LAN/Tailscale and connects strictly via CA-trusted wss:// E2EE Relay.
+ * - On Android / iOS: remembers `lastGoodPath`; gives direct route a 1500ms grace head-start
+ *   before falling back to E2EE Relay, and probes direct return on foreground resume.
+ */
+
+import { type MeshPeer, type MeshRoute, type MeshRouteType } from "../contracts/mesh.uts"
+
+export type ActiveRouteTier = "disconnected" | "lan-direct" | "tailscale-direct" | "e2ee-relay"
+
+export type RoutePlan = {
+  primaryTier: ActiveRouteTier
+  candidates: Array<MeshRoute>
+  directGraceMs: number
+  relayOnly: boolean
+}
+
+const LAST_PATH_KEY_PREFIX = "mapleos.route.lastGood."
+
+export function isWeixinMiniProgram(): boolean {
+  // #ifdef MP-WEIXIN
+  return true
+  // #endif
+  // #ifndef MP-WEIXIN
+  return false
+  // #endif
+}
+
+export function routePriority(t: MeshRouteType): number {
+  if (t === "mdns") return 0
+  if (t === "tailscale") return 1
+  if (t === "custom") return 2
+  return 3 // relay
+}
+
+export function tierForRouteType(t: MeshRouteType): ActiveRouteTier {
+  if (t === "mdns") return "lan-direct"
+  if (t === "tailscale") return "tailscale-direct"
+  if (t === "relay") return "e2ee-relay"
+  return "lan-direct"
+}
+
+export function buildRoutePlan(peer: MeshPeer): RoutePlan {
+  const relayOnly = isWeixinMiniProgram()
+  const candidates: Array<MeshRoute> = []
+
+  for (let i = 0; i < peer.routes.length; i++) {
+    const r = peer.routes[i]
+    if (relayOnly && r.type !== "relay") {
+      continue
+    }
+    candidates.push(r)
+  }
+
+  if (peer.relay != null && peer.relay.url.trim().length > 0) {
+    let hasRelay = false
+    for (let i = 0; i < candidates.length; i++) {
+      if (candidates[i].url === peer.relay.url) {
+        hasRelay = true
+        break
+      }
+    }
+    if (!hasRelay) {
+      candidates.push({ type: "relay", url: peer.relay.url })
+    }
+  }
+
+  candidates.sort((a: MeshRoute, b: MeshRoute): number => routePriority(a.type) - routePriority(b.type))
+
+  let lastGood = ""
+  try {
+    const saved = uni.getStorageSync(`${LAST_PATH_KEY_PREFIX}${peer.environmentId}`)
+    if (typeof saved === "string") lastGood = saved
+  } catch {
+    // ignore restricted storage
+  }
+
+  const directGraceMs = relayOnly ? 0 : lastGood === "e2ee-relay" ? 600 : 1500
+  const primaryTier: ActiveRouteTier =
+    candidates.length > 0 ? tierForRouteType(candidates[0].type) : "disconnected"
+
+  return {
+    primaryTier,
+    candidates,
+    directGraceMs,
+    relayOnly
+  }
+}
+
+export function rememberGoodTier(environmentId: string, tier: ActiveRouteTier): void {
+  try {
+    uni.setStorageSync(`${LAST_PATH_KEY_PREFIX}${environmentId}`, tier)
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Exponential backoff with bounded cap (1s -> 2s -> 4s -> 8s -> 15s max).
+ */
+export function computeReconnectDelayMs(attempt: number): number {
+  const clamped = attempt < 0 ? 0 : attempt > 6 ? 6 : attempt
+  const base = 1000 * Math.pow(2, clamped)
+  return base > 15000 ? 15000 : base
+}

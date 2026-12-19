@@ -1,0 +1,177 @@
+<template>
+  <scroll-view class="maple-page" :class="{ 'is-dark': dark }" scroll-y="true">
+    <view class="header-row">
+      <text class="page-title">设备网络与本机伴侣</text>
+      <view class="maple-btn maple-btn-primary" @click="openPairScan">
+        <text class="maple-btn-text">扫码配对</text>
+      </view>
+    </view>
+
+    <view class="glass-card">
+      <text class="section-title">已信任 PC / 远端设备 ({{ store.peers.length }})</text>
+      <view v-if="store.peers.length === 0">
+        <text class="meta-text">尚未配对设备。在 PC 端 MapleOS 打开「设备与网关 → 扫码配对」后扫描二维码。</text>
+      </view>
+      <view v-for="p in store.peers" :key="p.environmentId" class="peer-row">
+        <view class="peer-info">
+          <text class="peer-name">{{ p.hostLabel }}</text>
+          <text class="meta-text">{{ p.environmentId }} · 路由数 {{ p.routes.length }}</text>
+        </view>
+        <view class="glass-pill pill-ok">
+          <text class="glass-pill-text">已信任</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="glass-card">
+      <view class="row-between">
+        <text class="section-title">Android 免 ADB 伴侣与悬浮灵动岛</text>
+        <view class="glass-pill" :class="store.companion.supported ? 'pill-ok' : 'pill-warn'">
+          <text class="glass-pill-text">{{ store.companion.platform }}</text>
+        </view>
+      </view>
+      <text class="meta-text">
+        状态：{{ store.companion.supported ? "原生 Kotlin 核心已挂载" : store.companion.reasonCode }}
+      </text>
+      <text class="meta-text">
+        无障碍：{{ store.companion.accessibilityConnected ? "已连接" : "未开启" }} · 悬浮窗：{{ store.companion.overlayPermissionGranted ? "已授权" : "未授权" }}
+      </text>
+      <view class="btn-grid">
+        <view class="maple-btn maple-btn-primary" @click="toggleOverlay('pet')">
+          <text class="maple-btn-text">{{ store.companion.hudOverlayRunning ? "关闭悬浮桌宠" : "开启悬浮桌宠" }}</text>
+        </view>
+        <view class="maple-btn" @click="toggleOverlay('pill')">
+          <text class="maple-btn-text">灵动岛胶囊</text>
+        </view>
+        <view class="maple-btn" @click="openPermission('accessibility')">
+          <text class="maple-btn-text">无障碍授权</text>
+        </view>
+        <view class="maple-btn maple-btn-danger" @click="onEmergencyStop">
+          <text class="maple-btn-text">紧急急停</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="glass-card">
+      <text class="section-title">智能手环 / 手表桥接能力</text>
+      <text class="meta-text">
+        Tier-1 通知回复：{{ store.wearable.tier1NotificationReply ? "支持" : "不可用" }} · 小米 Vela：{{ store.wearable.tier2VelaAvailable ? "就绪" : "降级 Tier-1" }} · 华为鸿蒙：{{ store.wearable.tier2HuaweiAvailable ? "就绪" : "降级 Tier-1" }}
+      </text>
+      <view class="btn-grid">
+        <view class="maple-btn" @click="testHaptic">
+          <text class="maple-btn-text">测试摩斯震动</text>
+        </view>
+        <view class="maple-btn" @click="openSettings">
+          <text class="maple-btn-text">毛玻璃外观设置</text>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+
+<script lang="uts">
+import {
+  activateEmergencyStop,
+  appStore,
+  isDarkTheme,
+  refreshNativeCapabilities
+} from "../../stores/app-store.uts"
+import {
+  openSystemSetting,
+  setMobileHudOverlay
+} from "../../uni_modules/maple-companion-native/utssdk/interface.uts"
+import { playHaptic } from "../../uni_modules/maple-wearable-bridge/utssdk/interface.uts"
+
+export default {
+  computed: {
+    store() {
+      return appStore
+    },
+    dark(): boolean {
+      return isDarkTheme()
+    }
+  },
+  methods: {
+    openPairScan() {
+      uni.navigateTo({ url: "/pages/devices/pair-scan" })
+    },
+    openSettings() {
+      uni.navigateTo({ url: "/pages/settings/index" })
+    },
+    toggleOverlay(mode: string) {
+      const nextEnabled = !appStore.companion.hudOverlayRunning || appStore.companion.hudOverlayMode !== mode
+      const res = setMobileHudOverlay({
+        enabled: nextEnabled,
+        busy: 0,
+        asks: appStore.asks.length,
+        pendingDeviceTasks: 0,
+        label: "MapleOS",
+        mode,
+        mood: "idle",
+        skin: "cyber",
+        bubble: "MapleOS 悬浮伴侣运行中",
+        autoEdgeHide: true
+      })
+      refreshNativeCapabilities()
+      uni.showToast({ title: res.ok ? (nextEnabled ? "悬浮层已开启" : "悬浮层已关闭") : res.code, icon: "none" })
+    },
+    openPermission(target: string) {
+      const res = openSystemSetting(target)
+      if (!res.ok) {
+        uni.showToast({ title: res.message, icon: "none" })
+      }
+    },
+    onEmergencyStop() {
+      activateEmergencyStop()
+      uni.showToast({ title: "已触发紧急急停", icon: "none" })
+    },
+    testHaptic() {
+      playHaptic("paper-plane-collab")
+      uni.showToast({ title: "已发送摩斯震动测试", icon: "none" })
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../../uni.scss";
+
+.header-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 36px;
+  margin-bottom: 12px;
+}
+
+.row-between {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.page-title { font-size: 20px; font-weight: 700; }
+.section-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.meta-text { font-size: 12px; color: $maple-muted-light; line-height: 19px; margin-bottom: 6px; }
+
+.peer-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: $maple-line-light;
+}
+
+.peer-info { flex: 1; }
+.peer-name { font-size: 14px; font-weight: 600; }
+
+.btn-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+</style>

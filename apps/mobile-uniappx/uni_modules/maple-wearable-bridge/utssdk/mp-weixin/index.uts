@@ -1,0 +1,72 @@
+/**
+ * WeChat MiniProgram Wearable & Biometric Bridge (`maple-wearable-bridge`).
+ * Supports WeChat SOTER biometric verification for high-risk approvals (`rk >= 2`);
+ * honestly reports watch vendor SDKs unavailable inside MiniProgram sandbox.
+ */
+
+import {
+  type HapticWaveform,
+  type WearableCapabilities
+} from "../../../contracts/wearable.uts"
+import {
+  type BiometricResultCallback,
+  type QuickReplyCallback,
+  type WatchActionCallback
+} from "../interface.uts"
+
+export function getWearableCapabilities(): WearableCapabilities {
+  return {
+    tier1NotificationReply: false,
+    tier2VelaAvailable: false,
+    tier2VelaSdkLinked: false,
+    tier2HuaweiAvailable: false,
+    tier2HuaweiSdkLinked: false,
+    biometricAvailable: true
+  }
+}
+
+export function postTier1Ask(
+  _askId: string,
+  _fenceToken: number,
+  _hostLabel: string,
+  _toolName: string,
+  _summary: string,
+  _riskRank: number
+): boolean {
+  return false
+}
+
+export function playHaptic(waveform: HapticWaveform): boolean {
+  if (waveform === "high-risk-or-low-quota") {
+    uni.vibrateLong({})
+  } else {
+    uni.vibrateShort({})
+  }
+  return true
+}
+
+export function sendVelaFrame(_frameJson: string): UTSJSONObject {
+  return { ok: false, tier: "unsupported", reason: "UNSUPPORTED_ON_WEIXIN" }
+}
+
+export function sendHuaweiFrame(_frameJson: string): UTSJSONObject {
+  return { ok: false, tier: "unsupported", reason: "UNSUPPORTED_ON_WEIXIN" }
+}
+
+export function authenticateBiometric(promptTitle: string, cb: BiometricResultCallback): void {
+  // #ifdef MP-WEIXIN
+  uni.startSoterAuthentication({
+    requestAuthModes: ["fingerPrint", "facial"],
+    challenge: `maple_${Date.now()}`,
+    authContent: promptTitle,
+    success: () => cb(true, null),
+    fail: (err) => cb(false, err.errMsg || "SOTER_AUTH_CANCELLED")
+  })
+  // #endif
+  // #ifndef MP-WEIXIN
+  cb(false, "UNSUPPORTED_PLATFORM")
+  // #endif
+}
+
+export function onQuickReply(_cb: QuickReplyCallback): void {}
+export function onWatchAction(_cb: WatchActionCallback): void {}

@@ -1,0 +1,92 @@
+/**
+ * Offline Persistent Outbox Queue for Mobile Approvals & Prompts.
+ * Mirrors `crates/magpie-mesh/src/outbox.rs`:
+ * - Persists pending decisions across app restarts.
+ * - Deduplicates by `idempotencyKey`.
+ * - Drops stale pending approval decisions if a newer `fenceToken` resolves the same `askId`.
+ */
+
+export type OutboxItemKind = "decide-ask" | "send-prompt" | "device-task-result"
+
+export type OutboxEntry = {
+  idempotencyKey: string
+  kind: OutboxItemKind
+  targetEnvId: string
+  askId?: string | null
+  fenceToken?: number | null
+  payloadJson: string
+  createdAt: number
+  attempts: number
+}
+
+const OUTBOX_STORAGE_KEY = "mapleos.mobile.outbox.v1"
+const MAX_OUTBOX_ITEMS = 100
+
+export class MobileOutboxQueue {
+  private entries: Array<OutboxEntry> = []
+
+  constructor() {
+    this.load()
+  }
+
+  private load(): void {
+    try {
+      const raw = uni.getStorageSync(OUTBOX_STORAGE_KEY)
+      if (typeof raw === "string" && raw.trim().length > 0) {
+        const parsed = JSON.parse<Array<OutboxEntry>>(raw)
+        if (parsed != null) {
+          this.entries = parsed
+        }
+      }
+    } catch {
+      this.entries = []
+    }
+  }
+
+  private persist(): void {
+    try {
+      uni.setStorageSync(OUTBOX_STORAGE_KEY, JSON.stringify(this.entries))
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  list(): Array<OutboxEntry> {
+    return this.entries.slice()
+  }
+
+  size(): number {
+    return this.entries.length
+  }
+
+  enqueue(entry: OutboxEntry): boolean {
+    for (let i = 0; i < this.entries.length; i++) {
+      if (this.entries[i].idempotencyKey === entry.idempotencyKey) {
+        return false
+      }
+    }
+    this.entries.push(entry)
+    while (this.entries.length > MAX_OUTBOX_ITEMS) {
+      this.entries.shift()
+    }
+    this.persist()
+    return true
+  }
+
+  removeByKey(idempotencyKey: string): void {
+    this.entries = this.entries.filter((e: OutboxEntry): boolean => e.idempotencyKey !== idempotencyKey)
+    this.persist()
+  }
+
+  dropStaleAskDecisions(askId: string, resolvedFenceToken: number): number {
+    const before = this.entries.length
+    this.entries = this.entries.filter((e: OutboxEntry): boolean => {
+      if (e.kind !== "decide-ask" || e.askId !== askId) return true
+      const ft = e.fenceToken ?? 0
+      return ft > resolvedFenceToken
+    })
+    const dropped = before - this.entries.length
+    if (dropped > 0) this.persist()
+    return dropped
+  }
+}

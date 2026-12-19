@@ -1,0 +1,47 @@
+<template>
+  <view class="maple-page term-page" :class="{ 'is-dark': dark }">
+    <view class="glass-card term-screen">
+      <text class="term-output">{{ output }}</text>
+    </view>
+
+    <view class="glass-card">
+      <view class="key-row">
+        <view class="maple-btn" @click="sendKey('^C')"><text class="maple-btn-text">Ctrl+C</text></view>
+        <view class="maple-btn" @click="sendKey('TAB')"><text class="maple-btn-text">Tab</text></view>
+        <view class="maple-btn" @click="sendKey('ESC')"><text class="maple-btn-text">Esc</text></view>
+        <view class="maple-btn" @click="sendKey('CLEAR')"><text class="maple-btn-text">Clear</text></view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script lang="uts">
+import { isDarkTheme } from "../../stores/app-store.uts"
+
+export default {
+  data() {
+    return {
+      output: "MapleOS Remote PTY (E2EE Mesh / Relay)\n等待连接已配对的 PC Execution Host..."
+    }
+  },
+  computed: {
+    dark(): boolean {
+      return isDarkTheme()
+    }
+  },
+  methods: {
+    sendKey(label: string) {
+      this.output = `${this.output}\n> [${label}]`
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@import "../../uni.scss";
+
+.term-page { flex: 1; justify-content: space-between; }
+.term-screen { flex: 1; background-color: #0d1117; }
+.term-output { font-size: 12px; color: #e2e8f0; line-height: 18px; }
+.key-row { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+</style>

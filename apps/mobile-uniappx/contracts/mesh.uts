@@ -1,0 +1,178 @@
+/**
+ * Wire Contract Mirror for `crates/magpie-contracts/src/mesh.rs` & `crates/magpie-mesh/src/e2ee.rs`.
+ * Every field uses identical camelCase serialization across Rust PC, Android, iOS, and WeChat MiniProgram.
+ */
+
+export type MeshRouteType = "tailscale" | "mdns" | "relay" | "custom"
+
+export type MeshRoute = {
+  type: MeshRouteType
+  url: string
+  latencyMs?: number
+}
+
+export type RelayHint = {
+  url: string
+  mailboxId: string
+  hostX25519PubHex: string
+  relayToken: string
+  leaseExpiresAt: number
+}
+
+export type PairingPayload = {
+  environmentId: string
+  hostLabel: string
+  publicKeyHex: string
+  tlsPinSha256: string
+  routes: Array<MeshRoute>
+  oneTimeSecret: string
+  expiresAt: number
+  relay?: RelayHint | null
+}
+
+export type MeshPeer = {
+  environmentId: string
+  hostLabel: string
+  publicKeyHex: string
+  tlsPinSha256: string
+  routes: Array<MeshRoute>
+  trustHash: string
+  lastSeenAt: number
+  createdAt: number
+  relay?: RelayHint | null
+}
+
+export type E2eeRole = "client" | "host"
+
+export type E2eeHandshakeInit = {
+  v: number
+  sessionId: string
+  mailboxId: string
+  fromEnvId: string
+  toEnvId: string
+  clientPubHex: string
+  clientEphPubB64: string
+  nonceCB64: string
+  sigB64: string
+}
+
+export type E2eeHandshakeAccept = {
+  v: number
+  sessionId: string
+  mailboxId: string
+  fromEnvId: string
+  toEnvId: string
+  hostPubHex: string
+  hostEphPubB64: string
+  nonceHB64: string
+  sigB64: string
+}
+
+export type RelayEnvelope = {
+  v: number
+  mailboxId: string
+  sessionId: string
+  fromEnvId: string
+  toEnvId: string
+  seq: number
+  nonceB64: string
+  ciphertextB64: string
+}
+
+export type ParsePairingResult = {
+  ok: boolean
+  payload: PairingPayload | null
+  error: string | null
+}
+
+export function validateRemoteMeshUrl(url: string): boolean {
+  const lower = url.trim().toLowerCase()
+  return lower.startsWith("wss://") || lower.startsWith("https://")
+}
+
+/**
+ * Strictly parses `magpie-deck://pair#pair=<base64url>` URI.
+ * Security invariants mirrored from `crates/magpie-mesh/src/protocol.rs`:
+ * 1. Rejects secrets leaked in query parameters (`?pair=` or `&pair=`).
+ * 2. Rejects any non-TLS `ws://` / `http://` route downgrade.
+ * 3. Validates expiry timestamp when `expiresAt > 0`.
+ */
+export function parsePairingUri(
+  raw: string,
+  decodeBase64UrlUtf8: (b64url: string) => string,
+  nowMs: number = Date.now()
+): ParsePairingResult {
+  const trimmed = raw.trim()
+  if (trimmed.length === 0) {
+    return { ok: false, payload: null, error: "Pairing URI is empty" }
+  }
+  if (trimmed.indexOf("?pair=") >= 0 || trimmed.indexOf("&pair=") >= 0) {
+    return {
+      ok: false,
+      payload: null,
+      error: "Pairing secret must be placed strictly in URL fragment (#pair=), not query string"
+    }
+  }
+
+  let jsonText = ""
+  const hashIdx = trimmed.indexOf("#")
+  if (hashIdx >= 0) {
+    const frag = trimmed.substring(hashIdx + 1)
+    const parts = frag.split("&")
+    let token = ""
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i].startsWith("pair=")) {
+        token = parts[i].substring(5).trim()
+        break
+      }
+    }
+    if (token.length === 0) {
+      return { ok: false, payload: null, error: "Missing `#pair=` token in pairing URI" }
+    }
+    try {
+      jsonText = decodeBase64UrlUtf8(token)
+    } catch (err) {
+      return { ok: false, payload: null, error: `Invalid base64url #pair= payload: ${err}` }
+    }
+  } else if (trimmed.startsWith("{")) {
+    jsonText = trimmed
+  } else {
+    return { ok: false, payload: null, error: "Expected `magpie-deck://pair#pair=...` URI" }
+  }
+
+  let parsed: PairingPayload | null = null
+  try {
+    parsed = JSON.parse<PairingPayload>(jsonText)
+  } catch (err) {
+    return { ok: false, payload: null, error: `Invalid pairing JSON: ${err}` }
+  }
+  if (parsed == null) {
+    return { ok: false, payload: null, error: "Pairing JSON decoded to null" }
+  }
+  if (parsed.environmentId.trim().length === 0 || parsed.publicKeyHex.trim().length === 0) {
+    return { ok: false, payload: null, error: "Pairing payload missing environmentId or publicKeyHex" }
+  }
+  if (parsed.routes.length === 0) {
+    return { ok: false, payload: null, error: "Pairing payload must include at least one wss:// route" }
+  }
+  for (let i = 0; i < parsed.routes.length; i++) {
+    if (!validateRemoteMeshUrl(parsed.routes[i].url)) {
+      return {
+        ok: false,
+        payload: null,
+        error: `Plaintext downgrade forbidden: ${parsed.routes[i].url}`
+      }
+    }
+  }
+  if (parsed.relay != null && !validateRemoteMeshUrl(parsed.relay.url)) {
+    return {
+      ok: false,
+      payload: null,
+      error: `Relay URL must use wss://: ${parsed.relay.url}`
+    }
+  }
+  if (parsed.expiresAt > 0 && nowMs > parsed.expiresAt) {
+    return { ok: false, payload: null, error: "Pairing QR payload has expired" }
+  }
+  return { ok: true, payload: parsed, error: null }
+}

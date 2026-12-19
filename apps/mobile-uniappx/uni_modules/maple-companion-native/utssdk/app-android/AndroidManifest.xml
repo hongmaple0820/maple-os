@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Permissions, AccessibilityService, NotificationListenerService, MobileHudOverlayService,
+         MagpieKeepAliveService, and QuickReplyReceiver are auto-merged from
+         libs/android-companion-core-release.aar (packages/android-companion-core). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+</manifest>

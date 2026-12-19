@@ -1,0 +1,28 @@
+<script lang="uts">
+import { appStore, initMapleStore, notifyLifecycleForeground } from "./stores/app-store.uts"
+
+export default {
+  onLaunch() {
+    initMapleStore()
+  },
+  onShow() {
+    notifyLifecycleForeground(true)
+  },
+  onHide() {
+    notifyLifecycleForeground(false)
+  },
+  onExit() {
+    appStore.connected = false
+  }
+}
+</script>
+
+<style lang="scss">
+@import "./uni.scss";
+
+page {
+  background-color: $maple-bg-light;
+  color: $maple-fg-light;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+}
+</style>

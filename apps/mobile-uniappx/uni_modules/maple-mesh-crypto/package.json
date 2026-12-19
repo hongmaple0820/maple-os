@@ -1,0 +1,14 @@
+{
+  "id": "maple-mesh-crypto",
+  "displayName": "MapleOS E2EE Crypto & Pinned TLS WebSocket",
+  "version": "3.0.0",
+  "description": "Cross-platform UTS plugin providing Ed25519, X25519, HKDF-SHA256, AES-256-GCM (aligned with fixtures/e2ee-golden-vectors.json) and TOFU TLS certificate pinning WebSocket.",
+  "uni_modules": {
+    "type": "uts-api",
+    "platforms": {
+      "app-android": true,
+      "app-ios": true,
+      "mp-weixin": true
+    }
+  }
+}

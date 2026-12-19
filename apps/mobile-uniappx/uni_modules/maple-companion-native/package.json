@@ -1,0 +1,14 @@
+{
+  "id": "maple-companion-native",
+  "displayName": "MapleOS Non-ADB Companion, Floating HUD & Mobile Pet",
+  "version": "3.0.0",
+  "description": "UTS native plugin wrapping packages/android-companion-core (android-companion-core-release.aar + wearable-core.jar) for non-ADB Android control, floating Dynamic Island HUD, and mobile pet mascot, with honest iOS & MP-WEIXIN fallbacks.",
+  "uni_modules": {
+    "type": "uts-api",
+    "platforms": {
+      "app-android": true,
+      "app-ios": true,
+      "mp-weixin": true
+    }
+  }
+}
