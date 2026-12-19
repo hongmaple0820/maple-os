@@ -319,7 +319,8 @@ pub async fn handle_mcp_post(
             json!({
                 "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {
-                    "tools": { "listChanged": true }
+                    "tools": { "listChanged": true },
+                    "resources": { "listChanged": true }
                 },
                 "serverInfo": {
                     "name": "maple-os-gateway",
@@ -350,7 +351,7 @@ pub async fn handle_mcp_post(
     match method {
         "ping" => Json(jsonrpc_ok(id, json!({}))).into_response(),
         "tools/list" => {
-            let tools: Vec<Value> = list_gateway_tools_for_principal(&host_policy, &principal, false)
+            let mut tools: Vec<Value> = list_gateway_tools_for_principal(&host_policy, &principal, false)
                 .into_iter()
                 .map(|t| {
                     json!({
@@ -366,6 +367,36 @@ pub async fn handle_mcp_post(
                     })
                 })
                 .collect();
+
+            // Merge dynamically mounted federated stdio MCP tools (`fed_<server>_<tool>`)
+            let allow_federated = match &principal {
+                ResolvedMcpPrincipal::HostAdmin => true,
+                ResolvedMcpPrincipal::ScopedClient(rec) => matches!(
+                    ToolProfile::parse_str(&rec.tool_profile).unwrap_or(ToolProfile::Core),
+                    ToolProfile::All | ToolProfile::Coding | ToolProfile::Ops
+                ),
+            };
+            if allow_federated {
+                let disabled_set: Vec<String> = match &principal {
+                    ResolvedMcpPrincipal::HostAdmin => Vec::new(),
+                    ResolvedMcpPrincipal::ScopedClient(rec) => rec.disabled_tools.clone(),
+                };
+                for ft in state.ecosystem.federation.list_federated_tools() {
+                    if disabled_set.iter().any(|d| d == &ft.full_name) {
+                        continue;
+                    }
+                    tools.push(json!({
+                        "name": ft.full_name,
+                        "description": ft.description,
+                        "inputSchema": ft.input_schema,
+                        "annotations": {
+                            "federatedServer": ft.server_id,
+                            "readOnlyHint": false,
+                        }
+                    }));
+                }
+            }
+
             let mut res = Json(jsonrpc_ok(id, json!({ "tools": tools }))).into_response();
             if let Some(sid) = incoming_sid.as_deref() {
                 if let Ok(hv) = HeaderValue::from_str(sid) {
@@ -373,6 +404,45 @@ pub async fn handle_mcp_post(
                 }
             }
             res
+        }
+        "resources/list" => {
+            let resources: Vec<Value> = state
+                .ecosystem
+                .federation
+                .list_ui_resources()
+                .into_iter()
+                .map(|r| {
+                    json!({
+                        "uri": r.uri,
+                        "name": r.name,
+                        "description": r.description,
+                        "mimeType": r.mime_type,
+                        "_meta": { "serverId": r.server_id }
+                    })
+                })
+                .collect();
+            Json(jsonrpc_ok(id, json!({ "resources": resources }))).into_response()
+        }
+        "resources/read" => {
+            let uri = params
+                .get("uri")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            let payload = match state.ecosystem.federation.read_ui_resource(uri).await {
+                Ok((mime, html)) => jsonrpc_ok(
+                    id,
+                    json!({
+                        "contents": [{
+                            "uri": uri,
+                            "mimeType": mime,
+                            "text": html
+                        }]
+                    }),
+                ),
+                Err(err) => jsonrpc_err(id, -32004, err),
+            };
+            Json(payload).into_response()
         }
         "tools/call" => {
             let tool_name = params
@@ -385,6 +455,41 @@ pub async fn handle_mcp_post(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
+
+            // Route federated `fed_*` tools directly to mounted stdio MCP backends
+            if state.ecosystem.federation.has_tool(&tool_name) {
+                let blocked_by_client = match &principal {
+                    ResolvedMcpPrincipal::HostAdmin => false,
+                    ResolvedMcpPrincipal::ScopedClient(rec) => {
+                        rec.disabled_tools.iter().any(|d| d == &tool_name)
+                            || !matches!(
+                                ToolProfile::parse_str(&rec.tool_profile).unwrap_or(ToolProfile::Core),
+                                ToolProfile::All | ToolProfile::Coding | ToolProfile::Ops
+                            )
+                    }
+                };
+                let payload = if blocked_by_client {
+                    jsonrpc_ok(
+                        id,
+                        json!({
+                            "content": [{ "type": "text", "text": format!("TOOL_PROFILE_DENIED: `{tool_name}` is blocked for this scoped client") }],
+                            "isError": true
+                        }),
+                    )
+                } else {
+                    match state.ecosystem.federation.call_tool(&tool_name, arguments).await {
+                        Ok(res_val) => jsonrpc_ok(id, res_val),
+                        Err(err) => jsonrpc_ok(
+                            id,
+                            json!({
+                                "content": [{ "type": "text", "text": format!("FEDERATION_CALL_FAILED: {err}") }],
+                                "isError": true
+                            }),
+                        ),
+                    }
+                };
+                return Json(payload).into_response();
+            }
             let session_id = arguments
                 .get("_sessionId")
                 .and_then(|v| v.as_str())

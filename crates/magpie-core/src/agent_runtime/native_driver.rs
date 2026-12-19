@@ -170,14 +170,15 @@ where
         inbox: inbox.clone(),
         auto_approve: req.auto_approve_tools,
     });
-    let pipeline = Arc::new(
-        ToolPipeline::with_defaults(
-            state.agent_runtime.spill_dir.clone(),
-            state.agent_runtime.leases.clone(),
-        )
-        .with_spill(SpillManager::new(state.agent_runtime.spill_dir.clone()))
-        .with_approval(approval),
-    );
+    let mut raw_pipeline = ToolPipeline::with_defaults(
+        state.agent_runtime.spill_dir.clone(),
+        state.agent_runtime.leases.clone(),
+    )
+    .with_spill(SpillManager::new(state.agent_runtime.spill_dir.clone()))
+    .with_approval(approval);
+    // Attach external Claude/ZCode/Antigravity PreToolUse hooks into Native Agent Kernel
+    raw_pipeline.add_pre_hook(Arc::new(state.ecosystem.compat.active_pre_execute_adapter()));
+    let pipeline = Arc::new(raw_pipeline);
     let exec_host = Arc::new(LocalExecHost::new(
         state.config.environment_id.clone(),
         req.workspace_dir.clone(),
@@ -194,11 +195,22 @@ where
         inbox.push_followup(req.user_prompt.clone());
     }
 
+    // Automatically inject byte-budgeted Memloom L0–L2 memories into system prompt when detected
+    let mem_block = state
+        .ecosystem
+        .memloom
+        .build_context_block(&req.user_prompt, 3072);
+    let effective_sys_prompt = if mem_block.is_empty() {
+        req.system_prompt.clone()
+    } else {
+        format!("{}\n\n{mem_block}", req.system_prompt)
+    };
+
     let run_cfg = KernelRunConfig {
         session_id: req.session_id.clone(),
         actor_id: req.actor_id.clone(),
         model: model.clone(),
-        system_prompt: req.system_prompt.clone(),
+        system_prompt: effective_sys_prompt,
         max_steps: req.max_steps.clamp(1, 24),
         keep_recent_tool_results: 4,
         prune_old_tool_chars: 400,

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { EcosystemCenterPanel } from "../components/ecosystem/EcosystemCenterPanel";
 import type {
   McpScope,
   McpServerEntry,
@@ -20,7 +21,7 @@ interface CapabilitiesPageProps {
   onNotice: (msg: string) => void;
 }
 
-type CapTab = "skills" | "mcp" | "plugins";
+type CapTab = "ecosystem" | "skills" | "mcp" | "plugins";
 
 export const CapabilitiesPage: React.FC<CapabilitiesPageProps> = ({
   client,
@@ -31,7 +32,7 @@ export const CapabilitiesPage: React.FC<CapabilitiesPageProps> = ({
   onNotice,
 }) => {
   const zh = lang === "zh";
-  const [tab, setTab] = useState<CapTab>("skills");
+  const [tab, setTab] = useState<CapTab>("ecosystem");
   const [busy, setBusy] = useState(false);
 
   // Skills state
@@ -124,6 +125,13 @@ export const CapabilitiesPage: React.FC<CapabilitiesPageProps> = ({
       <div className="tab-strip">
         <button
           type="button"
+          className={`md-btn sm ${tab === "ecosystem" ? "primary" : ""}`}
+          onClick={() => setTab("ecosystem")}
+        >
+          {zh ? "联邦 · Memloom · 兼容生态" : "Federation · Memloom · Compat"}
+        </button>
+        <button
+          type="button"
           className={`md-btn sm ${tab === "skills" ? "primary" : ""}`}
           onClick={() => setTab("skills")}
         >
@@ -146,6 +154,11 @@ export const CapabilitiesPage: React.FC<CapabilitiesPageProps> = ({
             : `Plugins & Audit (${plugins.length})`}
         </button>
       </div>
+
+      {/* Tab 0: Stage 3 Ecosystem Hub (MCP Federation + ui:// Apps + Memloom + Compat Bridge) */}
+      {tab === "ecosystem" && (
+        <EcosystemCenterPanel client={client} lang={lang} onNotice={onNotice} />
+      )}
 
       {/* Tab 1: Skills (Discovery-Stub Sync) */}
       {tab === "skills" && (

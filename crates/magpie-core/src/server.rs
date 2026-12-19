@@ -632,6 +632,7 @@ pub struct AppState {
     pub mcp_registry: Arc<Mutex<McpRegistry>>,
     pub mcp_gateway: Arc<crate::mcp_gateway::McpGatewayRuntime>,
     pub agent_runtime: Arc<crate::agent_runtime::AgentRuntimeManager>,
+    pub ecosystem: Arc<crate::ecosystem::EcosystemManager>,
     pub scan_config: ScanConfig,
     pub scanners_active: Arc<Mutex<bool>>,
     pub usage_active: Arc<Mutex<bool>>,
@@ -870,6 +871,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
     let agent_runtime = Arc::new(crate::agent_runtime::AgentRuntimeManager::open(
         &config.deck_home,
     )?);
+    let ecosystem = Arc::new(crate::ecosystem::EcosystemManager::new(&config.deck_home));
 
     let state = AppState {
         config: config.clone(),
@@ -891,6 +893,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         mcp_registry,
         mcp_gateway,
         agent_runtime,
+        ecosystem,
         scan_config,
         scanners_active,
         usage_active,
@@ -946,7 +949,11 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         .with_state(state.clone());
 
     let wecom_public = public_im_router().with_state(state.clone());
-    let app = Router::new().merge(protected).merge(wecom_public);
+    let oauth_public = crate::routes::public_oauth_router().with_state(state.clone());
+    let app = Router::new()
+        .merge(protected)
+        .merge(wecom_public)
+        .merge(oauth_public);
 
     let (tx, mut rx) = oneshot::channel::<()>();
     let bg_state = state;

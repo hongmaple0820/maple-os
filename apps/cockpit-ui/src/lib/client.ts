@@ -37,6 +37,11 @@ import type {
   DeviceTaskDispatchResponse,
   DiffFileItem,
   DispatchCollabPayload,
+  DshAgentPackStatus,
+  EsmPluginInspection,
+  ExternalManifestInfo,
+  FederatedUiResource,
+  FederationDiscoverPayload,
   FilePreviewPayload,
   FileTreeEntry,
   ForkBotThreadPayload,
@@ -73,11 +78,14 @@ import type {
   LlmProviderUpsertPayload,
   MapleGatewaySkillDocument,
   McpServerEntry,
+  MemloomItemView,
+  MemloomStatusReport,
   MemoryRevision,
   MeshPairQrPayload,
   MeshStatusPayload,
   ModelCatalogGroup,
   ModeTemplate,
+  MountedServerSummary,
   OpenCollabGatePayload,
   OutboxEntry,
   PetAgentBindingRecord,
@@ -1542,6 +1550,136 @@ export class DeckClient {
     return this.request<{ ok: boolean; deleted: boolean; clientId: string }>(
       `/api/gateway/clients/${encodeURIComponent(id)}`,
       { method: "DELETE" }
+    );
+  }
+
+  // --- Stage 3: MCP Federation, SEP-1865 UI Apps, Memloom L0-L3, Compat Bridge ---
+
+  discoverFederatedMcp(): Promise<FederationDiscoverPayload> {
+    return this.request<FederationDiscoverPayload>("/api/ecosystem/federation/discover");
+  }
+
+  mountFederatedMcp(
+    serverId: string,
+    prefix?: string
+  ): Promise<{ ok: boolean; mounted: MountedServerSummary }> {
+    return this.request<{ ok: boolean; mounted: MountedServerSummary }>(
+      "/api/ecosystem/federation/mount",
+      {
+        method: "POST",
+        body: JSON.stringify({ serverId, prefix: prefix || undefined }),
+      }
+    );
+  }
+
+  unmountFederatedMcp(
+    serverId: string
+  ): Promise<{ ok: boolean; removed: boolean; serverId: string }> {
+    return this.request<{ ok: boolean; removed: boolean; serverId: string }>(
+      "/api/ecosystem/federation/unmount",
+      {
+        method: "POST",
+        body: JSON.stringify({ serverId }),
+      }
+    );
+  }
+
+  callFederatedTool(
+    toolName: string,
+    argumentsObj: Record<string, unknown>
+  ): Promise<{ ok: boolean; result: unknown }> {
+    return this.request<{ ok: boolean; result: unknown }>("/api/ecosystem/federation/call", {
+      method: "POST",
+      body: JSON.stringify({ toolName, arguments: argumentsObj }),
+    });
+  }
+
+  listUiApps(): Promise<{ at: number; count: number; apps: FederatedUiResource[] }> {
+    return this.request<{ at: number; count: number; apps: FederatedUiResource[] }>(
+      "/api/ecosystem/ui-apps"
+    );
+  }
+
+  readUiApp(
+    uri: string
+  ): Promise<{ ok: boolean; uri: string; mimeType: string; html: string }> {
+    return this.request<{ ok: boolean; uri: string; mimeType: string; html: string }>(
+      `/api/ecosystem/ui-apps/read?uri=${encodeURIComponent(uri)}`
+    );
+  }
+
+  getMemloomStatus(
+    workspace?: string
+  ): Promise<{ at: number; memloom: MemloomStatusReport }> {
+    const q = workspace ? `?workspace=${encodeURIComponent(workspace)}` : "";
+    return this.request<{ at: number; memloom: MemloomStatusReport }>(
+      `/api/ecosystem/memloom/status${q}`
+    );
+  }
+
+  recallMemloom(
+    query: string,
+    limit = 12
+  ): Promise<{ at: number; count: number; items: MemloomItemView[] }> {
+    return this.request<{ at: number; count: number; items: MemloomItemView[] }>(
+      `/api/ecosystem/memloom/recall?q=${encodeURIComponent(query)}&limit=${limit}`
+    );
+  }
+
+  rememberMemloom(body: {
+    content: string;
+    target?: string;
+    importance?: string;
+    pinned?: boolean;
+  }): Promise<{ ok: boolean; entry: unknown }> {
+    return this.request<{ ok: boolean; entry: unknown }>("/api/ecosystem/memloom/remember", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  inspectEsmPlugin(
+    pathStr: string
+  ): Promise<{ ok: boolean; inspection: EsmPluginInspection }> {
+    return this.request<{ ok: boolean; inspection: EsmPluginInspection }>(
+      "/api/ecosystem/compat/esm/inspect",
+      {
+        method: "POST",
+        body: JSON.stringify({ path: pathStr }),
+      }
+    );
+  }
+
+  probeDshAgentPack(
+    repoPath?: string
+  ): Promise<{ at: number; dshAgentPack: DshAgentPackStatus }> {
+    const q = repoPath ? `?repoPath=${encodeURIComponent(repoPath)}` : "";
+    return this.request<{ at: number; dshAgentPack: DshAgentPackStatus }>(
+      `/api/ecosystem/compat/dsh-agent-pack${q}`
+    );
+  }
+
+  listExternalManifests(): Promise<{
+    at: number;
+    count: number;
+    manifests: ExternalManifestInfo[];
+  }> {
+    return this.request<{
+      at: number;
+      count: number;
+      manifests: ExternalManifestInfo[];
+    }>("/api/ecosystem/compat/manifests");
+  }
+
+  loadExternalManifest(
+    pathStr: string
+  ): Promise<{ ok: boolean; manifest: ExternalManifestInfo }> {
+    return this.request<{ ok: boolean; manifest: ExternalManifestInfo }>(
+      "/api/ecosystem/compat/manifests",
+      {
+        method: "POST",
+        body: JSON.stringify({ path: pathStr }),
+      }
     );
   }
 

@@ -2,6 +2,7 @@ pub mod agents;
 pub mod bots;
 pub mod capabilities;
 pub mod collab;
+pub mod ecosystem;
 pub mod files;
 pub mod gateway;
 pub mod im;
@@ -427,6 +428,59 @@ pub fn protected_router() -> Router<AppState> {
             "/api/gateway/clients/{id}/rotate",
             post(gateway::handle_rotate_gateway_client_token),
         )
+        .route(
+            "/api/oauth/authorize/approve",
+            post(ecosystem::handle_oauth_approve),
+        )
+        .route(
+            "/api/ecosystem/federation/discover",
+            get(ecosystem::handle_federation_discover),
+        )
+        .route(
+            "/api/ecosystem/federation/mount",
+            post(ecosystem::handle_federation_mount),
+        )
+        .route(
+            "/api/ecosystem/federation/unmount",
+            post(ecosystem::handle_federation_unmount),
+        )
+        .route(
+            "/api/ecosystem/federation/call",
+            post(ecosystem::handle_federation_call),
+        )
+        .route(
+            "/api/ecosystem/ui-apps",
+            get(ecosystem::handle_list_ui_apps),
+        )
+        .route(
+            "/api/ecosystem/ui-apps/read",
+            get(ecosystem::handle_read_ui_app),
+        )
+        .route(
+            "/api/ecosystem/memloom/status",
+            get(ecosystem::handle_memloom_status),
+        )
+        .route(
+            "/api/ecosystem/memloom/recall",
+            get(ecosystem::handle_memloom_recall),
+        )
+        .route(
+            "/api/ecosystem/memloom/remember",
+            post(ecosystem::handle_memloom_remember),
+        )
+        .route(
+            "/api/ecosystem/compat/esm/inspect",
+            post(ecosystem::handle_compat_inspect_esm),
+        )
+        .route(
+            "/api/ecosystem/compat/dsh-agent-pack",
+            get(ecosystem::handle_compat_probe_dsh),
+        )
+        .route(
+            "/api/ecosystem/compat/manifests",
+            get(ecosystem::handle_compat_list_manifests)
+                .post(ecosystem::handle_compat_load_manifest),
+        )
         .route("/api/files/tree", get(files::handle_files_tree))
         .route("/api/files/preview", get(files::handle_files_preview))
         .route(
@@ -544,4 +598,20 @@ pub fn public_im_router() -> Router<AppState> {
         .route("/webhook/dingtalk", post(im::handle_dingtalk_inbound))
         .route("/api/im/webhook/dingtalk", post(im::handle_dingtalk_inbound))
         .route("/api/im/onebot/ws", get(im::handle_im_onebot_reverse_ws))
+}
+
+/// Public OAuth 2.1 Discovery, Dynamic Client Registration, Authorization & Token Exchange endpoints.
+pub fn public_oauth_router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(ecosystem::handle_oauth_protected_resource),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(ecosystem::handle_oauth_authorization_server),
+        )
+        .route("/oauth/register", post(ecosystem::handle_oauth_register))
+        .route("/oauth/authorize", get(ecosystem::handle_oauth_authorize))
+        .route("/oauth/token", post(ecosystem::handle_oauth_token))
 }

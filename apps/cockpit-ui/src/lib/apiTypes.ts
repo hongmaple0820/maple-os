@@ -1433,6 +1433,133 @@ export interface AddSessionAttachmentPayload {
   kind?: string;
 }
 
+// --- Stage 3: MCP Federation, SEP-1865 MCP Apps (ui://), Memloom L0-L3, Compat Bridge ---
+
+export interface SanitizedFederatedServer {
+  id: string;
+  name: string;
+  source: string;
+  transport: string;
+  command: string;
+  argsPreview: string[];
+  cwd: string;
+  envKeyCount: number;
+  mounted: boolean;
+  prefix: string;
+  toolCount: number;
+  uiResourceCount: number;
+}
+
+export interface FederatedToolDescriptor {
+  serverId: string;
+  prefix: string;
+  rawName: string;
+  fullName: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface FederatedUiResource {
+  serverId: string;
+  uri: string;
+  name: string;
+  description: string;
+  mimeType: string;
+}
+
+export interface MountedServerSummary {
+  serverId: string;
+  name: string;
+  prefix: string;
+  toolCount: number;
+  uiResources: FederatedUiResource[];
+  tools: FederatedToolDescriptor[];
+}
+
+export interface FederationDiscoverPayload {
+  at: number;
+  discoveredCount: number;
+  mountedCount: number;
+  servers: SanitizedFederatedServer[];
+  mounted: MountedServerSummary[];
+  uiResources: FederatedUiResource[];
+}
+
+export interface MemloomAntiRotIssue {
+  memorySnippet: string;
+  missingAnchor: string;
+}
+
+export interface MemloomStatusReport {
+  detected: boolean;
+  rootDir: string | null;
+  mcpScriptPath: string | null;
+  l0Count: number;
+  l1Count: number;
+  l2VaultDocs: number;
+  l3ArchivedDocs: number;
+  totalRuntimeEntries: number;
+  antiRotHealthyAnchors: number;
+  antiRotStaleAnchors: number;
+  antiRotIssues: MemloomAntiRotIssue[];
+}
+
+export interface MemloomItemView {
+  tier: string;
+  source: string;
+  target: string;
+  importance: string;
+  pinned: boolean;
+  content: string;
+  updatedAt: string;
+  score: number;
+}
+
+export interface EsmProviderChannel {
+  exportName: string;
+  providerId: string;
+  name: string;
+  apiBase: string | null;
+  modelCount: number;
+  sampleModels: string[];
+  authMethods: string[];
+}
+
+export interface EsmPluginInspection {
+  pluginDir: string;
+  packageName: string;
+  version: string;
+  exportCount: number;
+  channels: EsmProviderChannel[];
+  warnings: string[];
+}
+
+export interface DshAgentPackStatus {
+  daemonOnline: boolean;
+  daemonUrl: string;
+  stdioBridgePath: string | null;
+  detectedPlugins: string[];
+}
+
+export interface ExternalPluginHookRule {
+  pluginId: string;
+  format: string;
+  event: string;
+  matcher: string;
+  action: string;
+  reason: string;
+}
+
+export interface ExternalManifestInfo {
+  pluginId: string;
+  name: string;
+  version: string;
+  format: string;
+  rootDir: string;
+  hookRules: ExternalPluginHookRule[];
+  hasMcpConfig: boolean;
+}
+
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,
