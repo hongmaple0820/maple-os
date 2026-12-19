@@ -1,17 +1,24 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
 use magpie_contracts::domain::{
-    BotChatMessageRecord, BotGroupRecord, MessageAttachment, TurnDispatchRecord,
+    AgentPlatformKind, BotChatMessageRecord, BotGroupRecord, BotThreadWorktreeRecord,
+    MessageAttachment, TurnDispatchRecord,
 };
 use magpie_contracts::honesty::SessionPhase;
 use magpie_im::{BotProfile, ImChannel};
 use magpie_orchestrator::{CollabMode, NewTaskInput};
+use maple_agent_kernel::InboxQueue;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::agent_runtime::{
+    cli_drivers::resolve_platform_cli_binary, dispatch_agent_turn, ensure_bot_workspace,
+    AgentDriverRequest,
+};
 use crate::bot_router::{
     parse_room_input, select_round1_responders, CircuitBreakerReason, GroupDispatchFsm,
     RoundTransition, SettledTurnReport,
@@ -554,15 +561,22 @@ pub async fn send_bot_group_message_with_options(
     let dispatch_id = format!("dsp_{}", &Uuid::new_v4().simple().to_string()[..12]);
     let effective_thread_id = opts.thread_id.clone().unwrap_or_else(|| group.id.clone());
 
-    // Validate provider only when at least one responder will be woken
+    // Validate execution capability only when at least one responder will be woken:
+    // CLI-bound bots with an installed CLI binary do not require an HTTP LLM provider.
     if let Some(first_bot) = round1.first() {
-        resolve_bot_llm(
-            &state,
-            first_bot,
-            opts.provider_override.as_deref(),
-            effective_model_override.as_deref(),
-        )
-        .map_err(|e| (StatusCode::BAD_REQUEST, json!({ "ok": false, "error": e })))?;
+        let has_cli = matches!(
+            first_bot.agent.platform,
+            AgentPlatformKind::ClaudeCode | AgentPlatformKind::Codex | AgentPlatformKind::OpenCode
+        ) && resolve_platform_cli_binary(first_bot.agent.platform).is_some();
+        if !has_cli {
+            resolve_bot_llm(
+                &state,
+                first_bot,
+                opts.provider_override.as_deref(),
+                effective_model_override.as_deref(),
+            )
+            .map_err(|e| (StatusCode::BAD_REQUEST, json!({ "ok": false, "error": e })))?;
+        }
     }
 
     let user_msg = BotChatMessageRecord {
@@ -614,6 +628,12 @@ pub async fn send_bot_group_message_with_options(
     let thread_opt = opts.thread_id.clone();
     let prov_override = opts.provider_override.clone();
     let initial_round1_ids = round1_ids.clone();
+    let group_inbox = InboxQueue::new();
+    st.agent_runtime.register_inbox(&group.id, group_inbox.clone());
+    if let Some(ref tid) = thread_opt {
+        st.agent_runtime.register_inbox(tid, group_inbox.clone());
+    }
+
     tokio::spawn(async move {
         let mut fsm = GroupDispatchFsm::new(
             dispatch_id.clone(),
@@ -622,6 +642,10 @@ pub async fn send_bot_group_message_with_options(
             group.coordinator_bot_id.clone(),
         );
         let Ok(mut active_ids) = fsm.start_round1(initial_round1_ids) else {
+            st.agent_runtime.unregister_inbox(&group.id);
+            if let Some(ref tid) = thread_opt {
+                st.agent_runtime.unregister_inbox(tid);
+            }
             return;
         };
         if let Some(ref tid) = thread_opt {
@@ -634,28 +658,95 @@ pub async fn send_bot_group_message_with_options(
         let mut triggered_by_actor = "user".to_string();
 
         loop {
-            if active_ids.is_empty() || fsm.is_terminal() {
+            if active_ids.is_empty() || fsm.is_terminal() || group_inbox.is_cancelled() {
+                if group_inbox.is_cancelled() {
+                    fsm.cancel();
+                }
                 break;
             }
+
+            // Absorb any mid-turn user Steer messages into the thread history before next round
+            for steer in group_inbox.claim_steers_only() {
+                let steer_msg = BotChatMessageRecord {
+                    id: format!("bmsg_{}", Uuid::new_v4().simple()),
+                    room_kind: "group".to_string(),
+                    room_id: group.id.clone(),
+                    sender_kind: "user".to_string(),
+                    sender_id: "user".to_string(),
+                    sender_name: "Operator (Steer)".to_string(),
+                    content: steer.content,
+                    reasoning: None,
+                    mentions: Vec::new(),
+                    round_no: round,
+                    model: None,
+                    provider_id: None,
+                    tokens_in: None,
+                    tokens_out: None,
+                    dispatched_ref: None,
+                    thread_id: thread_opt.clone(),
+                    dispatch_id: Some(dispatch_id.clone()),
+                    operation_id: None,
+                    attachments: Vec::new(),
+                    input_source: Some("steer".to_string()),
+                    created_at: now_ms(),
+                };
+                let _ = st.storage.append_bot_chat_message(&steer_msg);
+            }
+
             let mut reports: Vec<SettledTurnReport> = Vec::new();
             let mut next_trigger_actor = triggered_by_actor.clone();
 
             for bot_id in &active_ids {
+                if group_inbox.is_cancelled() {
+                    fsm.cancel();
+                    break;
+                }
                 let Some(bot) = members.iter().find(|m| &m.id == bot_id) else {
                     continue;
                 };
-                let Ok((prov, model)) = resolve_bot_llm(
+
+                let is_cli_platform = matches!(
+                    bot.agent.platform,
+                    AgentPlatformKind::ClaudeCode
+                        | AgentPlatformKind::Codex
+                        | AgentPlatformKind::OpenCode
+                );
+                let cli_available =
+                    is_cli_platform && resolve_platform_cli_binary(bot.agent.platform).is_some();
+
+                let llm_resolved = resolve_bot_llm(
                     &st,
                     bot,
                     prov_override.as_deref(),
                     effective_model_override.as_deref(),
-                ) else {
+                )
+                .ok();
+                if !cli_available && llm_resolved.is_none() {
                     continue;
-                };
+                }
+
+                // Resolve workspace root & auto-provision isolated Git Worktree when configured
+                let base_dir = bot
+                    .default_project_id
+                    .as_deref()
+                    .or(group.default_project_id.as_deref())
+                    .and_then(|pid| st.storage.get_project(pid).ok().flatten())
+                    .map(|p| PathBuf::from(p.root_path))
+                    .or_else(|| group.workspace_root.as_deref().map(PathBuf::from))
+                    .filter(|p| p.exists())
+                    .unwrap_or_else(|| st.config.deck_home.clone());
+                let (worktree_dir, resume_sid) =
+                    ensure_bot_workspace(&st, &base_dir, &effective_thread_id, bot);
 
                 let op_id = format!("op_{}", &Uuid::new_v4().simple().to_string()[..12]);
                 let reply_id = format!("bmsg_{}", Uuid::new_v4().simple());
                 let started_at = now_ms();
+                let planned_model = effective_model_override
+                    .clone()
+                    .or_else(|| bot.agent.default_model.clone())
+                    .or_else(|| llm_resolved.as_ref().map(|(_, m)| m.clone()))
+                    .unwrap_or_else(|| bot.agent.platform.as_str().to_string());
+
                 let mut turn_rec = TurnDispatchRecord {
                     operation_id: op_id.clone(),
                     dispatch_id: dispatch_id.clone(),
@@ -664,9 +755,9 @@ pub async fn send_bot_group_message_with_options(
                     bot_id: bot.id.clone(),
                     host_env_id: bot.agent.execution_host_id.clone(),
                     platform: bot.agent.platform,
-                    agent_session_id: None,
-                    worktree_path: group.workspace_root.clone(),
-                    model_used: Some(model.clone()),
+                    agent_session_id: resume_sid.clone(),
+                    worktree_path: Some(worktree_dir.to_string_lossy().to_string()),
+                    model_used: Some(planned_model.clone()),
                     triggered_by_message_id: user_msg_id.clone(),
                     triggered_by_actor: triggered_by_actor.clone(),
                     status: "thinking".to_string(),
@@ -683,6 +774,187 @@ pub async fn send_bot_group_message_with_options(
                 };
                 let _ = st.storage.upsert_turn_dispatch(&turn_rec);
 
+                // Dual-track execution: CLI-bound bots with installed CLI binary run via CliStreamDriver
+                // inside their dedicated Git Worktree; LLM bots run via existing streaming/native flow.
+                if cli_available {
+                    let history = if let Some(ref tid) = thread_opt {
+                        st.storage
+                            .list_bot_chat_messages_for_thread("group", &group.id, tid, 20)
+                            .unwrap_or_default()
+                    } else {
+                        st.storage
+                            .list_bot_chat_messages("group", &group.id, 20)
+                            .unwrap_or_default()
+                    };
+                    let transcript_lines: Vec<String> = history
+                        .iter()
+                        .map(|m| format!("[{} (@{})]: {}", m.sender_name, m.sender_id, m.content))
+                        .collect();
+                    let member_tags: Vec<String> = members
+                        .iter()
+                        .map(|m| format!("@{} ({})", m.id, m.role))
+                        .collect();
+                    let sys_prompt = format!(
+                        "{}\n\nGroup: {} | Members: {}\nWorkspace: {}",
+                        bot.soul_md.trim(),
+                        group.name,
+                        member_tags.join(", "),
+                        worktree_dir.display()
+                    );
+                    let user_prompt = transcript_lines.join("\n");
+
+                    let bus = st.event_bus.clone();
+                    let rid = group.id.clone();
+                    let bid = bot.id.clone();
+                    let bname = bot.name.clone();
+                    let mid = reply_id.clone();
+                    let drv_req = AgentDriverRequest {
+                        session_id: format!("bot:{}:{}", effective_thread_id, bot.id),
+                        actor_id: format!("bot:{}", bot.id),
+                        platform: bot.agent.platform,
+                        workspace_dir: worktree_dir.clone(),
+                        system_prompt: sys_prompt,
+                        user_prompt,
+                        model_override: Some(planned_model.clone()),
+                        resume_session_id: resume_sid,
+                        provider: llm_resolved.map(|(p, _)| p),
+                        max_steps: 8,
+                        require_read_before_edit: true,
+                        auto_approve_tools: false,
+                    };
+
+                    match dispatch_agent_turn(&st, drv_req, &group_inbox, move |delta| {
+                        bus.publish_with_meta(
+                            "bot-stream",
+                            Some(&rid),
+                            json!({
+                                "roomKind": "group",
+                                "roomId": rid,
+                                "messageId": mid,
+                                "botId": bid,
+                                "botName": bname,
+                                "roundNo": round,
+                                "event": "delta",
+                                "delta": delta.content,
+                                "reasoningDelta": delta.reasoning,
+                            }),
+                            None,
+                        );
+                    })
+                    .await
+                    {
+                        Ok(outcome) => {
+                            let finished = now_ms();
+                            if let Some(ref sid) = outcome.agent_session_id {
+                                let _ = st.storage.upsert_bot_thread_worktree(
+                                    BotThreadWorktreeRecord {
+                                        thread_id: effective_thread_id.clone(),
+                                        bot_id: bot.id.clone(),
+                                        host_env_id: bot.agent.execution_host_id.clone(),
+                                        agent_session_id: Some(sid.clone()),
+                                        worktree_path: outcome.worktree_path.clone(),
+                                        git_branch: None,
+                                        last_checkpoint_ref: None,
+                                        updated_at: finished,
+                                    },
+                                );
+                            }
+                            let mentions: Vec<String> =
+                                parse_room_input(&outcome.content, &members, Some(&group))
+                                    .mentioned_bot_ids
+                                    .into_iter()
+                                    .filter(|id| id != &bot.id)
+                                    .collect();
+                            let msg_rec = BotChatMessageRecord {
+                                id: reply_id,
+                                room_kind: "group".to_string(),
+                                room_id: group.id.clone(),
+                                sender_kind: "bot".to_string(),
+                                sender_id: bot.id.clone(),
+                                sender_name: bot.name.clone(),
+                                content: outcome.content.clone(),
+                                reasoning: outcome.reasoning,
+                                mentions: mentions.clone(),
+                                round_no: round,
+                                model: Some(outcome.model_used.clone()),
+                                provider_id: Some(outcome.driver_kind.clone()),
+                                tokens_in: outcome.tokens_in,
+                                tokens_out: outcome.tokens_out,
+                                dispatched_ref: outcome.agent_session_id.clone(),
+                                thread_id: thread_opt.clone(),
+                                dispatch_id: Some(dispatch_id.clone()),
+                                operation_id: Some(op_id.clone()),
+                                attachments: Vec::new(),
+                                input_source: Some("cli_agent".to_string()),
+                                created_at: finished,
+                            };
+                            let _ = st.storage.append_bot_chat_message(&msg_rec);
+                            if bot.auto_memory {
+                                commit_auto_memory_notes(&st, &bot.id, &msg_rec.content);
+                            }
+                            st.event_bus.publish_with_meta(
+                                "bot-stream",
+                                Some(&group.id),
+                                json!({
+                                    "roomKind": "group",
+                                    "roomId": group.id,
+                                    "messageId": msg_rec.id,
+                                    "botId": bot.id,
+                                    "botName": bot.name,
+                                    "roundNo": round,
+                                    "event": "done",
+                                    "turn": msg_rec,
+                                    "artifactDelta": outcome.artifact_delta,
+                                    "mutatedFiles": outcome.mutated_files,
+                                    "worktreePath": outcome.worktree_path,
+                                }),
+                                None,
+                            );
+                            st.event_bus.publish_with_meta(
+                                "bots",
+                                Some(&group.id),
+                                json!({ "action": "message-added", "roomKind": "group", "roomId": group.id }),
+                                None,
+                            );
+
+                            turn_rec.status = if outcome.cancelled {
+                                "cancelled".to_string()
+                            } else {
+                                "completed".to_string()
+                            };
+                            turn_rec.agent_session_id = outcome.agent_session_id;
+                            turn_rec.worktree_path = Some(outcome.worktree_path);
+                            turn_rec.model_used = Some(outcome.model_used);
+                            turn_rec.handed_off_bot_ids = mentions;
+                            turn_rec.tokens_in = outcome.tokens_in;
+                            turn_rec.tokens_out = outcome.tokens_out;
+                            turn_rec.duration_ms = Some(finished.saturating_sub(started_at));
+                            turn_rec.finished_at = Some(finished);
+                            let _ = st.storage.upsert_turn_dispatch(&turn_rec);
+                            next_trigger_actor = format!("@{}", bot.id);
+                            reports.push(SettledTurnReport {
+                                operation_id: op_id,
+                                bot_id: bot.id.clone(),
+                                reply_text: outcome.content,
+                                artifact_delta: outcome.artifact_delta,
+                            });
+                        }
+                        Err(err) => {
+                            let finished = now_ms();
+                            turn_rec.status = "failed".to_string();
+                            turn_rec.duration_ms = Some(finished.saturating_sub(started_at));
+                            turn_rec.error_code = Some("CLI_AGENT_FAILED".to_string());
+                            turn_rec.error_message = Some(err);
+                            turn_rec.finished_at = Some(finished);
+                            let _ = st.storage.upsert_turn_dispatch(&turn_rec);
+                        }
+                    }
+                    continue;
+                }
+
+                let Some((prov, model)) = llm_resolved else {
+                    continue;
+                };
                 match execute_bot_reply(
                     &st,
                     "group",
@@ -870,7 +1142,9 @@ pub async fn send_bot_group_message_with_options(
 
         if let Some(ref tid) = thread_opt {
             let _ = st.storage.update_bot_thread_status(tid, "active", None);
+            st.agent_runtime.unregister_inbox(tid);
         }
+        st.agent_runtime.unregister_inbox(&group.id);
     });
 
     Ok((user_msg, round1_ids))

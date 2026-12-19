@@ -857,3 +857,63 @@ pub async fn handle_upsert_thread_worktree(
             .into_response(),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupSteerBody {
+    pub text: String,
+    #[serde(default)]
+    pub thread_id: Option<String>,
+}
+
+pub async fn handle_group_steer(
+    State(state): State<AppState>,
+    AxumPath(group_id): AxumPath<String>,
+    Json(body): Json<GroupSteerBody>,
+) -> Response {
+    let text = body.text.trim();
+    if text.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "steer text must not be empty" })),
+        )
+            .into_response();
+    }
+    let key = body
+        .thread_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&group_id);
+    let delivered = state.agent_runtime.steer_active(key, text)
+        || (key != group_id && state.agent_runtime.steer_active(&group_id, text));
+    Json(json!({
+        "ok": true,
+        "groupId": group_id,
+        "delivered": delivered,
+    }))
+    .into_response()
+}
+
+pub async fn handle_group_cancel(
+    State(state): State<AppState>,
+    AxumPath(group_id): AxumPath<String>,
+) -> impl IntoResponse {
+    let cancelled = state.agent_runtime.cancel_active(&group_id);
+    state.event_bus.publish_with_meta(
+        "bot-stream",
+        Some(&group_id),
+        json!({
+            "roomKind": "group",
+            "roomId": group_id,
+            "event": "cancelled",
+            "cancelled": cancelled,
+        }),
+        None,
+    );
+    Json(json!({
+        "ok": true,
+        "groupId": group_id,
+        "cancelled": cancelled,
+    }))
+}

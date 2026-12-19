@@ -1,3 +1,4 @@
+pub mod agent_runtime;
 pub mod bot_chat;
 pub mod bot_router;
 pub mod collab_runner;

@@ -24,6 +24,7 @@ magpie-mesh = { path = "../magpie-mesh" }
 magpie-wearable = { path = "../magpie-wearable" }
 magpie-workbench = { path = "../magpie-workbench" }
 magpie-im = { path = "../magpie-im" }
+maple-agent-kernel = { path = "../maple-agent-kernel" }
 rusqlite.workspace = true
 tokio.workspace = true
 axum.workspace = true

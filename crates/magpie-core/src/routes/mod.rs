@@ -5,6 +5,7 @@ pub mod collab;
 pub mod files;
 pub mod gateway;
 pub mod im;
+pub mod kernel;
 pub mod llm;
 pub mod mesh;
 pub mod pets_voice;
@@ -312,6 +313,25 @@ pub fn protected_router() -> Router<AppState> {
             get(bots::handle_list_group_messages).delete(bots::handle_clear_group_messages),
         )
         .route("/api/bots/groups/{id}/chat", post(bots::handle_group_chat))
+        .route("/api/bots/groups/{id}/steer", post(bots::handle_group_steer))
+        .route("/api/bots/groups/{id}/cancel", post(bots::handle_group_cancel))
+        .route(
+            "/api/kernel/sessions/{id}/turn",
+            post(kernel::handle_kernel_turn),
+        )
+        .route(
+            "/api/kernel/sessions/{id}/steer",
+            post(kernel::handle_kernel_steer),
+        )
+        .route(
+            "/api/kernel/sessions/{id}/cancel",
+            post(kernel::handle_kernel_cancel),
+        )
+        .route(
+            "/api/kernel/sessions/{id}/events",
+            get(kernel::handle_kernel_events),
+        )
+        .route("/api/kernel/leases", get(kernel::handle_list_kernel_leases))
         .route(
             "/api/bots/groups/{id}/threads",
             get(bots::handle_list_group_threads).post(bots::handle_create_group_thread),

@@ -55,7 +55,7 @@ const AGENT_PLATFORM_OPTIONS: { id: AgentPlatformKind; labelZh: string; labelEn:
   { id: "open_ai_compat", labelZh: "OpenAI 兼容 LLM", labelEn: "OpenAI Compat" },
   { id: "claude_code", labelZh: "Claude Code CLI", labelEn: "Claude Code" },
   { id: "codex", labelZh: "Codex CLI", labelEn: "Codex CLI" },
-  { id: "opencode", labelZh: "OpenCode CLI", labelEn: "OpenCode" },
+  { id: "open_code", labelZh: "OpenCode CLI", labelEn: "OpenCode" },
   { id: "hermes", labelZh: "Hermes Agent", labelEn: "Hermes" },
   { id: "antigravity", labelZh: "Antigravity (agy)", labelEn: "Antigravity" },
   { id: "ollama_tool", labelZh: "Ollama 本地工具", labelEn: "Ollama Tool" },

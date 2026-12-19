@@ -631,6 +631,7 @@ pub struct AppState {
     pub bots: Arc<Mutex<BotCenter>>,
     pub mcp_registry: Arc<Mutex<McpRegistry>>,
     pub mcp_gateway: Arc<crate::mcp_gateway::McpGatewayRuntime>,
+    pub agent_runtime: Arc<crate::agent_runtime::AgentRuntimeManager>,
     pub scan_config: ScanConfig,
     pub scanners_active: Arc<Mutex<bool>>,
     pub usage_active: Arc<Mutex<bool>>,
@@ -866,6 +867,9 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
     let bots = Arc::new(Mutex::new(BotCenter::open(&config.deck_home)?));
     let mcp_registry = Arc::new(Mutex::new(McpRegistry::open(&config.deck_home)?));
     let mcp_gateway = Arc::new(crate::mcp_gateway::McpGatewayRuntime::new());
+    let agent_runtime = Arc::new(crate::agent_runtime::AgentRuntimeManager::open(
+        &config.deck_home,
+    )?);
 
     let state = AppState {
         config: config.clone(),
@@ -886,6 +890,7 @@ pub async fn start_daemon(config: DaemonConfig) -> Result<RunningDaemon, String>
         bots,
         mcp_registry,
         mcp_gateway,
+        agent_runtime,
         scan_config,
         scanners_active,
         usage_active,
@@ -1727,6 +1732,14 @@ pub fn dispatch_post_ask_resolution(
                 .await;
             });
         }
+    }
+
+    if resolved.ask_id.starts_with("kern_") {
+        let _ = state.agent_runtime.resolve_approval(
+            &resolved.ask_id,
+            req.action,
+            req.answer_text.clone(),
+        );
     }
 }
 

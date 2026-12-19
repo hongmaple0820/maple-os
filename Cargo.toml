@@ -15,6 +15,7 @@ members = [
   "crates/magpie-wearable",
   "crates/magpie-workbench",
   "crates/magpie-im",
+  "crates/maple-agent-kernel",
   "crates/magpie-core",
   "apps/desktop-tauri",
 ]

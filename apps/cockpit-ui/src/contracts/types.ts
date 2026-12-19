@@ -606,7 +606,7 @@ export interface NewTaskInput {
 export type AgentPlatformKind =
   | "claude_code"
   | "codex"
-  | "opencode"
+  | "open_code"
   | "hermes"
   | "antigravity"
   | "ollama_tool"

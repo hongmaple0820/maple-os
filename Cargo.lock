@@ -2515,6 +2515,7 @@ dependencies = [
  "magpie-usage",
  "magpie-wearable",
  "magpie-workbench",
+ "maple-agent-kernel",
  "maple-relay",
  "rand 0.8.8",
  "reqwest",
@@ -2708,6 +2709,22 @@ dependencies = [
  "portable-pty",
  "serde",
  "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "maple-agent-kernel"
+version = "3.0.0"
+dependencies = [
+ "futures-util",
+ "hex",
+ "magpie-contracts",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
  "tokio",
  "uuid",
 ]
