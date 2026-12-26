@@ -610,3 +610,140 @@ details p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
   html { scroll-behavior: auto; }
   * { transition: none !important; animation: none !important; }
 }
+
+/* 390px overflow guard */
+.installer-side,
+.installer-main {
+  min-width: 0;
+  max-width: 100%;
+}
+.installer-main pre,
+.code-head {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.agents-table {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+
+/* ---------- Native Obsidian/Ceramic Portal Federation (Pure Data Layer) ---------- */
+.nav-more { position: relative; display: inline-flex; align-items: center; }
+.nav-more-btn {
+  display: inline-flex; align-items: center; gap: 3px; border: 0; padding: 0;
+  background: transparent; color: var(--text-soft); font: inherit; cursor: pointer;
+}
+.nav-more-btn:hover, .nav-more-btn[aria-expanded="true"] { color: var(--accent); }
+.nav-more-menu {
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 80; min-width: 168px;
+  padding: 6px; border-radius: var(--radius-sm); background: var(--panel);
+  border: 1px solid var(--border-strong); box-shadow: var(--shadow); display: grid; gap: 2px;
+}
+.nav-more-menu[hidden] { display: none; }
+.nav-more-menu a {
+  display: block; padding: 7px 10px; border-radius: 6px; font-size: 13.5px;
+  color: var(--text); text-decoration: none; white-space: nowrap;
+}
+.nav-more-menu a:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); text-decoration: none; }
+
+/* Pinned Sponsor Carousel (sticky below .site-header) */
+.mos-partner-rail {
+  position: sticky; top: 64px; z-index: 44;
+  background: var(--panel); border-bottom: 1px solid var(--border);
+  color: var(--text); font-size: 13px;
+}
+.mos-partner-rail[hidden] { display: none; }
+.mos-rail-inner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 42px; padding: 5px 0; }
+.mos-rail-side, .ln-side { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.mos-rail-tag {
+  flex: none; padding: 2px 8px; border-radius: 999px; font-family: var(--mono); font-size: 10.5px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); color: var(--accent);
+}
+.mos-rail-nav, .mos-rail-close {
+  flex: none; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--panel-2); color: var(--muted); display: inline-grid; place-items: center; cursor: pointer;
+}
+.mos-rail-nav:hover, .mos-rail-close:hover { border-color: var(--accent); color: var(--accent); }
+.mos-rail-viewport { position: relative; flex: 1 1 auto; min-width: 0; height: 28px; overflow: hidden; }
+.mos-rail-slide {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; gap: 9px;
+  color: var(--text); text-decoration: none; opacity: 0; pointer-events: none; transition: opacity .22s ease;
+}
+.mos-rail-slide.is-active { opacity: 1; pointer-events: auto; }
+.mos-partner-rail.is-instant .mos-rail-slide { transition: none; }
+.mos-rail-badge {
+  flex: none; padding: 1px 7px; border-radius: 999px; font-family: var(--mono); font-size: 10.5px;
+  border: 1px solid var(--border-strong); color: var(--text-soft); background: var(--panel-2);
+}
+.mos-rail-badge.is-author { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.mos-rail-name { flex: none; font-weight: 700; white-space: nowrap; }
+.mos-rail-copy { flex: 0 1 auto; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mos-rail-cta {
+  flex: none; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--accent);
+  color: var(--accent); font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.mos-rail-slide:hover .mos-rail-cta { background: var(--accent); color: var(--accent-ink); }
+.mos-dots, .ln-dots { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; }
+.mos-dot, .ln-dot {
+  width: 5px; height: 5px; padding: 0; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--border-strong); transition: width .16s ease, background .16s ease, opacity .16s ease;
+}
+.mos-dot.is-edge, .ln-dot.is-edge { width: 4px; height: 4px; opacity: .55; }
+.mos-dot.is-active { width: 14px; background: var(--accent); opacity: 1; }
+.ln-dot.is-active { width: 14px; background: var(--warn); opacity: 1; }
+
+/* Local Non-Sticky Rotating Notice Bar (MapleOS-local only) */
+.local-notice { position: relative; background: var(--bg-alt); border-bottom: 1px dashed var(--border); font-size: 12.5px; }
+.local-notice[hidden] { display: none; }
+.ln-inner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 36px; padding: 5px 0; }
+.ln-pill {
+  flex: none; padding: 2px 7px; border-radius: 999px; font-family: var(--mono); font-size: 10px; font-weight: 700;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 38%, transparent); color: var(--warn);
+}
+.ln-viewport { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; text-align: center; overflow: hidden; }
+.ln-slide { display: none; align-items: center; justify-content: center; gap: 8px; max-width: 100%; color: var(--text-soft); text-decoration: none; }
+.ln-slide.is-active { display: inline-flex; }
+.ln-slide:hover { color: var(--accent); text-decoration: none; }
+.ln-tag { flex: none; font-family: var(--mono); font-size: 11px; color: var(--accent); font-weight: 700; }
+.ln-text { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ln-ctrl {
+  flex: none; width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--panel); color: var(--muted); cursor: pointer; display: inline-grid; place-items: center;
+}
+.ln-ctrl:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Native Sponsors, Works Matrix, Friends & Dual QR */
+.mos-fed-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; max-width: none; }
+.mos-fed-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.mos-fed-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr)); gap: 16px; }
+.mos-fed-card { display: flex; flex-direction: column; gap: 10px; }
+.mos-fed-card.is-current { border-color: var(--accent); }
+.mos-fed-shot { aspect-ratio: 16 / 10; margin: -20px -20px 6px; border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; overflow: hidden; background: var(--code-bg); }
+.mos-fed-shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mos-fed-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mos-fed-badge {
+  font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--border-strong); color: var(--text-soft); background: var(--panel-2);
+}
+.mos-fed-badge.is-accent { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mos-fed-host { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.mos-fed-card h3 { margin: 0; font-size: 17px; }
+.mos-fed-card h3 a { color: var(--text); }
+.mos-fed-card h3 a:hover { color: var(--accent); }
+.mos-fed-card p { margin: 0; font-size: 13.5px; color: var(--text-soft); flex: 1; }
+.mos-fed-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px dashed var(--border); }
+.mos-qr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.mos-qr-card {
+  display: flex; align-items: center; gap: 14px; padding: 14px;
+  border-radius: var(--radius); border: 1px solid var(--border); background: var(--panel);
+}
+.mos-qr-card img { width: 88px; height: 88px; object-fit: contain; background: #fff; padding: 4px; border-radius: 8px; flex: none; }
+.mos-qr-card strong { display: block; font-size: 14.5px; margin-bottom: 3px; }
+.mos-qr-card small { display: block; font-size: 12px; color: var(--muted); line-height: 1.5; }
+@media (max-width: 760px) {
+  .mos-rail-tag, .mos-rail-cta, .mos-dots, .ln-dots { display: none; }
+}

@@ -26,6 +26,19 @@
         <a href="#workspace" data-i18n="navPackages">Architecture</a>
         <a href="#install" data-i18n="navInstall">Install</a>
         <a href="#community" data-i18n="navCommunity">Community</a>
+        <div class="nav-more" id="masterNavMore">
+          <button id="masterNavBtn" class="nav-more-btn" type="button" aria-expanded="false" aria-controls="masterNavMenu" aria-haspopup="true">
+            <span data-i18n="navMasterGroup">Master</span><span aria-hidden="true"> ▾</span>
+          </button>
+          <div id="masterNavMenu" class="nav-more-menu" hidden>
+            <a href="https://scale-os.hongmaple.top/ai-news" target="_blank" rel="noopener noreferrer" data-i18n="navMasterAiNews">AI News ↗</a>
+            <a href="https://scale-os.hongmaple.top/blog" target="_blank" rel="noopener noreferrer" data-i18n="navMasterBlog">Blog ↗</a>
+            <a href="https://scale-os.hongmaple.top/software" target="_blank" rel="noopener noreferrer" data-i18n="navMasterSoftware">Software ↗</a>
+            <a href="#sponsors" data-i18n="navSponsors">Sponsors</a>
+            <a href="#worksMatrix" data-i18n="navWorksMatrix">Works Matrix</a>
+            <a href="#friends" data-i18n="navFriends">Friends</a>
+          </div>
+        </div>
         <a href="https://github.com/hongmaple0820/maple-os" target="_blank" rel="noopener">GitHub</a>
       </nav>
       <div class="controls">
@@ -37,6 +50,9 @@
       </div>
     </div>
   </header>
+
+  <div id="mapleOsPartnerRail" class="mos-partner-rail" role="region" aria-label="Official site and sponsors"></div>
+  <div id="mapleOsNoticeBar" class="local-notice" role="region" aria-label="MapleOS updates"></div>
 
   <main id="mainContent">
     <section id="top" class="hero">
@@ -237,7 +253,7 @@
               <figure class="qr-card">
                 <span class="qr-brand qr-brand-zsxq">枫琳agent社群</span>
                 <div class="qr-frame planet-qr-frame">
-                  <img src="./assets/zsxq.jpg" data-zoom-src="./assets/zsxq.jpg" data-zoom-title="知识星球 · 枫琳agent社群 (¥99/年)" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/maple-os/main/docs/assets/zsxq.jpg'" alt="知识星球 枫琳agent社群" />
+                  <img src="./assets/zsxq.jpg" data-zoom-src="./assets/zsxq.jpg" data-zoom-title="知识星球 · 枫琳agent社群 (¥99/年)" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/hongmaple0820/maple-os/main/docs/assets/zsxq.jpg'" alt="知识星球 枫琳agent社群" data-mpk-qr="zsxq" data-mpk-fallback="./assets/knowledge-planet-poster.webp" />
                 </div>
                 <span class="qr-sub">¥99/年 · Click to zoom</span>
               </figure>
@@ -317,7 +333,9 @@
         </div>
         <p class="note" data-i18n="commNote">QQ group 628043364 is strictly for technical discussion; please contact Email (2496155694@qq.com), Website, WeChat (mapleCx330), or QQ (2496155694) for commercial licensing.</p>
       </div>
-    </section>
+    
+    <div class="wrap" style="margin-top:18px;margin-bottom:8px;"><div id="mapleOsCommunityQr"></div></div>
+  </section>
 
     <section class="section alt">
       <div class="wrap narrow">
@@ -342,8 +360,11 @@
         </div>
       </div>
     </section>
-  </main>
 
+    <section id="sponsors" class="section" aria-labelledby="mapleOsSponsorsTitle"></section>
+    <section id="worksMatrix" class="section alt" aria-labelledby="mapleOsWorksTitle"></section>
+    <section id="friends" class="section" aria-labelledby="mapleOsFriendsTitle"></section>
+  </main>
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div>
@@ -352,6 +373,12 @@
       </div>
       <div class="footer-links">
         <a href="https://scale-os.hongmaple.top/" target="_blank" rel="noopener">Website</a>
+        <a href="https://scale-os.hongmaple.top/ai-news" target="_blank" rel="noopener noreferrer" data-i18n="navMasterAiNews">AI News ↗</a>
+        <a href="https://scale-os.hongmaple.top/blog" target="_blank" rel="noopener noreferrer" data-i18n="navMasterBlog">Blog ↗</a>
+        <a href="https://scale-os.hongmaple.top/software" target="_blank" rel="noopener noreferrer" data-i18n="navMasterSoftware">Software ↗</a>
+        <a href="#sponsors" data-i18n="navSponsors">Sponsors</a>
+        <a href="#worksMatrix" data-i18n="navWorksMatrix">Works Matrix</a>
+        <a href="#friends" data-i18n="navFriends">Friends</a>
         <a href="https://github.com/hongmaple0820/maple-os" target="_blank" rel="noopener">GitHub</a>
         <a href="https://t.zsxq.com/6T5Eq" target="_blank" rel="noopener">枫琳agent社群</a>
         <a href="./PLUGIN-SDK.md">Plugin SDK</a>
@@ -373,6 +400,9 @@
     </div>
   </div>
 
+  <script src="./assets/maple-portal-fallback.js?v=20261226a"></script>
+  <script src="./assets/maple-data-client.js?v=20261226a"></script>
   <script src="./site.js"></script>
+  <script src="./portal-federation.js?v=20261226a"></script>
 </body>
 </html>

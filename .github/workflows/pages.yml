@@ -26,6 +26,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sync Master SSOT (Sponsors, Works, Friends & 3 QRs)
+        continue-on-error: true
+        run: node scripts/sync-master-bundle.mjs --data-dir=./docs/assets --qr-dir=./docs/assets
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload static docs artifact
