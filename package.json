@@ -1,5 +1,5 @@
 {
-  "name": "magpie-deck",
+  "name": "maple-os",
   "version": "3.0.0",
   "private": true,
   "type": "module",
@@ -19,7 +19,11 @@
   },
   "scripts": {
     "test": "cargo test --workspace",
+    "build:ui": "npm --prefix apps/cockpit-ui run build",
+    "build:desktop": "cargo build -p maple-os --bin MapleOS --features custom-protocol",
+    "build:daemon": "cargo build -p magpie-core --bin maple-daemon",
     "check:honesty": "node scripts/check-honesty.mjs",
-    "check:compliance": "node scripts/check-compliance.mjs"
+    "check:compliance": "node scripts/check-compliance.mjs",
+    "sync:master": "node scripts/sync-master-bundle.mjs --data-dir=./docs/assets --qr-dir=./docs/assets"
   }
 }
