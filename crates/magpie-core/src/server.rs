@@ -74,14 +74,21 @@ pub struct DaemonConfig {
 impl DaemonConfig {
     pub fn from_env(port_override: Option<u16>, home_override: Option<PathBuf>) -> Self {
         let deck_home = home_override
+            .or_else(|| std::env::var_os("MAPLE_OS_HOME").map(PathBuf::from))
             .or_else(|| std::env::var_os("MAGPIE_DECK_HOME").map(PathBuf::from))
             .unwrap_or_else(|| {
-                dirs::home_dir()
-                    .unwrap_or_else(|| PathBuf::from("."))
-                    .join(".magpie-deck")
+                let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+                let maple_home = base.join(".maple-os");
+                let legacy_home = base.join(".magpie-deck");
+                if maple_home.exists() || !legacy_home.exists() {
+                    maple_home
+                } else {
+                    legacy_home
+                }
             });
 
-        let agents_home = std::env::var_os("MAGPIE_AGENTS_HOME")
+        let agents_home = std::env::var_os("MAPLE_AGENTS_HOME")
+            .or_else(|| std::env::var_os("MAGPIE_AGENTS_HOME"))
             .map(PathBuf::from)
             .or_else(dirs::home_dir)
             .unwrap_or_else(|| PathBuf::from("."));
@@ -89,7 +96,7 @@ impl DaemonConfig {
         let environment_id = ensure_environment_id(&deck_home);
         let host_name = std::env::var("COMPUTERNAME")
             .or_else(|_| std::env::var("HOSTNAME"))
-            .unwrap_or_else(|_| "magpie-deck-host".to_string());
+            .unwrap_or_else(|_| "maple-os-host".to_string());
 
         Self {
             deck_home,

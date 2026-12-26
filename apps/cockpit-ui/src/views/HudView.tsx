@@ -12,6 +12,7 @@ import { DeckClient } from "../lib/client";
 import { fmtClientLabel } from "../lib/format";
 import { normalizeLang, t } from "../lib/i18n";
 import {
+  focusCockpitTarget,
   jumpToSessionWindow,
   onTauriStageEvent,
   resolveDaemonConnection,
@@ -703,10 +704,10 @@ export const HudView: React.FC = () => {
                   className="md-btn sm"
                   onClick={(e) => {
                     e.stopPropagation();
-                    void toggleWindow("cockpit");
+                    void focusCockpitTarget({ domain: "workspace" });
                   }}
                 >
-                  Deck
+                  MapleOS
                 </button>
               </div>
             </>
@@ -753,10 +754,10 @@ export const HudView: React.FC = () => {
                 style={{ padding: "3px 6px", fontSize: 10 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  void toggleWindow("cockpit");
+                  void focusCockpitTarget({ domain: "workspace" });
                 }}
               >
-                Deck
+                OS
               </button>
             </>
           ) : hudMode === "simple" ? (
@@ -786,10 +787,10 @@ export const HudView: React.FC = () => {
                 className="md-btn sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  void toggleWindow("cockpit");
+                  void focusCockpitTarget({ domain: "workspace" });
                 }}
               >
-                Deck
+                MapleOS
               </button>
             </>
           ) : isOffline ? (
@@ -813,10 +814,10 @@ export const HudView: React.FC = () => {
                 className="md-btn sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  void toggleWindow("cockpit");
+                  void focusCockpitTarget({ domain: "workspace" });
                 }}
               >
-                Deck
+                MapleOS
               </button>
             </div>
           ) : isQuietReady ? (
@@ -842,10 +843,10 @@ export const HudView: React.FC = () => {
                 className="md-btn sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  void toggleWindow("cockpit");
+                  void focusCockpitTarget({ domain: "workspace" });
                 }}
               >
-                Deck
+                MapleOS
               </button>
             </div>
           ) : (
@@ -893,10 +894,10 @@ export const HudView: React.FC = () => {
                   className="md-btn sm"
                   onClick={(e) => {
                     e.stopPropagation();
-                    void toggleWindow("cockpit");
+                    void focusCockpitTarget({ domain: "workspace" });
                   }}
                 >
-                  Deck
+                  MapleOS
                 </button>
               </div>
             </div>
@@ -1092,9 +1093,26 @@ export const HudView: React.FC = () => {
                             type="button"
                             className="md-btn sm"
                             onClick={() =>
+                              void focusCockpitTarget({
+                                domain: "workspace",
+                                targetKind: "session",
+                                targetId: s.id,
+                              })
+                            }
+                          >
+                            {zh ? "主控台" : "Open"}
+                          </button>
+                          <button
+                            type="button"
+                            className="md-btn sm"
+                            onClick={() =>
                               void jumpToSessionWindow(s.id, s.client, s.projectPath).then((res) => {
                                 if (res && !res.jumped) {
-                                  showToast(res.reason || (zh ? "未找到目标窗口" : "Target window not found"));
+                                  void focusCockpitTarget({
+                                    domain: "workspace",
+                                    targetKind: "session",
+                                    targetId: s.id,
+                                  });
                                 }
                               })
                             }
@@ -1176,9 +1194,9 @@ export const HudView: React.FC = () => {
                 <button
                   type="button"
                   className="md-btn sm primary"
-                  onClick={() => void toggleWindow("cockpit")}
+                  onClick={() => void focusCockpitTarget({ domain: "workspace" })}
                 >
-                  {zh ? "打开主控台" : "Open Deck"}
+                  {zh ? "打开 MapleOS" : "Open MapleOS"}
                 </button>
               </div>
             </div>

@@ -2531,23 +2531,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "magpie-deck"
-version = "3.0.0"
-dependencies = [
- "dirs 6.0.0",
- "magpie-contracts",
- "magpie-core",
- "reqwest",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-single-instance",
- "tokio",
-]
-
-[[package]]
 name = "magpie-delivery"
 version = "3.0.0"
 dependencies = [
@@ -2727,6 +2710,23 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "maple-os"
+version = "3.0.0"
+dependencies = [
+ "dirs 6.0.0",
+ "magpie-contracts",
+ "magpie-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-single-instance",
+ "tokio",
 ]
 
 [[package]]

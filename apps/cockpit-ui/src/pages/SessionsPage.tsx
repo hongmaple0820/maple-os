@@ -32,6 +32,7 @@ import { HudApprovalCard } from "../components/HudApprovalCard";
 import { SessionGatewayToolsDrawer } from "../components/SessionGatewayToolsDrawer";
 import { SessionInspectorDrawer } from "../components/SessionInspectorDrawer";
 import { SessionListRail } from "../components/SessionListRail";
+import { SlideDrawer } from "../components/SlideDrawer";
 import { WorkbenchPanel } from "../components/WorkbenchPanel";
 
 interface SessionsPageProps {
@@ -50,6 +51,14 @@ interface SessionsPageProps {
     answerText?: string
   ) => Promise<void>;
   initialSessionId?: string | null;
+  embedded?: boolean;
+  externalMode?: WorkspaceMode;
+  onModeChange?: (mode: WorkspaceMode) => void;
+  externalInspectorOpen?: boolean;
+  onInspectorOpenChange?: (open: boolean) => void;
+  highlightedAskId?: string | null;
+  openNewSessionRequest?: { nonce: number; projectPath?: string } | null;
+  onSessionCreated?: (sessionId: string) => void;
   onRefresh: () => Promise<void>;
   onNotice: (msg: string) => void;
 }
@@ -70,12 +79,27 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
   subscribeSessionStream,
   onDecideAsk,
   initialSessionId,
+  embedded = false,
+  externalMode,
+  onModeChange,
+  externalInspectorOpen,
+  onInspectorOpenChange,
+  highlightedAskId = null,
+  openNewSessionRequest = null,
+  onSessionCreated,
   onRefresh,
   onNotice,
 }) => {
   const zh = lang === "zh";
   const [railCollapsed, setRailCollapsed] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [localInspectorOpen, setLocalInspectorOpen] = useState(!embedded);
+  const inspectorOpen =
+    externalInspectorOpen !== undefined ? externalInspectorOpen : localInspectorOpen;
+  const setInspectorOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(inspectorOpen) : next;
+    setLocalInspectorOpen(resolved);
+    onInspectorOpenChange?.(resolved);
+  };
   const [busyLifecycle, setBusyLifecycle] = useState(false);
   const [lineage, setLineage] = useState<SessionLineageInfo | null>(null);
   const [sessionAttachments, setSessionAttachments] = useState<SessionAttachmentRecord[]>([]);
@@ -86,7 +110,12 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
   const [searchResults, setSearchResults] = useState<ScannedSessionItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [selectedId, setSelectedId] = useState<string>(initialSessionId ?? "");
-  const [mode, setMode] = useState<WorkspaceMode>("chat");
+  const [localMode, setLocalMode] = useState<WorkspaceMode>("chat");
+  const mode = externalMode ?? localMode;
+  const setMode = (next: WorkspaceMode) => {
+    setLocalMode(next);
+    onModeChange?.(next);
+  };
   const [openGroups, setOpenGroups] = useState({
     active: true,
     recent: true,
@@ -133,6 +162,14 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
   useEffect(() => {
     if (initialSessionId) setSelectedId(initialSessionId);
   }, [initialSessionId]);
+
+  useEffect(() => {
+    if (!openNewSessionRequest) return;
+    if (openNewSessionRequest.projectPath) {
+      setNewProjectPath(openNewSessionRequest.projectPath);
+    }
+    setShowNewForm(true);
+  }, [openNewSessionRequest]);
 
   useEffect(() => {
     if (!newProviderId && llmProviders.length > 0) {
@@ -448,6 +485,7 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
       await onRefresh();
       setSelectedId(res.session.id);
       setMode("chat");
+      onSessionCreated?.(res.session.id);
       onNotice(zh ? `已创建会话：${res.session.title}` : `Session created: ${res.session.title}`);
     } catch (err) {
       onNotice(err instanceof Error ? err.message : String(err));
@@ -699,10 +737,11 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
 
   return (
     <section
-      className={`session-workspace${railCollapsed ? " rail-collapsed" : ""}${
+      className={`session-workspace${embedded ? " is-embedded" : ""}${railCollapsed ? " rail-collapsed" : ""}${
         !inspectorOpen || !activeSession ? " inspector-collapsed" : ""
       }`}
     >
+      {!embedded && (
       <SessionListRail
         lang={lang}
         railCollapsed={railCollapsed}
@@ -753,6 +792,86 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
         onSelectSession={setSelectedId}
         onLoadMore={() => setLimit((n) => n + PAGE_LIMIT)}
       />
+      )}
+
+      {embedded && (
+        <SlideDrawer
+          open={showNewForm}
+          title={zh ? "新建 Agent 会话 / 启动 CLI" : "New Agent Session / Launch CLI"}
+          subtitle={zh ? "支持自研原生内核、OpenAI/Anthropic Provider 或本地编码 CLI" : "Native kernel, LLM provider, or local coding CLI"}
+          width={440}
+          testId="embedded-new-session-drawer"
+          onClose={() => setShowNewForm(false)}
+        >
+          <form onSubmit={(e) => void handleCreateSession(e)} style={{ display: "grid", gap: 10 }}>
+            <label className="form-field">
+              <span>{zh ? "执行引擎 / Agent 平台" : "Runtime / Agent Platform"}</span>
+              <select
+                className="select"
+                value={newRuntime}
+                onChange={(e) => setNewRuntime(e.target.value)}
+              >
+                <option value="llm">{zh ? "MapleOS 原生对话 / 自研内核" : "MapleOS Native Kernel / LLM"}</option>
+                {llmProviders.filter((p) => p.enabled).map((p) => (
+                  <option key={p.id} value={`llm:${p.id}`}>
+                    Provider: {p.name} ({p.defaultModel})
+                  </option>
+                ))}
+                {installedRuntimes.map((rt) => (
+                  <option key={rt.id} value={rt.id} disabled={!rt.installed}>
+                    CLI: {rt.label} {rt.installed ? "" : zh ? "(未安装)" : "(missing)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="form-field">
+              <span>{zh ? "会话标题（可选）" : "Session Title (optional)"}</span>
+              <input
+                className="input"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder={zh ? "例如：重构导航壳层" : "e.g. Refactor navigation shell"}
+              />
+            </label>
+            <label className="form-field">
+              <span>{zh ? "工作区目录" : "Project Workspace Path"}</span>
+              <input
+                className="input mono"
+                value={newProjectPath}
+                onChange={(e) => setNewProjectPath(e.target.value)}
+                placeholder="E:\project\..."
+              />
+            </label>
+            <label className="form-field">
+              <span>{zh ? "模型覆写（可选）" : "Model Override (optional)"}</span>
+              <input
+                className="input mono"
+                value={newModel}
+                onChange={(e) => setNewModel(e.target.value)}
+                placeholder={zh ? "留空则使用默认模型" : "Leave blank for default"}
+              />
+            </label>
+            <label className="form-field">
+              <span>{zh ? "首轮任务指令（可选）" : "Initial Prompt (optional)"}</span>
+              <textarea
+                className="input"
+                rows={3}
+                value={newPrompt}
+                onChange={(e) => setNewPrompt(e.target.value)}
+                placeholder={zh ? "描述你想让 Agent 立刻开始做的事…" : "Describe what the agent should start working on…"}
+              />
+            </label>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
+              <button type="button" className="md-btn" onClick={() => setShowNewForm(false)}>
+                {zh ? "取消" : "Cancel"}
+              </button>
+              <button type="submit" className="md-btn primary" disabled={creatingSession}>
+                {creatingSession ? (zh ? "创建中…" : "Creating…") : zh ? "立即创建" : "Create Session"}
+              </button>
+            </div>
+          </form>
+        </SlideDrawer>
+      )}
 
       <div className="card session-main">
         {!activeSession ? (
@@ -966,6 +1085,7 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
                           ask={ask}
                           index={idx}
                           lang={lang}
+                          highlighted={highlightedAskId === ask.askId}
                           draftValue={askDrafts[ask.askId] ?? ""}
                           onDraftChange={(val) =>
                             setAskDrafts((d) => ({ ...d, [ask.askId]: val }))

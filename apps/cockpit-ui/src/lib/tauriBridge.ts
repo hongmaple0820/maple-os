@@ -64,6 +64,34 @@ export async function sendStageMsg(msg: StageToTauriMsg): Promise<void> {
   }
 }
 
+export async function focusCockpitTarget(payload: {
+  domain: string;
+  targetKind?: string | null;
+  targetId?: string | null;
+  askId?: string | null;
+}): Promise<void> {
+  await sendStageMsg({
+    cmd: "focus_cockpit_target",
+    domain: payload.domain,
+    targetKind: payload.targetKind ?? null,
+    targetId: payload.targetId ?? null,
+    askId: payload.askId ?? null,
+  });
+}
+
+export async function notifyActiveContext(payload: {
+  activeRoomTitle?: string | null;
+  activeSessionId?: string | null;
+  activePetId?: string | null;
+}): Promise<void> {
+  await sendStageMsg({
+    cmd: "notify_active_context",
+    activeRoomTitle: payload.activeRoomTitle ?? null,
+    activeSessionId: payload.activeSessionId ?? null,
+    activePetId: payload.activePetId ?? null,
+  });
+}
+
 export async function jumpToSessionWindow(
   sessionId: string,
   client: string,

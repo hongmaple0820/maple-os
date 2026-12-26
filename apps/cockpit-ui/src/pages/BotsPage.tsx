@@ -42,6 +42,9 @@ interface BotsPageProps {
   subscribeBotStream?: (listener: (ev: BotStreamEvent) => void) => () => void;
   initialBotId?: string | null;
   initialGroupId?: string | null;
+  embedded?: boolean;
+  forcedRoomMode?: RoomMode;
+  openDrawerRequest?: { nonce: number; drawer: ActiveBotDrawer } | null;
   onNavigateTab?: (tab: NavTabId, targetId?: string) => void;
   onRefresh?: () => Promise<void>;
   onNotice: (msg: string) => void;
@@ -71,6 +74,9 @@ export const BotsPage: React.FC<BotsPageProps> = ({
   subscribeBotStream,
   initialBotId,
   initialGroupId,
+  embedded = false,
+  forcedRoomMode,
+  openDrawerRequest = null,
   onNavigateTab,
   onRefresh,
   onNotice,
@@ -79,7 +85,9 @@ export const BotsPage: React.FC<BotsPageProps> = ({
 
   const [bots, setBots] = useState<BotProfile[]>(initialBots ?? []);
   const [groups, setGroups] = useState<BotGroupRecord[]>(initialGroups ?? []);
-  const [roomMode, setRoomMode] = useState<RoomMode>(initialGroupId ? "group" : "dm");
+  const [roomMode, setRoomMode] = useState<RoomMode>(
+    forcedRoomMode ?? (initialGroupId ? "group" : "dm")
+  );
   const [selectedBotId, setSelectedBotId] = useState<string>(initialBotId ?? "");
   const [selectedGroupId, setSelectedGroupId] = useState<string>(initialGroupId ?? "");
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("chat");
@@ -123,6 +131,18 @@ export const BotsPage: React.FC<BotsPageProps> = ({
       setSelectedBotId(initialBotId);
     }
   }, [initialBotId]);
+
+  useEffect(() => {
+    if (forcedRoomMode) {
+      setRoomMode(forcedRoomMode);
+    }
+  }, [forcedRoomMode]);
+
+  useEffect(() => {
+    if (openDrawerRequest && openDrawerRequest.drawer) {
+      setDrawer(openDrawerRequest.drawer);
+    }
+  }, [openDrawerRequest]);
 
   useEffect(() => {
     if (initialGroupId) {
@@ -690,10 +710,10 @@ export const BotsPage: React.FC<BotsPageProps> = ({
   };
 
   return (
-    <div style={{ display: "grid", gap: 10 }}>
-      {/* Clean 2-Column Immersive Bot & Group Workspace (zero inline config form clutter!) */}
-      <div className="bot-workspace">
-        {/* Left Roster Rail */}
+    <div style={{ display: "grid", gap: 10, height: embedded ? "100%" : undefined }}>
+      {/* Clean Immersive Bot & Group Workspace (embedded hides redundant left rail) */}
+      <div className={`bot-workspace${embedded ? " is-embedded" : ""}`}>
+        {!embedded && (
         <div className="card bot-rail-card">
           <div className="tab-strip">
             <button
@@ -894,6 +914,7 @@ export const BotsPage: React.FC<BotsPageProps> = ({
             </span>
           </div>
         </div>
+        )}
 
         {/* Main Immersive Stage */}
         <div className="card bot-stage-card">

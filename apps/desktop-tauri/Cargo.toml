@@ -1,22 +1,25 @@
 [package]
-name = "magpie-deck"
+name = "maple-os"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license-file.workspace = true
-description = "Magpie Deck (鹊枢) — Native Tauri 2 Desktop Cockpit, 5-Mode Flagship HUD, and Multi-Pet Stage"
-default-run = "magpie-deck"
+description = "MapleOS — Native Tauri 2 Multi-Agent Command Workstation, Floating HUD, and Multi-Pet Stage"
+default-run = "MapleOS"
 
 [lib]
-name = "magpie_deck_desktop_lib"
+name = "maple_os_desktop_lib"
 crate-type = ["rlib"]
 
 [[bin]]
-name = "magpie-deck"
+name = "MapleOS"
 path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
 magpie-contracts = { path = "../../crates/magpie-contracts" }

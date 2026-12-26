@@ -220,6 +220,37 @@ fn stage_ipc(
                 }
             }
         }
+        StageToTauriMsg::FocusCockpitTarget {
+            domain,
+            target_kind,
+            target_id,
+            ask_id,
+        } => {
+            if let Some(win) = app.get_webview_window("cockpit") {
+                let _ = win.show();
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+            let evt = TauriToStageMsg::CockpitFocusRequested {
+                domain,
+                target_kind,
+                target_id,
+                ask_id,
+            };
+            let _ = app.emit("tauri-stage-event", &evt);
+        }
+        StageToTauriMsg::NotifyActiveContext {
+            active_room_title,
+            active_session_id,
+            active_pet_id,
+        } => {
+            let evt = TauriToStageMsg::ActiveContextChanged {
+                active_room_title,
+                active_session_id,
+                active_pet_id,
+            };
+            let _ = app.emit("tauri-stage-event", &evt);
+        }
     }
     Ok(())
 }
@@ -312,7 +343,7 @@ async fn check_for_updates(mirror_base: Option<String>) -> Result<UpdateCheckDto
         .unwrap_or_else(|| "https://api.github.com/repos/hongmaple0820/maple-os/releases/latest".to_string());
 
     let client = match reqwest::Client::builder()
-        .user_agent(concat!("magpie-deck/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("maple-os/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(8))
         .build()
     {
@@ -599,10 +630,16 @@ fn spawn_stage_monitors(
                 if triggered == crate::hotkeys::LEADER_HOTKEY_ID {
                     let _ = toggle_window(app.clone(), "hud".to_string());
                 } else if triggered == crate::hotkeys::VOICE_WAKE_HOTKEY_ID {
-                    if let Some(w) = app.get_webview_window("cockpit") {
-                        let _ = w.show();
-                        let _ = w.unminimize();
-                        let _ = w.set_focus();
+                    let pet_visible = app
+                        .get_webview_window("pet-strip")
+                        .map(|w| is_window_visible(&w))
+                        .unwrap_or(false);
+                    if !pet_visible {
+                        if let Some(w) = app.get_webview_window("cockpit") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
                     }
                     let msg = TauriToStageMsg::VoiceWakeTriggered {
                         pet_id: None,

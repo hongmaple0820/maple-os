@@ -10,6 +10,7 @@ import { DeckClient } from "../lib/client";
 import { fmtClientLabel } from "../lib/format";
 import { normalizeLang } from "../lib/i18n";
 import {
+  focusCockpitTarget,
   onTauriStageEvent,
   resolveDaemonConnection,
   sendStageMsg,
@@ -511,15 +512,21 @@ export const PetStripView: React.FC<PetStripViewProps> = ({ obsMode = false }) =
                 style={{ left: isDragging || isAirborne ? px : pet.bubbleX || px, bottom: bubbleOffset + py }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (pet.activeSessionId || (pet.client && pet.client !== "pip")) {
+                  if (pet.activeSessionId) {
+                    void focusCockpitTarget({
+                      domain: "workspace",
+                      targetKind: "session",
+                      targetId: pet.activeSessionId,
+                    });
+                  } else if (pet.client && pet.client !== "pip") {
                     void sendStageMsg({
                       cmd: "jump_to_session",
-                      sessionId: pet.activeSessionId || pet.petId,
+                      sessionId: pet.petId,
                       client: pet.client,
                       projectPath: pet.activeProjectPath || "",
                     });
                   } else {
-                    void toggleWindow("cockpit");
+                    void focusCockpitTarget({ domain: "workspace" });
                   }
                 }}
               >

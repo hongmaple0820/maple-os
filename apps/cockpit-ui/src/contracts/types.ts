@@ -152,7 +152,20 @@ export type StageToTauriMsg =
   | { cmd: "restore_previous_foreground" }
   | { cmd: "jump_to_session"; sessionId: string; client: string; projectPath: string; pid?: number }
   | { cmd: "set_click_through_lock"; locked: boolean }
-  | { cmd: "set_hide_from_capture"; hidden: boolean };
+  | { cmd: "set_hide_from_capture"; hidden: boolean }
+  | {
+      cmd: "focus_cockpit_target";
+      domain: string;
+      targetKind?: string | null;
+      targetId?: string | null;
+      askId?: string | null;
+    }
+  | {
+      cmd: "notify_active_context";
+      activeRoomTitle?: string | null;
+      activeSessionId?: string | null;
+      activePetId?: string | null;
+    };
 
 export type TauriToStageMsg =
   | { evt: "hotkey_decision"; slot: number; action: DecisionAction }
@@ -160,7 +173,20 @@ export type TauriToStageMsg =
   | { evt: "cursor_hover_state"; hoveredRectId: string | null; modifierUnlockHeld: boolean }
   | { evt: "foreground_screen_luma"; avgLuma: number }
   | { evt: "hud_snapped"; position: string; suggestedMode?: string | null; x: number; y: number }
-  | { evt: "voice_wake_triggered"; petId?: string | null; chord: string };
+  | { evt: "voice_wake_triggered"; petId?: string | null; chord: string }
+  | {
+      evt: "cockpit_focus_requested";
+      domain: string;
+      targetKind?: string | null;
+      targetId?: string | null;
+      askId?: string | null;
+    }
+  | {
+      evt: "active_context_changed";
+      activeRoomTitle?: string | null;
+      activeSessionId?: string | null;
+      activePetId?: string | null;
+    };
 
 export type PluginTier = "builtin-crate" | "asset-pack" | "external-rpc";
 export type PluginPermission =

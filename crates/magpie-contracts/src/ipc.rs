@@ -103,6 +103,23 @@ pub enum StageToTauriMsg {
     SetHideFromCapture {
         hidden: bool,
     },
+    FocusCockpitTarget {
+        domain: String,
+        #[serde(rename = "targetKind", default, skip_serializing_if = "Option::is_none")]
+        target_kind: Option<String>,
+        #[serde(rename = "targetId", default, skip_serializing_if = "Option::is_none")]
+        target_id: Option<String>,
+        #[serde(rename = "askId", default, skip_serializing_if = "Option::is_none")]
+        ask_id: Option<String>,
+    },
+    NotifyActiveContext {
+        #[serde(rename = "activeRoomTitle", default, skip_serializing_if = "Option::is_none")]
+        active_room_title: Option<String>,
+        #[serde(rename = "activeSessionId", default, skip_serializing_if = "Option::is_none")]
+        active_session_id: Option<String>,
+        #[serde(rename = "activePetId", default, skip_serializing_if = "Option::is_none")]
+        active_pet_id: Option<String>,
+    },
 }
 
 /// Reason the focus shield activated or cleared.
@@ -147,5 +164,22 @@ pub enum TauriToStageMsg {
         #[serde(rename = "petId", default, skip_serializing_if = "Option::is_none")]
         pet_id: Option<String>,
         chord: String,
+    },
+    CockpitFocusRequested {
+        domain: String,
+        #[serde(rename = "targetKind", default, skip_serializing_if = "Option::is_none")]
+        target_kind: Option<String>,
+        #[serde(rename = "targetId", default, skip_serializing_if = "Option::is_none")]
+        target_id: Option<String>,
+        #[serde(rename = "askId", default, skip_serializing_if = "Option::is_none")]
+        ask_id: Option<String>,
+    },
+    ActiveContextChanged {
+        #[serde(rename = "activeRoomTitle", default, skip_serializing_if = "Option::is_none")]
+        active_room_title: Option<String>,
+        #[serde(rename = "activeSessionId", default, skip_serializing_if = "Option::is_none")]
+        active_session_id: Option<String>,
+        #[serde(rename = "activePetId", default, skip_serializing_if = "Option::is_none")]
+        active_pet_id: Option<String>,
     },
 }

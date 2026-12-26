@@ -1,11 +1,16 @@
 [package]
 name = "magpie-core"
-description = "Pure Rust microkernel daemon (magpie-deckd): SQLite WAL, ApprovalGate, legacy migration, and Axum HTTP/SSE/MCP server."
+description = "MapleOS Pure Rust microkernel daemon (maple-daemon): SQLite WAL, ApprovalGate, legacy migration, and Axum HTTP/SSE/MCP server."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license-file.workspace = true
 repository.workspace = true
+default-run = "maple-daemon"
+
+[[bin]]
+name = "maple-daemon"
+path = "src/bin/maple-daemon.rs"
 
 [[bin]]
 name = "magpie-deckd"
