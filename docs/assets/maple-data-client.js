@@ -1,16 +1,18 @@
 /*!
- * Maple Portal Pure Data Client (v2.1.0) — Zero-UI Federated SSOT Client for Subsites
+ * Maple Portal Pure Data Client (v2.2.0) — Zero-UI Federated SSOT Client for Subsites
  *
  * Strictly DATA-ONLY (no CSS injection, no DOM templating):
  * Each subsite renders Sponsors, Works Matrix, Friends, and its OWN local announcements
  * using its own native theme, typography, and layout components.
  *
- * Unified Carousel Helpers (v2.1.0):
+ * Unified Carousel & Instant QR Helpers (v2.2.0):
  * - `MAX_CAROUSEL_DOTS = 5` & `computePaginationWindow(activeIndex, total, maxDots = 5)`:
  *   guarantees pagination dots NEVER exceed 5 even when a subsite has 6+ notices/slides.
- * - Unified 3-QR Master Assets (`resolveCommunityQrUrls`):
+ * - Unified 3-QR Master Assets (`resolveCommunityQrUrls` + `bindResilientImg` / `bindInstantQrImg`):
  *   wechat (Group QR), zsxq (Knowledge Planet QR), wechatPublic (Official Account QR) —
- *   all resolved master-first (`/api/assets/<key>`) -> master static -> subsite release-synced backup.
+ *   renders release-synced local backup at 0ms (zero blank box during edge cold start),
+ *   then silently probes master `/api/assets/<key>` off-screen via `new Image()` and
+ *   hot-swaps seamlessly once decoded (`naturalWidth > 0`).
  *
  * Federated Master Data Sources (https://scale-os.hongmaple.top):
  * - GET /api/sponsors?surface=subsite  (Slot 0 ALWAYS locked to Master Official Site, sponsored:false)
@@ -531,23 +533,153 @@
     };
   }
 
-  function bindResilientImg(img, chain) {
-    if (!img || !Array.isArray(chain) || chain.length === 0) return img;
+  function isRemoteUrl(u) {
+    return typeof u === 'string' && /^https?:\/\//i.test(u);
+  }
+
+  function syncZoomAttr(img, url) {
+    if (!img || !url) return;
+    try {
+      if (typeof img.getAttribute === 'function' && img.getAttribute('data-zoom-src') !== null) {
+        img.setAttribute('data-zoom-src', url);
+      }
+      if (typeof img.closest === 'function') {
+        var zoomBtn = img.closest('[data-zoom]');
+        if (zoomBtn && typeof zoomBtn.setAttribute === 'function') {
+          zoomBtn.setAttribute('data-zoom', url);
+        }
+      }
+    } catch (_) {}
+  }
+
+  function setQrSourceTag(img, tag) {
+    try {
+      if (img && typeof img.setAttribute === 'function') {
+        img.setAttribute('data-mpk-qr-source', tag);
+      }
+    } catch (_) {}
+  }
+
+  function bindSequentialImg(img, urls, onSuccess) {
+    if (!img || !urls.length) return img;
     var step = 0;
-    img.src = chain[0];
+    img.src = urls[0];
+    syncZoomAttr(img, urls[0]);
     img.onerror = function () {
       step += 1;
-      if (step < chain.length) {
-        img.src = chain[step];
+      if (step < urls.length) {
+        img.src = urls[step];
+        syncZoomAttr(img, urls[step]);
       } else {
         img.onerror = null;
       }
     };
+    if (typeof onSuccess === 'function') {
+      img.onload = function () {
+        if (!img.naturalWidth || img.naturalWidth > 0) {
+          try { onSuccess(img.currentSrc || img.src); } catch (_) {}
+        }
+      };
+    }
+    return img;
+  }
+
+  /**
+   * Bind a resilient QR/community image with ZERO-MS instant local display + silent master hot-swap (v2.2.0):
+   * - If `chain` includes a release-synced local backup (non-http(s) path), renders it at 0ms so
+   *   users never see a blank/broken box while the Master edge function cold-starts.
+   * - Silently preloads Master remote URL(s) off-screen via `new Image()`; once decoded
+   *   (`naturalWidth > 0`), seamlessly hot-swaps `img.src` & `data-zoom-src` / `[data-zoom]`.
+   * - If the local backup itself fails, falls back through the remote chain automatically.
+   */
+  function bindResilientImg(img, chain, opts) {
+    if (!img || !Array.isArray(chain) || chain.length === 0) return img;
+    var clean = [];
+    for (var i = 0; i < chain.length; i++) {
+      if (chain[i] && clean.indexOf(chain[i]) === -1) clean.push(chain[i]);
+    }
+    if (!clean.length) return img;
+
+    var preferRemoteFirst = Boolean(opts && opts.preferRemoteFirst);
+    var probeTimeoutMs = (opts && typeof opts.probeTimeoutMs === 'number' && opts.probeTimeoutMs > 0)
+      ? opts.probeTimeoutMs
+      : 12000;
+    var onUpgrade = opts && typeof opts.onUpgrade === 'function' ? opts.onUpgrade : null;
+
+    var remotes = [];
+    var locals = [];
+    for (var j = 0; j < clean.length; j++) {
+      if (isRemoteUrl(clean[j])) remotes.push(clean[j]);
+      else locals.push(clean[j]);
+    }
+
+    // Pure remote chain or explicit remote-first override: sequential fallback
+    if (preferRemoteFirst || locals.length === 0) {
+      setQrSourceTag(img, 'remote-sequential');
+      return bindSequentialImg(img, clean);
+    }
+
+    // Token prevents stale probes from overwriting a newer bindResilientImg call on the same <img>
+    var token = (img._mpkQrToken || 0) + 1;
+    img._mpkQrToken = token;
+
+    // 1. Instant 0ms local paint (with fallback to other locals -> remotes if local is missing)
+    var fallbackOrder = locals.concat(remotes);
+    setQrSourceTag(img, 'local-instant');
+    bindSequentialImg(img, fallbackOrder);
+
+    // 2. Silent off-screen background probe of Master URLs -> seamless hot-swap on decode
+    if (remotes.length > 0 && typeof global.Image === 'function') {
+      var probeIdx = 0;
+      var probeNext = function () {
+        if (img._mpkQrToken !== token || probeIdx >= remotes.length) return;
+        var candidate = remotes[probeIdx++];
+        var probe = new global.Image();
+        var done = false;
+        var timer = typeof setTimeout === 'function'
+          ? setTimeout(function () {
+              if (!done) {
+                done = true;
+                probe.onload = null;
+                probe.onerror = null;
+                probeNext();
+              }
+            }, probeTimeoutMs)
+          : null;
+
+        probe.onload = function () {
+          if (done) return;
+          done = true;
+          if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+          if (img._mpkQrToken !== token) return;
+          if (typeof probe.naturalWidth === 'number' && probe.naturalWidth === 0) {
+            probeNext();
+            return;
+          }
+          img.onerror = null;
+          img.src = candidate;
+          syncZoomAttr(img, candidate);
+          setQrSourceTag(img, 'master-live');
+          if (onUpgrade) {
+            try { onUpgrade(candidate, img); } catch (_) {}
+          }
+        };
+        probe.onerror = function () {
+          if (done) return;
+          done = true;
+          if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+          probeNext();
+        };
+        probe.src = candidate;
+      };
+      probeNext();
+    }
+
     return img;
   }
 
   global.MapleDataClient = {
-    version: '2.1.0',
+    version: '2.2.0',
     MASTER_ORIGIN: MASTER_ORIGIN,
     RAIL_INTERVAL_MS: RAIL_INTERVAL_MS,
     MAX_CAROUSEL_DOTS: MAX_CAROUSEL_DOTS,
@@ -563,5 +695,6 @@
     filterFriendsForSubsite: filterFriendsForSubsite,
     resolveCommunityQrUrls: resolveCommunityQrUrls,
     bindResilientImg: bindResilientImg,
+    bindInstantQrImg: bindResilientImg,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

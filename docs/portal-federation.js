@@ -99,7 +99,7 @@
             builtSlides.map((item, k) => {
               const ext = item.external ? (' target="_blank" rel="' + (item.sponsored ? 'sponsored noopener noreferrer' : 'noopener noreferrer') + '"') : ''
               const badgeCls = item.kind === 'author' ? 'mos-rail-badge is-author' : 'mos-rail-badge'
-              return '<a class="mos-rail-slide' + (k === idx ? ' is-active' : '') + '" href="' + esc(item.href) + '"' + ext + '>' +
+              return '<a class="mos-rail-slide' + (k === idx ? ' is-active' : '') + '" aria-hidden="' + String(k !== idx) + '"' + (k === idx ? '' : ' tabindex="-1"') + ' href="' + esc(item.href) + '"' + ext + '>' +
                 '<span class="' + badgeCls + '">' + esc(item.badge) + '</span>' +
                 '<span class="mos-rail-name">' + esc(item.name) + '</span>' +
                 '<span class="mos-rail-copy">' + esc(item.copy) + '</span>' +
@@ -263,7 +263,7 @@
           '</div>' +
           '<div class="ln-viewport" role="status" aria-live="polite">' +
             items.map((it, k) =>
-              '<a class="ln-slide' + (k === idx ? ' is-active' : '') + '" href="' + esc(it.href) + '">' +
+              '<a class="ln-slide' + (k === idx ? ' is-active' : '') + '" aria-hidden="' + String(k !== idx) + '"' + (k === idx ? '' : ' tabindex="-1"') + ' href="' + esc(it.href) + '">' +
                 '<span class="ln-tag">[' + esc(it.tag) + ']</span>' +
                 '<span class="ln-text">' + esc(it.text) + '</span>' +
               '</a>'
@@ -396,15 +396,15 @@
     host.innerHTML =
       '<div class="mos-qr-grid">' +
         '<div class="mos-qr-card">' +
-          '<img id="mapleOsFedWxQr" alt="' + (zh ? '微信技术交流群二维码' : 'WeChat Tech Group QR') + '" width="88" height="88" decoding="async" />' +
+          '<span class="mos-qr-frame"><img id="mapleOsFedWxQr" alt="' + (zh ? '微信技术交流群二维码' : 'WeChat Tech Group QR') + '" decoding="async" /></span>' +
           '<div><strong>' + (zh ? '微信技术交流群' : 'WeChat Tech Group') + '</strong><small>' + (zh ? '二维码优先与主站实时同步，断网自动回退本地备份' : 'Synced live with master · offline local fallback') + '</small></div>' +
         '</div>' +
         '<div class="mos-qr-card">' +
-          '<img id="mapleOsFedZsxqQr" alt="' + (zh ? '知识星球二维码' : 'Knowledge Planet QR') + '" width="88" height="88" decoding="async" />' +
+          '<span class="mos-qr-frame"><img id="mapleOsFedZsxqQr" alt="' + (zh ? '知识星球二维码' : 'Knowledge Planet QR') + '" decoding="async" /></span>' +
           '<div><strong>' + (zh ? '知识星球 · 枫琳 Agent 社群' : 'Knowledge Planet · Fenglin') + '</strong><small>' + (zh ? '夏韵鸿峰 · Rust 微内核、MCP 与多端桌宠实战交流' : 'Rust microkernel, native MCP & multi-pet engineering') + '</small></div>' +
         '</div>' +
         '<div class="mos-qr-card">' +
-          '<img id="mapleOsFedPubQr" alt="' + (zh ? '微信公众号二维码' : 'WeChat Official Account QR') + '" width="88" height="88" decoding="async" />' +
+          '<span class="mos-qr-frame"><img id="mapleOsFedPubQr" alt="' + (zh ? '微信公众号二维码' : 'WeChat Official Account QR') + '" decoding="async" /></span>' +
           '<div><strong>' + (zh ? '微信公众号 · 鸿枫技术栈' : 'WeChat Official · Hongfeng') + '</strong><small>' + (zh ? '主站统一同步 · Rust 工程架构与版本发布' : 'Synced live with master · Rust architecture & releases') + '</small></div>' +
         '</div>' +
       '</div>'
