@@ -1,7 +1,7 @@
-/* Auto-generated offline fallback data snapshot from scale-os SSOT (2026-12-27T11:01:04.341Z) */
+/* Auto-generated offline fallback data snapshot from scale-os SSOT (2026-12-27T23:27:31.816Z) */
 /* Data only: sponsors + works + friends (announcements are strictly subsite-local) */
 window.__MAPLE_PORTAL_FALLBACK__ = {
-  "generatedAt": "2026-12-27T11:01:04.341Z",
+  "generatedAt": "2026-12-27T23:27:31.816Z",
   "schemaVersion": 2,
   "sponsors": {
     "ok": true,
