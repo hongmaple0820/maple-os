@@ -4,6 +4,7 @@
 //! tool execution, spill/pruner context hygiene, exclusive workspace leases, and replaceable `ExecHost`
 //! seams into a zero-bloat Rust library crate.
 
+pub mod attention;
 pub mod events;
 pub mod exec_host;
 pub mod inbox;
@@ -12,6 +13,10 @@ pub mod loop_driver;
 pub mod spill;
 pub mod tools;
 
+pub use attention::{
+    AttentionEntry, AttentionKind, AttentionLedger, AttentionRecordInput, AttentionRecordResult,
+    AttentionStatus,
+};
 pub use events::{
     derive_model_messages, EventStore, KernelMessage, KernelToolCall, MemoryEventStore,
     SessionEvent, SessionEventPayload, SqliteEventStore,
@@ -19,7 +24,7 @@ pub use events::{
 pub use exec_host::{
     resolve_contained_path, BoxFuture, ExecCommandOutput, ExecHost, LocalExecHost, ReadTracker,
 };
-pub use inbox::{InboxMessage, InboxPriority, InboxQueue};
+pub use inbox::{InboxEnqueueResult, InboxMessage, InboxPriority, InboxQueue, SqliteInboxStore};
 pub use lease::{LeaseEntry, LeaseGuard, WorkspaceLeaseRegistry};
 pub use loop_driver::{
     AgentKernel, KernelRunConfig, ModelBackend, ModelStepOutput, ModelStepRequest,

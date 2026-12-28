@@ -98,9 +98,12 @@ impl SyncOutbox {
             .entries
             .lock()
             .map_err(|_| "outbox lock poisoned".to_string())?;
-        if !entry.idempotency_key.trim().is_empty() {
+        let trimmed_key = entry.idempotency_key.trim().to_string();
+        entry.idempotency_key = trimmed_key.clone();
+        if !trimmed_key.is_empty() {
             if let Some(existing) = guard.iter().find(|e| {
-                e.target_env_id == entry.target_env_id && e.idempotency_key == entry.idempotency_key
+                e.target_env_id == entry.target_env_id
+                    && e.idempotency_key.trim() == trimmed_key
             }) {
                 return Ok(existing.clone());
             }
@@ -245,7 +248,7 @@ mod tests {
                     target_env_id: "env_work".into(),
                     kind: OutboxKind::Prompt,
                     fence_token: None,
-                    idempotency_key: "idem-1".into(),
+                    idempotency_key: " idem-1 ".into(),
                     payload_json: json!({ "sessionId": "s1", "text": "hello" }),
                     created_at: 1001,
                     attempts: 0,
