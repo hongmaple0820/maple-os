@@ -1047,7 +1047,7 @@
 
   /* ── v2.4.0 Unified Master-Parity Carousel Renderer (1:1 Scale-OS Standard) ── */
 
-  var MDC_UNIFIED_STYLE_ID = 'mdc-unified-carousel-v25-style';
+  var MDC_UNIFIED_STYLE_ID = 'mdc-unified-carousel-v26-style';
 
   function escHtmlStr(s) {
     return String(s == null ? '' : s)
@@ -1081,7 +1081,6 @@
     style.id = MDC_UNIFIED_STYLE_ID;
     style.textContent = [
       '@keyframes mdc-u-marquee{from{transform:translate3d(0,0,0)}to{transform:translate3d(var(--mdc-shift,0px),0,0)}}',
-      '@keyframes mdc-u-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}',
       '@keyframes mdc-u-in{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:translateX(0)}}',
 
       /* ── Base bar container — Master SCALE OS default tokens (light) ── */
@@ -1094,9 +1093,9 @@
          (Zero visual clash, live light/dark switch sync via host :root vars)
          ═══════════════════════════════════════════════════════════════════════ */
 
-      /* 1. MapleSky · iOS 26 Liquid Glass Observatory (Dark sky + Daylight frosted glass) */
-      '.mdc-u-bar[data-mdc-palette="maplesky"]{--mdc-rail-h:38px;--mdc-notice-h:34px;--mdc-bg-sponsor:var(--ms-fed-bg,rgba(12,19,34,.84));--mdc-bg-notice:var(--ms-fed-surface,rgba(15,23,42,.78));--mdc-bd-sponsor:var(--ms-fed-border,rgba(148,163,184,.22));--mdc-bd-notice:var(--ms-fed-border,rgba(148,163,184,.18));--mdc-fg:var(--ms-fed-fg,#f1f5f9);--mdc-muted:var(--ms-fed-muted,#94a3b8);--mdc-ctrl:var(--ms-fed-muted,#94a3b8);--mdc-sep:rgba(148,163,184,.36);--mdc-orange:var(--ms-fed-accent,#38bdf8);--mdc-orange-bg:var(--ms-fed-accent-soft,rgba(56,189,248,.16));--mdc-orange-bd:var(--ms-fed-border-strong,rgba(56,189,248,.42));--mdc-orange-fg:var(--ms-fed-accent-fg,#082f49);--mdc-green:var(--ms-fed-green,#6ee7b7);--mdc-green-bg:var(--ms-fed-green-soft,rgba(16,185,129,.16));--mdc-green-bd:rgba(110,231,183,.34);--mdc-green-fg:#064e3b;--mdc-dot:rgba(148,163,184,.36);--mdc-shadow:0 6px 20px -8px rgba(2,6,23,.42);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%)}',
-      ':root[data-ui-theme="daylight"] .mdc-u-bar[data-mdc-palette="maplesky"]{--mdc-bg-sponsor:var(--ms-fed-bg,rgba(248,250,252,.92));--mdc-bg-notice:var(--ms-fed-surface,rgba(255,255,255,.88));--mdc-bd-sponsor:var(--ms-fed-border,rgba(15,23,42,.12));--mdc-bd-notice:var(--ms-fed-border,rgba(15,23,42,.10));--mdc-fg:var(--ms-fed-fg,#0f172a);--mdc-muted:var(--ms-fed-muted,#475569);--mdc-ctrl:var(--ms-fed-muted,#475569);--mdc-sep:rgba(15,23,42,.24);--mdc-orange:var(--ms-fed-accent,#0284c7);--mdc-orange-bg:var(--ms-fed-accent-soft,rgba(2,132,199,.12));--mdc-orange-bd:var(--ms-fed-border-strong,rgba(2,132,199,.34));--mdc-orange-fg:#ffffff;--mdc-green:var(--ms-fed-green,#047857);--mdc-green-bg:var(--ms-fed-green-soft,rgba(4,120,87,.12));--mdc-green-bd:rgba(4,120,87,.28);--mdc-green-fg:#ffffff;--mdc-dot:rgba(15,23,42,.22);--mdc-shadow:0 4px 16px -8px rgba(15,23,42,.14)}',
+      /* 1. MapleSky · Authentic iOS 26 Translucent Liquid Glass (Dark sky + Daylight frosted glass) */
+      '.mdc-u-bar[data-mdc-palette="maplesky"]{--mdc-font:var(--ios-font,-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif);--mdc-rail-h:38px;--mdc-notice-h:32px;--mdc-bg-sponsor:linear-gradient(155deg,rgba(16,28,52,.46) 0%,rgba(10,19,38,.58) 100%);--mdc-bg-notice:linear-gradient(155deg,rgba(14,24,44,.36) 0%,rgba(9,16,32,.46) 100%);--mdc-bd-sponsor:rgba(255,255,255,.22);--mdc-bd-notice:rgba(255,255,255,.15);--mdc-fg:#f4f8ff;--mdc-muted:rgba(226,238,255,.82);--mdc-ctrl:rgba(226,238,255,.82);--mdc-sep:rgba(255,255,255,.32);--mdc-orange:#38bdf8;--mdc-orange-bg:rgba(56,189,248,.18);--mdc-orange-bd:rgba(125,211,252,.48);--mdc-orange-fg:#06253b;--mdc-green:#6ee7b7;--mdc-green-bg:rgba(16,185,129,.18);--mdc-green-bd:rgba(110,231,183,.42);--mdc-green-fg:#042f2e;--mdc-dot:rgba(255,255,255,.34);--mdc-shadow:0 8px 26px rgba(4,10,24,.30),inset 0 1px 0 rgba(255,255,255,.26);backdrop-filter:blur(24px) saturate(185%)!important;-webkit-backdrop-filter:blur(24px) saturate(185%)!important;text-shadow:0 1px 2px rgba(2,8,20,.42)}',
+      ':root[data-ui-theme="daylight"] .mdc-u-bar[data-mdc-palette="maplesky"]{--mdc-bg-sponsor:linear-gradient(155deg,rgba(255,255,255,.56) 0%,rgba(240,248,255,.66) 100%);--mdc-bg-notice:linear-gradient(155deg,rgba(255,255,255,.46) 0%,rgba(241,247,255,.56) 100%);--mdc-bd-sponsor:rgba(15,23,42,.14);--mdc-bd-notice:rgba(15,23,42,.10);--mdc-fg:#0f172a;--mdc-muted:#334155;--mdc-ctrl:#334155;--mdc-sep:rgba(15,23,42,.24);--mdc-orange:#0284c7;--mdc-orange-bg:rgba(2,132,199,.12);--mdc-orange-bd:rgba(2,132,199,.36);--mdc-orange-fg:#ffffff;--mdc-green:#047857;--mdc-green-bg:rgba(4,120,87,.12);--mdc-green-bd:rgba(4,120,87,.30);--mdc-green-fg:#ffffff;--mdc-dot:rgba(15,23,42,.22);--mdc-shadow:0 6px 20px rgba(15,23,42,.10),inset 0 1px 0 rgba(255,255,255,.85);text-shadow:none}',
 
       /* 2. AI Game Vault · Arsenal Tactical Dark + Acid Lime / Signal Amber (+ Light mode) */
       '.mdc-u-bar[data-mdc-palette="ai-game-vault"]{--mdc-font:var(--font,-apple-system,sans-serif);--mdc-cta-radius:4px;--mdc-badge-radius:3px;--mdc-bg-sponsor:var(--panel-solid,#121609);--mdc-bg-notice:var(--bg-2,#101309);--mdc-bd-sponsor:var(--line-2,rgba(200,220,150,.26));--mdc-bd-notice:var(--line,rgba(200,220,150,.15));--mdc-fg:var(--text,#eef3e2);--mdc-muted:var(--text-dim,#aab79a);--mdc-ctrl:var(--muted,#859378);--mdc-sep:rgba(200,220,150,.28);--mdc-orange:var(--lime,#d4f24a);--mdc-orange-bg:rgba(212,242,74,.14);--mdc-orange-bd:rgba(212,242,74,.38);--mdc-orange-fg:#0b0d09;--mdc-green:var(--cyan,#57e0d0);--mdc-green-bg:rgba(87,224,208,.13);--mdc-green-bd:rgba(87,224,208,.32);--mdc-green-fg:#0b0d09;--mdc-dot:rgba(200,220,150,.28);--mdc-shadow:0 6px 18px -10px rgba(0,0,0,.6)}',
@@ -1204,11 +1203,7 @@
       '.mdc-u-all:hover{color:var(--mdc-green)}',
       '@media (min-width:640px){.mdc-u-all{display:inline}}',
 
-      /* Optional progress bar (OFF by default to never collide with page reading progress bars) */
-      '.mdc-u-prog-wrap{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(128,128,128,.12);pointer-events:none}',
-      '.mdc-u-prog{height:100%;background:var(--mdc-orange);opacity:.72;transform-origin:left center;animation-name:mdc-u-progress;animation-timing-function:linear;animation-fill-mode:forwards}',
-      '.mdc-u-bar:hover .mdc-u-prog,.mdc-u-bar:focus-within .mdc-u-prog,.mdc-u-bar.is-paused .mdc-u-prog{animation-play-state:paused!important}',
-      '@media (prefers-reduced-motion:reduce){.mdc-u-slide,.mdc-u-prog{animation:none!important}}',
+      '@media (prefers-reduced-motion:reduce){.mdc-u-slide{animation:none!important}}',
     ].join('\n');
     head.appendChild(style);
   }
@@ -1403,9 +1398,7 @@
           '</button>')
         : '';
 
-      var progHtml = (showProgress && role === 'sponsor' && total > 1)
-        ? ('<div class="mdc-u-prog-wrap" aria-hidden="true"><div class="mdc-u-prog" style="animation-duration:' + minIntervalMs + 'ms"></div></div>')
-        : '';
+      var progHtml = '';
 
       hostEl.innerHTML =
         '<div class="mdc-u-inner">' +
@@ -1577,7 +1570,7 @@
   }
 
   global.MapleDataClient = {
-    version: '2.5.0',
+    version: '2.6.0',
     MASTER_ORIGIN: MASTER_ORIGIN,
     RAIL_INTERVAL_MS: RAIL_INTERVAL_MS,
     MAX_CAROUSEL_DOTS: MAX_CAROUSEL_DOTS,
