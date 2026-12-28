@@ -136,7 +136,7 @@ pre code {
   border-radius: 999px; padding: 1px 8px; background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-.nav { display: flex; gap: 4px; margin-left: auto; }
+.nav { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; white-space: nowrap; }
 .nav a {
   color: var(--muted); font-size: 14px; font-weight: 500;
   padding: 7px 11px; border-radius: 8px; text-decoration: none;
@@ -144,7 +144,18 @@ pre code {
 }
 .nav a:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
 
-.controls { display: flex; align-items: center; gap: 8px; }
+.controls { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.btn-icon.nav-toggle { display: none; }
+.site-header.is-nav-compact .nav-toggle { display: inline-flex; align-items: center; justify-content: center; }
+.site-header.is-nav-compact .controls { margin-left: auto; }
+.site-header.is-nav-compact .nav {
+  display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 60;
+  padding: 12px 20px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow); flex-direction: column; align-items: flex-start; gap: 6px; white-space: normal;
+}
+.site-header.is-nav-compact .nav.is-open { display: flex; }
+.site-header.is-nav-compact .nav a { width: 100%; }
+.site-header.is-nav-compact .nav-more-menu { position: static; box-shadow: none; margin-top: 6px; width: 100%; }
 .btn-icon {
   font: inherit; font-size: 13px; font-weight: 600;
   background: transparent; color: var(--text-soft);
@@ -590,7 +601,16 @@ details p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
 }
 
 @media (max-width: 760px) {
-  .nav { display: none; }
+  .btn-icon.nav-toggle { display: inline-flex; align-items: center; justify-content: center; }
+  .controls { margin-left: auto; }
+  .nav {
+    display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 60;
+    padding: 12px 20px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow); flex-direction: column; align-items: flex-start; gap: 6px; white-space: normal;
+  }
+  .nav.is-open { display: flex; }
+  .nav a { width: 100%; }
+  .nav-more-menu { position: static; box-shadow: none; margin-top: 6px; width: 100%; }
   .header-inner { gap: 12px; }
   .hero { padding: 64px 0 48px; }
   .hero-stats { grid-template-columns: repeat(2, 1fr); margin-top: 40px; }

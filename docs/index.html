@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MapleOS — v3.0.0-rc.1 Native Cross-Device Agent Workstation</title>
   <meta name="description" content="MapleOS v3.0.0-rc.1: Pure Rust Cargo Workspace, Tauri 2 native installers, Native MCP Gateway, SCALE Workflows, Offline Whisper/Piper Voice, Multi-Pet Stage, Pinned-TLS Mesh, Android Companion & Floating Pet Overlay, IM Bot Bus & Plugin SDK." />
-  <link rel="stylesheet" href="./site.css" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./site.css?v=20261228a" />
 </head>
 <body>
   <a class="skip" href="#mainContent">Skip to content</a>
 
-  <header class="site-header">
+  <header class="site-header" id="siteHeader">
     <div class="header-inner">
       <a class="brand" href="#top">
         <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -20,7 +21,7 @@
         <span>MapleOS</span>
         <span class="ver">v3.0.0-rc.1</span>
       </a>
-      <nav class="nav" aria-label="Primary">
+      <nav class="nav" id="siteNav" aria-label="Primary">
         <a href="#features" data-i18n="navFeatures">Features</a>
         <a href="#showcase" data-i18n="navShowcase">Showcase</a>
         <a href="#workspace" data-i18n="navPackages">Architecture</a>
@@ -47,6 +48,7 @@
           <span class="theme-light">☀</span>
         </button>
         <button id="langToggle" class="btn-icon" type="button" aria-label="Switch language">中文</button>
+        <button id="navToggle" class="btn-icon nav-toggle" type="button" aria-expanded="false" aria-controls="siteNav" aria-label="Menu">☰</button>
       </div>
     </div>
   </header>

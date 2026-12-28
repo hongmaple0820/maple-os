@@ -1,7 +1,7 @@
-/* Auto-synced single-copy offline fallback from https://scale-os.hongmaple.top (2026-12-26T10:08:50.668Z) */
+/* Auto-generated offline fallback data snapshot from scale-os SSOT (2026-12-28T10:16:57.710Z) */
 /* Data only: sponsors + works + friends (announcements are strictly subsite-local) */
 window.__MAPLE_PORTAL_FALLBACK__ = {
-  "generatedAt": "2026-12-26T10:08:50.668Z",
+  "generatedAt": "2026-12-28T10:16:57.710Z",
   "schemaVersion": 2,
   "sponsors": {
     "ok": true,
@@ -140,8 +140,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
       "announcementsApiUrl": "https://scale-os.hongmaple.top/api/announcements"
     },
     "disclosure": {
-      "zh": "标注为赞助/合作伙伴的链接含返佣或推广参数，通过链接购买作者可能获得佣金；作者官网为自有站点，非赞助位。",
-      "en": "Links marked as Sponsor/Partner include affiliate parameters; the author site entry is self-owned and not sponsored."
+      "zh": "生态合作伙伴链接均按规范标注；作者官网为自有站点，非商业合作位。",
+      "en": "Partner links are labeled accordingly; the author site entry is self-owned and not a commercial placement."
     }
   },
   "works": {
@@ -157,11 +157,11 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
     },
     "updatedAt": "2026-12-24T09:30:00.000Z",
     "group": "all",
-    "total": 11,
+    "total": 12,
     "groups": {
       "flagship": 1,
       "opensource": 5,
-      "online": 5
+      "online": 6
     },
     "works": [
       {
@@ -733,6 +733,61 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
           {
             "title": "归档复盘",
             "desc": "终局与快照落档，回收后可回放，只读复盘零凭证"
+          }
+        ]
+      },
+      {
+        "id": "beacon-of-ash",
+        "name": "Beacon of Ash · 灰烬之光",
+        "group": "online",
+        "badge": "3D 肉鸽",
+        "category": "3D Action-Roguelite · Three.js + Cognitive AI Squad",
+        "tagline": "基于 Three.js 打造的写实 PBR 3D 动作肉鸽游戏 —— 41 骨骼动画、冷热双兵切换与热能枪械、自主认知 AI 战术小队与五幕《灰烬编年史》。",
+        "mono": "Next.js 16 · Three.js 0.184 · 41-Bone GLB · Socket.IO · Web Audio",
+        "siteLabel": "查看灰烬之光",
+        "siteUrl": "https://beacon-of-ash.pages.dev/",
+        "githubUrl": "https://gitee.com/hongmaple/beacon-of-ash",
+        "install": null,
+        "screenshot": "/images/works/beacon-of-ash.webp",
+        "screenshotUrl": "https://scale-os.hongmaple.top/images/works/beacon-of-ash.webp",
+        "screenshotAlt": "Beacon of Ash 灰烬之光 3D 实机截图",
+        "accent": "orange",
+        "tags": [
+          "3D 游戏",
+          "动作肉鸽",
+          "Three.js",
+          "AI 小队"
+        ],
+        "stats": [
+          {
+            "value": "41",
+            "label": "骨骼动画"
+          },
+          {
+            "value": "5 幕",
+            "label": "灰烬编年史"
+          },
+          {
+            "value": "冷热双兵",
+            "label": "近战+热能枪"
+          },
+          {
+            "value": "2048",
+            "label": "实时软阴影"
+          }
+        ],
+        "features": [
+          {
+            "title": "冷热双兵与肉鸽融合",
+            "desc": "近战连招与脉冲卡宾/废土霰弹/磁轨炮自由切换，含热量管控与双兵融合词条"
+          },
+          {
+            "title": "自主认知 AI 战术小队",
+            "desc": "支持自然语言指令、F 键协同连携技与多职业队友战术配合"
+          },
+          {
+            "title": "写实 PBR 3D 与零穿模物理",
+            "desc": "2048×2048 软阴影、程序化 Web Audio 音效与多波次 Boss 战"
           }
         ]
       },
