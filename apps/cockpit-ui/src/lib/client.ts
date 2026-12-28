@@ -77,6 +77,16 @@ import type {
   IntelBriefingPayload,
   IntelDealsPayload,
   IntelResetsPayload,
+  KernelAttentionEntryResponse,
+  KernelAttentionListQuery,
+  KernelAttentionListResponse,
+  KernelAttentionRecordPayload,
+  KernelAttentionRecordResponse,
+  KernelAttentionResolvePayload,
+  KernelAttentionRevisionPayload,
+  KernelInboxEnqueuePayload,
+  KernelInboxEnqueueResponse,
+  KernelInboxListResponse,
   LaunchedCliProcessItem,
   LaunchWorkflowPayload,
   LlmProviderUpsertPayload,
@@ -1240,13 +1250,14 @@ export class DeckClient {
 
   steerKernelSession(
     sessionId: string,
-    text: string
-  ): Promise<{ ok: boolean; sessionId: string; delivered: boolean }> {
-    return this.request<{ ok: boolean; sessionId: string; delivered: boolean }>(
+    text: string,
+    sourceId?: string
+  ): Promise<KernelInboxEnqueueResponse> {
+    return this.request<KernelInboxEnqueueResponse>(
       `/api/kernel/sessions/${encodeURIComponent(sessionId)}/steer`,
       {
         method: "POST",
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, sourceId: sourceId || undefined }),
       }
     );
   }
@@ -1257,6 +1268,98 @@ export class DeckClient {
     return this.request<{ ok: boolean; sessionId: string; cancelled: boolean }>(
       `/api/kernel/sessions/${encodeURIComponent(sessionId)}/cancel`,
       { method: "POST" }
+    );
+  }
+
+  listKernelInbox(sessionId: string): Promise<KernelInboxListResponse> {
+    return this.request<KernelInboxListResponse>(
+      `/api/kernel/sessions/${encodeURIComponent(sessionId)}/inbox`
+    );
+  }
+
+  enqueueKernelInbox(
+    sessionId: string,
+    body: KernelInboxEnqueuePayload
+  ): Promise<KernelInboxEnqueueResponse> {
+    return this.request<KernelInboxEnqueueResponse>(
+      `/api/kernel/sessions/${encodeURIComponent(sessionId)}/inbox`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  listKernelAttention(
+    query: KernelAttentionListQuery = {}
+  ): Promise<KernelAttentionListResponse> {
+    const params = new URLSearchParams();
+    if (query.sessionId) params.set("sessionId", query.sessionId);
+    if (query.includeSettled) params.set("includeSettled", "true");
+    if (query.afterUpdatedAt !== undefined) {
+      params.set("afterUpdatedAt", String(query.afterUpdatedAt));
+    }
+    const qs = params.toString();
+    return this.request<KernelAttentionListResponse>(
+      `/api/kernel/attention${qs ? `?${qs}` : ""}`
+    );
+  }
+
+  recordKernelAttention(
+    body: KernelAttentionRecordPayload
+  ): Promise<KernelAttentionRecordResponse> {
+    return this.request<KernelAttentionRecordResponse>("/api/kernel/attention", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  getKernelAttention(id: string): Promise<KernelAttentionEntryResponse> {
+    return this.request<KernelAttentionEntryResponse>(
+      `/api/kernel/attention/${encodeURIComponent(id)}`
+    );
+  }
+
+  ackKernelAttention(
+    id: string,
+    expectedRevision?: number
+  ): Promise<KernelAttentionEntryResponse> {
+    const payload: KernelAttentionRevisionPayload =
+      expectedRevision !== undefined ? { expectedRevision } : {};
+    return this.request<KernelAttentionEntryResponse>(
+      `/api/kernel/attention/${encodeURIComponent(id)}/ack`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  resolveKernelAttention(
+    id: string,
+    body: KernelAttentionResolvePayload = {}
+  ): Promise<KernelAttentionEntryResponse> {
+    return this.request<KernelAttentionEntryResponse>(
+      `/api/kernel/attention/${encodeURIComponent(id)}/resolve`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  dismissKernelAttention(
+    id: string,
+    expectedRevision?: number
+  ): Promise<KernelAttentionEntryResponse> {
+    const payload: KernelAttentionRevisionPayload =
+      expectedRevision !== undefined ? { expectedRevision } : {};
+    return this.request<KernelAttentionEntryResponse>(
+      `/api/kernel/attention/${encodeURIComponent(id)}/dismiss`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
     );
   }
 

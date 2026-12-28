@@ -365,7 +365,31 @@ pub fn protected_router() -> Router<AppState> {
             "/api/kernel/sessions/{id}/events",
             get(kernel::handle_kernel_events),
         )
+        .route(
+            "/api/kernel/sessions/{id}/inbox",
+            get(kernel::handle_kernel_inbox_list).post(kernel::handle_kernel_inbox_enqueue),
+        )
         .route("/api/kernel/leases", get(kernel::handle_list_kernel_leases))
+        .route(
+            "/api/kernel/attention",
+            get(kernel::handle_kernel_attention_list).post(kernel::handle_kernel_attention_record),
+        )
+        .route(
+            "/api/kernel/attention/{id}",
+            get(kernel::handle_kernel_attention_get),
+        )
+        .route(
+            "/api/kernel/attention/{id}/ack",
+            post(kernel::handle_kernel_attention_ack),
+        )
+        .route(
+            "/api/kernel/attention/{id}/resolve",
+            post(kernel::handle_kernel_attention_resolve),
+        )
+        .route(
+            "/api/kernel/attention/{id}/dismiss",
+            post(kernel::handle_kernel_attention_dismiss),
+        )
         .route(
             "/api/bots/groups/{id}/threads",
             get(bots::handle_list_group_threads).post(bots::handle_create_group_thread),

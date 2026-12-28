@@ -15,7 +15,9 @@ use magpie_contracts::domain::{
 use magpie_im::BotProfile;
 use magpie_workbench::git_ops::{compute_line_diff, create_worktree, resolve_git_root};
 use maple_agent_kernel::{
-    ApprovalDecision, EventStore, InboxQueue, SqliteEventStore, WorkspaceLeaseRegistry,
+    ApprovalDecision, AttentionEntry, AttentionKind, AttentionLedger, AttentionRecordInput,
+    AttentionRecordResult, EventStore, InboxEnqueueResult, InboxMessage, InboxPriority,
+    InboxQueue, SqliteEventStore, SqliteInboxStore, WorkspaceLeaseRegistry,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
@@ -66,6 +68,8 @@ pub struct DriverStreamDelta {
 /// Shared runtime coordinator attached to `AppState`.
 pub struct AgentRuntimeManager {
     pub event_store: Arc<SqliteEventStore>,
+    pub inbox_store: Arc<SqliteInboxStore>,
+    pub attention_ledger: Arc<AttentionLedger>,
     pub leases: WorkspaceLeaseRegistry,
     pub spill_dir: PathBuf,
     active_inboxes: Mutex<HashMap<String, InboxQueue>>,
@@ -75,10 +79,16 @@ pub struct AgentRuntimeManager {
 impl AgentRuntimeManager {
     pub fn open(deck_home: &Path) -> Result<Self, String> {
         let db_path = deck_home.join("kernel_events.sqlite");
+        let inbox_db_path = deck_home.join("kernel_inbox.sqlite");
+        let attention_db_path = deck_home.join("kernel_attention.sqlite");
         let spill_dir = deck_home.join("spill");
         let event_store = Arc::new(SqliteEventStore::open(&db_path)?);
+        let inbox_store = Arc::new(SqliteInboxStore::open(&inbox_db_path)?);
+        let attention_ledger = Arc::new(AttentionLedger::open(&attention_db_path)?);
         Ok(Self {
             event_store,
+            inbox_store,
+            attention_ledger,
             leases: WorkspaceLeaseRegistry::new(),
             spill_dir,
             active_inboxes: Mutex::new(HashMap::new()),
@@ -107,6 +117,50 @@ impl AgentRuntimeManager {
             return true;
         }
         false
+    }
+
+    /// Persists and deduplicates an inbox message by optional `source_id`, and mirrors new
+    /// messages into the live in-memory `InboxQueue` when a turn is active for `session_id`.
+    pub fn enqueue_inbox(
+        &self,
+        session_id: &str,
+        priority: InboxPriority,
+        content: &str,
+        source_id: Option<&str>,
+    ) -> Result<(InboxEnqueueResult, bool), String> {
+        let res = self
+            .inbox_store
+            .enqueue(session_id, priority, content, source_id)?;
+        if res.deduplicated {
+            return Ok((res, false));
+        }
+
+        let delivered_live = self
+            .active_inboxes
+            .lock()
+            .ok()
+            .and_then(|g| g.get(session_id).cloned())
+            .map(|inbox| {
+                let live_res = inbox.push_with_source(
+                    content.to_string(),
+                    priority,
+                    res.message.source_id.clone(),
+                );
+                !live_res.deduplicated
+            })
+            .unwrap_or(false);
+
+        if delivered_live && priority == InboxPriority::Steer {
+            // Live active turn received the steer immediately; mark claimed in SQLite while
+            // keeping its `source_id` dedupe record intact across restarts.
+            let _ = self.inbox_store.claim_steers_only(session_id);
+        }
+
+        Ok((res, delivered_live))
+    }
+
+    pub fn list_pending_inbox(&self, session_id: &str) -> Result<Vec<InboxMessage>, String> {
+        self.inbox_store.pending_messages(session_id)
     }
 
     pub fn cancel_active(&self, key: &str) -> bool {
@@ -161,6 +215,101 @@ impl AgentRuntimeManager {
         after_seq: u64,
     ) -> Result<Vec<maple_agent_kernel::SessionEvent>, String> {
         self.event_store.list_events(session_id, after_seq)
+    }
+
+    pub fn record_attention(
+        &self,
+        input: AttentionRecordInput,
+    ) -> Result<AttentionRecordResult, String> {
+        self.attention_ledger.record(input)
+    }
+
+    pub fn get_attention(&self, id: &str) -> Result<Option<AttentionEntry>, String> {
+        self.attention_ledger.get(id)
+    }
+
+    pub fn list_active_attention(
+        &self,
+        session_id: Option<&str>,
+    ) -> Result<Vec<AttentionEntry>, String> {
+        self.attention_ledger.list_active(session_id)
+    }
+
+    pub fn list_session_attention(
+        &self,
+        session_id: &str,
+        include_settled: bool,
+    ) -> Result<Vec<AttentionEntry>, String> {
+        self.attention_ledger
+            .list_for_session(session_id, include_settled)
+    }
+
+    pub fn replay_attention(
+        &self,
+        after_updated_at_ms: u64,
+        session_id: Option<&str>,
+    ) -> Result<Vec<AttentionEntry>, String> {
+        self.attention_ledger
+            .replay_after(after_updated_at_ms, session_id)
+    }
+
+    pub fn pending_attention_count(&self, session_id: Option<&str>) -> Result<usize, String> {
+        self.attention_ledger.pending_count(session_id)
+    }
+
+    pub fn ack_attention(
+        &self,
+        id: &str,
+        expected_revision: Option<u64>,
+    ) -> Result<AttentionEntry, String> {
+        self.attention_ledger.ack(id, expected_revision)
+    }
+
+    pub fn resolve_attention(
+        &self,
+        id: &str,
+        resolution_json: serde_json::Value,
+        expected_revision: Option<u64>,
+    ) -> Result<AttentionEntry, String> {
+        let entry = self
+            .attention_ledger
+            .resolve(id, resolution_json.clone(), expected_revision)?;
+        // If this attention entry mirrors a live `kern_*` approval waiter, wake it cleanly.
+        if entry.kind == AttentionKind::Approval && entry.source_id.starts_with("kern_") {
+            let action = resolution_json
+                .get("action")
+                .and_then(|v| v.as_str())
+                .map(|raw| match raw.trim().to_ascii_lowercase().as_str() {
+                    "deny" => DecisionAction::Deny,
+                    "allow-always" | "allow_always" => DecisionAction::AllowAlways,
+                    "answer" => DecisionAction::Answer,
+                    _ => DecisionAction::AllowOnce,
+                })
+                .unwrap_or(DecisionAction::AllowOnce);
+            let answer_text = resolution_json
+                .get("answerText")
+                .or_else(|| resolution_json.get("reason"))
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned);
+            let _ = self.resolve_approval(&entry.source_id, action, answer_text);
+        }
+        Ok(entry)
+    }
+
+    pub fn dismiss_attention(
+        &self,
+        id: &str,
+        expected_revision: Option<u64>,
+    ) -> Result<AttentionEntry, String> {
+        self.attention_ledger.dismiss(id, expected_revision)
+    }
+
+    pub fn attach_attention_outbox(
+        &self,
+        id: &str,
+        outbox_id: &str,
+    ) -> Result<AttentionEntry, String> {
+        self.attention_ledger.attach_outbox_id(id, outbox_id)
     }
 }
 

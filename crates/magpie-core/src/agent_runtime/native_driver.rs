@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use magpie_contracts::approvals::{ApprovalAsk, AskKind, AskStatus, RiskLevel};
 use maple_agent_kernel::{
-    AgentKernel, ApprovalDecision, ApprovalHandler, BoxFuture, InboxQueue, KernelRunConfig,
-    LocalExecHost, ModelBackend, ModelStepOutput, ModelStepRequest, ModelStreamEvent,
-    PostExecuteEffect, PostExecuteHook, SpillManager, ToolPipeline,
+    AgentKernel, ApprovalDecision, ApprovalHandler, AttentionKind, AttentionRecordInput,
+    BoxFuture, InboxQueue, KernelRunConfig, LocalExecHost, ModelBackend, ModelStepOutput,
+    ModelStepRequest, ModelStreamEvent, PostExecuteEffect, PostExecuteHook, SpillManager,
+    ToolPipeline,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -106,6 +107,26 @@ impl ApprovalHandler for CoreApprovalBridge {
                     reason: format!("persist approval ask failed: {err}"),
                 };
             }
+            let attention_id = self
+                .state
+                .agent_runtime
+                .record_attention(AttentionRecordInput {
+                    session_id: sid.clone(),
+                    source_id: ask_id.clone(),
+                    kind: AttentionKind::Approval,
+                    title: format!("Approve kernel tool `{tname}`"),
+                    summary: ask.summary.clone(),
+                    payload_json: json!({
+                        "askId": ask.ask_id,
+                        "fenceToken": ask.fence_token,
+                        "toolName": ask.tool_name,
+                        "riskLevel": ask.risk_level,
+                    }),
+                    outbox_id: None,
+                })
+                .ok()
+                .map(|r| r.entry.id);
+
             self.state.event_bus.publish_with_meta(
                 "asks",
                 Some(&ask.ask_id),
@@ -120,12 +141,32 @@ impl ApprovalHandler for CoreApprovalBridge {
             let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
             loop {
                 if self.inbox.is_cancelled() {
+                    if let Some(ref att_id) = attention_id {
+                        let _ = self.state.agent_runtime.dismiss_attention(att_id, None);
+                    }
                     return ApprovalDecision::Denied {
                         reason: "Cancelled while awaiting approval".to_string(),
                     };
                 }
                 match tokio::time::timeout(Duration::from_millis(120), &mut rx).await {
-                    Ok(Ok(decision)) => return decision,
+                    Ok(Ok(decision)) => {
+                        if let Some(ref att_id) = attention_id {
+                            let res_json = match &decision {
+                                ApprovalDecision::ApprovedOnce => {
+                                    json!({ "action": "allow-once" })
+                                }
+                                ApprovalDecision::Denied { reason } => {
+                                    json!({ "action": "deny", "reason": reason })
+                                }
+                            };
+                            let _ = self
+                                .state
+                                .agent_runtime
+                                .attention_ledger
+                                .resolve(att_id, res_json, None);
+                        }
+                        return decision;
+                    }
                     Ok(Err(_)) => {
                         return ApprovalDecision::Denied {
                             reason: "Approval waiter channel closed".to_string(),

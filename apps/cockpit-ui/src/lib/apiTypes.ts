@@ -1632,6 +1632,104 @@ export interface ComputerUseStatus {
   recentAudits: ComputerUseAuditEntry[];
 }
 
+export type KernelInboxPriority = "followup" | "steer";
+
+export interface KernelInboxMessage {
+  id: string;
+  content: string;
+  priority: KernelInboxPriority;
+  sourceId?: string;
+  createdAt: number;
+}
+
+export interface KernelInboxListResponse {
+  ok: boolean;
+  at: number;
+  sessionId: string;
+  count: number;
+  messages: KernelInboxMessage[];
+}
+
+export interface KernelInboxEnqueuePayload {
+  content: string;
+  priority?: KernelInboxPriority;
+  sourceId?: string;
+}
+
+export interface KernelInboxEnqueueResponse {
+  ok: boolean;
+  sessionId: string;
+  delivered: boolean;
+  deduplicated: boolean;
+  message: KernelInboxMessage;
+}
+
+export type KernelAttentionKind = "approval" | "question" | "failed" | "completed";
+
+export type KernelAttentionStatus = "pending" | "acked" | "resolved" | "dismissed";
+
+export interface KernelAttentionEntry {
+  id: string;
+  sessionId: string;
+  sourceId: string;
+  kind: KernelAttentionKind;
+  status: KernelAttentionStatus;
+  title: string;
+  summary: string;
+  payloadJson: unknown;
+  resolutionJson?: unknown;
+  outboxId?: string;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  ackedAt?: number;
+  resolvedAt?: number;
+}
+
+export interface KernelAttentionListQuery {
+  sessionId?: string;
+  includeSettled?: boolean;
+  afterUpdatedAt?: number;
+}
+
+export interface KernelAttentionListResponse {
+  ok: boolean;
+  at: number;
+  pendingCount: number;
+  count: number;
+  entries: KernelAttentionEntry[];
+}
+
+export interface KernelAttentionRecordPayload {
+  sessionId: string;
+  sourceId: string;
+  kind: KernelAttentionKind;
+  title: string;
+  summary: string;
+  payloadJson?: unknown;
+  outboxId?: string;
+}
+
+export interface KernelAttentionRecordResponse {
+  ok: boolean;
+  deduplicated: boolean;
+  entry: KernelAttentionEntry;
+}
+
+export interface KernelAttentionEntryResponse {
+  ok: boolean;
+  entry: KernelAttentionEntry;
+}
+
+export interface KernelAttentionResolvePayload {
+  resolution?: unknown;
+  expectedRevision?: number;
+}
+
+export interface KernelAttentionRevisionPayload {
+  expectedRevision?: number;
+}
+
 export type {
   AgentDefinitionRecord,
   AgentInstanceRecord,

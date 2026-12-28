@@ -3,7 +3,15 @@
 //! - `POST /api/kernel/sessions/{id}/steer`
 //! - `POST /api/kernel/sessions/{id}/cancel`
 //! - `GET  /api/kernel/sessions/{id}/events`
+//! - `GET  /api/kernel/sessions/{id}/inbox`
+//! - `POST /api/kernel/sessions/{id}/inbox`
 //! - `GET  /api/kernel/leases`
+//! - `GET  /api/kernel/attention`
+//! - `POST /api/kernel/attention`
+//! - `GET  /api/kernel/attention/{id}`
+//! - `POST /api/kernel/attention/{id}/ack`
+//! - `POST /api/kernel/attention/{id}/resolve`
+//! - `POST /api/kernel/attention/{id}/dismiss`
 
 use std::path::PathBuf;
 
@@ -12,9 +20,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use magpie_contracts::domain::AgentPlatformKind;
-use maple_agent_kernel::{derive_model_messages, InboxQueue};
+use maple_agent_kernel::{
+    derive_model_messages, AttentionKind, AttentionRecordInput, InboxPriority, InboxQueue,
+};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::agent_runtime::{dispatch_agent_turn, AgentDriverRequest};
 use crate::llm::ResolvedLlmProvider;
@@ -42,12 +52,67 @@ pub struct KernelTurnBody {
     pub require_read_before_edit: Option<bool>,
     #[serde(default)]
     pub auto_approve_tools: Option<bool>,
+    #[serde(default)]
+    pub source_id: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KernelSteerBody {
     pub text: String,
+    #[serde(default)]
+    pub source_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KernelInboxEnqueueBody {
+    pub content: String,
+    #[serde(default)]
+    pub priority: Option<InboxPriority>,
+    #[serde(default)]
+    pub source_id: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KernelAttentionQuery {
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub include_settled: bool,
+    #[serde(default)]
+    pub after_updated_at: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KernelAttentionCreateBody {
+    pub session_id: String,
+    pub source_id: String,
+    pub kind: AttentionKind,
+    pub title: String,
+    pub summary: String,
+    #[serde(default)]
+    pub payload_json: Value,
+    #[serde(default)]
+    pub outbox_id: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KernelAttentionRevisionBody {
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KernelAttentionResolveBody {
+    #[serde(default)]
+    pub resolution: Value,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -87,6 +152,35 @@ pub async fn handle_kernel_turn(
             Json(json!({ "ok": false, "error": "prompt must not be empty" })),
         )
             .into_response();
+    }
+
+    if let Some(raw_source) = body.source_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        match state.agent_runtime.inbox_store.enqueue(
+            &session_id,
+            InboxPriority::Followup,
+            &prompt,
+            Some(raw_source),
+        ) {
+            Ok(res) if res.deduplicated => {
+                return Json(json!({
+                    "ok": true,
+                    "sessionId": session_id,
+                    "deduplicated": true,
+                    "message": res.message,
+                }))
+                .into_response();
+            }
+            Ok(_) => {
+                let _ = state.agent_runtime.inbox_store.claim_step_batch(&session_id);
+            }
+            Err(err) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "ok": false, "error": err })),
+                )
+                    .into_response();
+            }
+        }
     }
 
     let workspace_dir = body
@@ -181,13 +275,22 @@ pub async fn handle_kernel_steer(
         )
             .into_response();
     }
-    let delivered = state.agent_runtime.steer_active(&session_id, text);
-    Json(json!({
-        "ok": true,
-        "sessionId": session_id,
-        "delivered": delivered,
-    }))
-    .into_response()
+    match state.agent_runtime.enqueue_inbox(
+        &session_id,
+        InboxPriority::Steer,
+        text,
+        body.source_id.as_deref(),
+    ) {
+        Ok((res, delivered)) => Json(json!({
+            "ok": true,
+            "sessionId": session_id,
+            "delivered": delivered,
+            "deduplicated": res.deduplicated,
+            "message": res.message,
+        }))
+        .into_response(),
+        Err(err) => kernel_error_response(err),
+    }
 }
 
 pub async fn handle_kernel_cancel(
@@ -235,4 +338,214 @@ pub async fn handle_list_kernel_leases(State(state): State<AppState>) -> impl In
         "count": leases.len(),
         "leases": leases,
     }))
+}
+
+fn kernel_error_response(err: String) -> Response {
+    let status = if err.starts_with("INVALID_ARGUMENT") {
+        StatusCode::BAD_REQUEST
+    } else if err.starts_with("NOT_FOUND") {
+        StatusCode::NOT_FOUND
+    } else if err.starts_with("REVISION_CONFLICT") || err.starts_with("ALREADY_SETTLED") {
+        StatusCode::CONFLICT
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    (status, Json(json!({ "ok": false, "error": err }))).into_response()
+}
+
+pub async fn handle_kernel_inbox_list(
+    State(state): State<AppState>,
+    AxumPath(session_id): AxumPath<String>,
+) -> Response {
+    match state.agent_runtime.list_pending_inbox(&session_id) {
+        Ok(messages) => Json(json!({
+            "ok": true,
+            "at": now_ms(),
+            "sessionId": session_id,
+            "count": messages.len(),
+            "messages": messages,
+        }))
+        .into_response(),
+        Err(err) => kernel_error_response(err),
+    }
+}
+
+pub async fn handle_kernel_inbox_enqueue(
+    State(state): State<AppState>,
+    AxumPath(session_id): AxumPath<String>,
+    Json(body): Json<KernelInboxEnqueueBody>,
+) -> Response {
+    let content = body.content.trim();
+    if content.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "INVALID_ARGUMENT: inbox content must not be empty" })),
+        )
+            .into_response();
+    }
+    let priority = body.priority.unwrap_or(InboxPriority::Followup);
+    match state
+        .agent_runtime
+        .enqueue_inbox(&session_id, priority, content, body.source_id.as_deref())
+    {
+        Ok((res, delivered)) => Json(json!({
+            "ok": true,
+            "sessionId": session_id,
+            "delivered": delivered,
+            "deduplicated": res.deduplicated,
+            "message": res.message,
+        }))
+        .into_response(),
+        Err(err) => kernel_error_response(err),
+    }
+}
+
+pub async fn handle_kernel_attention_list(
+    State(state): State<AppState>,
+    Query(q): Query<KernelAttentionQuery>,
+) -> Response {
+    let session_filter = q.session_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let entries_res = if let Some(after_ts) = q.after_updated_at {
+        state.agent_runtime.replay_attention(after_ts, session_filter)
+    } else if q.include_settled {
+        if let Some(sid) = session_filter {
+            state.agent_runtime.list_session_attention(sid, true)
+        } else {
+            state.agent_runtime.replay_attention(0, None)
+        }
+    } else {
+        state.agent_runtime.list_active_attention(session_filter)
+    };
+
+    let entries = match entries_res {
+        Ok(v) => v,
+        Err(err) => return kernel_error_response(err),
+    };
+    let pending_count = match state.agent_runtime.pending_attention_count(session_filter) {
+        Ok(c) => c,
+        Err(err) => return kernel_error_response(err),
+    };
+
+    Json(json!({
+        "ok": true,
+        "at": now_ms(),
+        "pendingCount": pending_count,
+        "count": entries.len(),
+        "entries": entries,
+    }))
+    .into_response()
+}
+
+pub async fn handle_kernel_attention_record(
+    State(state): State<AppState>,
+    Json(body): Json<KernelAttentionCreateBody>,
+) -> Response {
+    match state.agent_runtime.record_attention(AttentionRecordInput {
+        session_id: body.session_id,
+        source_id: body.source_id,
+        kind: body.kind,
+        title: body.title,
+        summary: body.summary,
+        payload_json: body.payload_json,
+        outbox_id: body.outbox_id,
+    }) {
+        Ok(res) => {
+            if !res.deduplicated {
+                state.event_bus.publish_with_meta(
+                    "attention",
+                    Some(&res.entry.id),
+                    json!({ "action": "recorded", "entry": res.entry }),
+                    None,
+                );
+            }
+            Json(json!({
+                "ok": true,
+                "deduplicated": res.deduplicated,
+                "entry": res.entry,
+            }))
+            .into_response()
+        }
+        Err(err) => kernel_error_response(err),
+    }
+}
+
+pub async fn handle_kernel_attention_get(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    match state.agent_runtime.get_attention(&id) {
+        Ok(Some(entry)) => Json(json!({ "ok": true, "entry": entry })).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("NOT_FOUND: attention `{id}` does not exist") })),
+        )
+            .into_response(),
+        Err(err) => kernel_error_response(err),
+    }
+}
+
+pub async fn handle_kernel_attention_ack(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    body: Option<Json<KernelAttentionRevisionBody>>,
+) -> Response {
+    let expected_revision = body.and_then(|Json(b)| b.expected_revision);
+    match state.agent_runtime.ack_attention(&id, expected_revision) {
+        Ok(entry) => {
+            state.event_bus.publish_with_meta(
+                "attention",
+                Some(&entry.id),
+                json!({ "action": "acked", "entry": entry }),
+                None,
+            );
+            Json(json!({ "ok": true, "entry": entry })).into_response()
+        }
+        Err(err) => kernel_error_response(err),
+    }
+}
+
+pub async fn handle_kernel_attention_resolve(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    body: Option<Json<KernelAttentionResolveBody>>,
+) -> Response {
+    let (resolution, expected_revision) = match body {
+        Some(Json(b)) => (b.resolution, b.expected_revision),
+        None => (Value::Null, None),
+    };
+    match state
+        .agent_runtime
+        .resolve_attention(&id, resolution, expected_revision)
+    {
+        Ok(entry) => {
+            state.event_bus.publish_with_meta(
+                "attention",
+                Some(&entry.id),
+                json!({ "action": "resolved", "entry": entry }),
+                None,
+            );
+            Json(json!({ "ok": true, "entry": entry })).into_response()
+        }
+        Err(err) => kernel_error_response(err),
+    }
+}
+
+pub async fn handle_kernel_attention_dismiss(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    body: Option<Json<KernelAttentionRevisionBody>>,
+) -> Response {
+    let expected_revision = body.and_then(|Json(b)| b.expected_revision);
+    match state.agent_runtime.dismiss_attention(&id, expected_revision) {
+        Ok(entry) => {
+            state.event_bus.publish_with_meta(
+                "attention",
+                Some(&entry.id),
+                json!({ "action": "dismissed", "entry": entry }),
+                None,
+            );
+            Json(json!({ "ok": true, "entry": entry })).into_response()
+        }
+        Err(err) => kernel_error_response(err),
+    }
 }
