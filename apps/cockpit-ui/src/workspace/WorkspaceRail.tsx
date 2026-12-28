@@ -7,7 +7,7 @@ import type {
   ProjectRecord,
   RunSnapshot,
 } from "../contracts/types";
-import type { ScannedSessionItem } from "../lib/apiTypes";
+import type { KernelAttentionEntry, ScannedSessionItem } from "../lib/apiTypes";
 import { fmtClientLabel } from "../lib/format";
 import type { Lang } from "../lib/i18n";
 import type { WorkspaceTarget } from "../state/workspaceStore";
@@ -22,6 +22,7 @@ interface WorkspaceRailProps {
   botGroups: BotGroupRecord[];
   collabRuns: RunSnapshot[];
   asks: ApprovalAsk[];
+  attentionEntries: KernelAttentionEntry[];
   target: WorkspaceTarget;
   onSelectTarget: (
     target: WorkspaceTarget,
@@ -38,6 +39,13 @@ interface WorkspaceRailProps {
     action: DecisionAction,
     answerText?: string
   ) => Promise<void>;
+  onAckAttention: (id: string, expectedRevision?: number) => Promise<void>;
+  onResolveAttention: (
+    id: string,
+    resolution?: unknown,
+    expectedRevision?: number
+  ) => Promise<void>;
+  onDismissAttention: (id: string, expectedRevision?: number) => Promise<void>;
 }
 
 function normPath(raw?: string | null): string {
@@ -63,6 +71,7 @@ export const WorkspaceRail: React.FC<WorkspaceRailProps> = ({
   botGroups,
   collabRuns,
   asks,
+  attentionEntries,
   target,
   onSelectTarget,
   onSelectRun,
@@ -71,6 +80,9 @@ export const WorkspaceRail: React.FC<WorkspaceRailProps> = ({
   onCreateBot,
   onAddProject,
   onDecideAsk,
+  onAckAttention,
+  onResolveAttention,
+  onDismissAttention,
 }) => {
   const zh = lang === "zh";
   const [query, setQuery] = useState("");
@@ -276,8 +288,15 @@ export const WorkspaceRail: React.FC<WorkspaceRailProps> = ({
       <NeedsYouStrip
         lang={lang}
         asks={asks}
+        attentionEntries={attentionEntries}
         onFocusAsk={handleFocusAsk}
+        onFocusSession={(sessionId) =>
+          onSelectTarget({ kind: "session", sessionId }, { openInspector: true })
+        }
         onDecideAsk={onDecideAsk}
+        onAckAttention={onAckAttention}
+        onResolveAttention={onResolveAttention}
+        onDismissAttention={onDismissAttention}
       />
 
       {/* Unified Scroll Tree */}

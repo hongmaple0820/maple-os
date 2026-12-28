@@ -12,6 +12,7 @@ import type {
 import type {
   HudSnapshotPayload,
   InstalledRuntimeInfo,
+  KernelAttentionEntry,
   ModelCatalogGroup,
   ScannedSessionItem,
   SessionAttachmentRecord,
@@ -50,6 +51,14 @@ interface SessionsPageProps {
     action: DecisionAction,
     answerText?: string
   ) => Promise<void>;
+  attentionEntries?: KernelAttentionEntry[];
+  onAckAttention?: (id: string, expectedRevision?: number) => Promise<void>;
+  onResolveAttention?: (
+    id: string,
+    resolution?: unknown,
+    expectedRevision?: number
+  ) => Promise<void>;
+  onDismissAttention?: (id: string, expectedRevision?: number) => Promise<void>;
   initialSessionId?: string | null;
   embedded?: boolean;
   externalMode?: WorkspaceMode;
@@ -78,6 +87,10 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
   llmProviders,
   subscribeSessionStream,
   onDecideAsk,
+  attentionEntries = [],
+  onAckAttention,
+  onResolveAttention,
+  onDismissAttention,
   initialSessionId,
   embedded = false,
   externalMode,
@@ -727,6 +740,9 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
   };
 
   const activeAsks = activeSession ? asksBySession.get(activeSession.id) ?? [] : [];
+  const activeAttentionEntries = activeSession
+    ? attentionEntries.filter((e) => e.sessionId === activeSession.id)
+    : [];
   const currentModelSelectVal = `${transcript?.providerId ?? ""}::${transcript?.model ?? ""}`;
   const isMtime = activeSession?.source.kind === "mtime";
   const canJumpWindow = Boolean(
@@ -1353,6 +1369,7 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
           lineage={lineage}
           attachments={sessionAttachments}
           sessionAsks={activeAsks}
+          sessionAttention={activeAttentionEntries}
           busyAction={busyLifecycle}
           onSelectSession={(sid) => setSelectedId(sid)}
           onRenameSession={handleRenameSession}
@@ -1367,6 +1384,9 @@ export const SessionsPage: React.FC<SessionsPageProps> = ({
             onNotice(zh ? "已将附件路径加入对话输入" : "Attachment added to composer");
           }}
           onDecideAsk={onDecideAsk}
+          onAckAttention={onAckAttention}
+          onResolveAttention={onResolveAttention}
+          onDismissAttention={onDismissAttention}
           onClose={() => setInspectorOpen(false)}
         />
       )}

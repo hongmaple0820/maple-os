@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { AttentionCenterDrawer } from "../components/AttentionCenterDrawer";
 import { CommandPalette } from "../components/CommandPalette";
 import {
   applyGlassPrefs,
@@ -44,6 +45,7 @@ export const CockpitApp: React.FC = () => {
   const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [voiceWakeSignal, setVoiceWakeSignal] = useState<VoiceWakeSignal | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [attentionDrawerOpen, setAttentionDrawerOpen] = useState(false);
   const [period, setPeriod] = useState<"24h" | "7d" | "30d">("24h");
   const [systemLight, setSystemLight] = useState<boolean>(() =>
     typeof window !== "undefined" &&
@@ -145,6 +147,24 @@ export const CockpitApp: React.FC = () => {
         : rawAsks.filter((a) => a.environmentId === ui.hostFilter),
     [rawAsks, ui.hostFilter]
   );
+
+  const localEnvId = data.snapshot?.state.environmentId;
+  const hostAttentionEntries = useMemo(
+    () =>
+      ui.hostFilter === "all" || (localEnvId && ui.hostFilter === localEnvId)
+        ? data.attentionEntries
+        : [],
+    [data.attentionEntries, ui.hostFilter, localEnvId]
+  );
+
+  const unmirroredAttentionEntries = useMemo(() => {
+    const askIds = new Set(asks.map((a) => a.askId));
+    return hostAttentionEntries.filter(
+      (e) => !(e.kind === "approval" && askIds.has(e.sourceId))
+    );
+  }, [hostAttentionEntries, asks]);
+
+  const totalNeedsYouCount = asks.length + unmirroredAttentionEntries.length;
 
   const activeCount = useMemo(
     () => sessions.filter((s) => s.phase === "running" || s.phase === "waiting").length,
@@ -377,7 +397,7 @@ export const CockpitApp: React.FC = () => {
   };
 
   const paletteNavItems: { id: NavTabId; label: string; badge?: number }[] = [
-    { id: "overview", label: zh ? "工作空间 (⌘1)" : "Workspace (⌘1)", badge: asks.length || activeCount || undefined },
+    { id: "overview", label: zh ? "工作空间 (⌘1)" : "Workspace (⌘1)", badge: totalNeedsYouCount || activeCount || undefined },
     { id: "agents", label: zh ? "工作流与治理 (⌘2)" : "Workflows & SCALE (⌘2)", badge: runningRunsCount || undefined },
     { id: "devices", label: zh ? "多设备与手机伴侣 (⌘3)" : "Devices & Companion (⌘3)", badge: onlinePeersCount || undefined },
     { id: "gateway", label: zh ? "生态 / MCP 网关 (⌘4)" : "Ecosystem / MCP Gateway", badge: data.gatewayStatus?.exposedToolCount || undefined },
@@ -392,15 +412,7 @@ export const CockpitApp: React.FC = () => {
   };
 
   const handleClickPendingAsks = () => {
-    ws.setDomain("workspace");
-    if (ui.railCollapsed) ws.toggleRailCollapsed();
-    if (asks.length > 0) {
-      const first = asks[0];
-      ws.selectTarget(
-        { kind: "session", sessionId: first.sessionId },
-        { askId: first.askId, openInspector: true }
-      );
-    }
+    setAttentionDrawerOpen(true);
   };
 
   return (
@@ -408,7 +420,7 @@ export const CockpitApp: React.FC = () => {
       <AppRail
         lang={lang}
         activeDomain={ui.domain}
-        pendingAsksCount={asks.length}
+        pendingAsksCount={totalNeedsYouCount}
         activeSessionsCount={activeCount}
         runningRunsCount={runningRunsCount}
         onlinePeersCount={onlinePeersCount}
@@ -435,7 +447,7 @@ export const CockpitApp: React.FC = () => {
           hostFilter={ui.hostFilter}
           onChangeHostFilter={ws.setHostFilter}
           nodeOptions={nodeOptions}
-          pendingAsksCount={asks.length}
+          pendingAsksCount={totalNeedsYouCount}
           onClickPendingAsks={handleClickPendingAsks}
           onOpenPalette={() => setPaletteOpen(true)}
           themeMode={themeMode}
@@ -467,6 +479,7 @@ export const CockpitApp: React.FC = () => {
                 botGroups={data.botGroups}
                 collabRuns={data.collabRuns}
                 asks={asks}
+                attentionEntries={unmirroredAttentionEntries}
                 onlinePeersCount={onlinePeersCount}
                 modelCatalog={data.modelCatalog}
                 installedRuntimes={data.installedRuntimes}
@@ -489,6 +502,9 @@ export const CockpitApp: React.FC = () => {
                 subscribeSessionStream={data.subscribeSessionStream}
                 subscribeBotStream={data.subscribeBotStream}
                 onDecideAsk={data.handleDecideAsk}
+                onAckAttention={data.handleAckAttention}
+                onResolveAttention={data.handleResolveAttention}
+                onDismissAttention={data.handleDismissAttention}
                 onRefresh={refresh}
                 onNotice={data.setStatusBanner}
               />
@@ -589,6 +605,28 @@ export const CockpitApp: React.FC = () => {
           </Suspense>
         </div>
       </main>
+
+      <AttentionCenterDrawer
+        open={attentionDrawerOpen}
+        lang={lang}
+        asks={asks}
+        attentionEntries={hostAttentionEntries}
+        onClose={() => setAttentionDrawerOpen(false)}
+        onRefresh={async () => {
+          if (data.client) await data.refreshAll(data.client);
+        }}
+        onFocusSession={(sessionId, askId) => {
+          ws.setDomain("workspace");
+          ws.selectTarget(
+            { kind: "session", sessionId },
+            { askId: askId ?? null, openInspector: true }
+          );
+        }}
+        onDecideAsk={data.handleDecideAsk}
+        onAckAttention={data.handleAckAttention}
+        onResolveAttention={data.handleResolveAttention}
+        onDismissAttention={data.handleDismissAttention}
+      />
 
       <CommandPalette
         open={paletteOpen}

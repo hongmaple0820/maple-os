@@ -11,6 +11,7 @@ import type {
 import type {
   HudSnapshotPayload,
   InstalledRuntimeInfo,
+  KernelAttentionEntry,
   ModelCatalogGroup,
   ScannedSessionItem,
 } from "../lib/apiTypes";
@@ -34,6 +35,7 @@ interface WorkspaceViewProps {
   botGroups: BotGroupRecord[];
   collabRuns: RunSnapshot[];
   asks: ApprovalAsk[];
+  attentionEntries: KernelAttentionEntry[];
   onlinePeersCount: number;
   modelCatalog: ModelCatalogGroup[];
   installedRuntimes: InstalledRuntimeInfo[];
@@ -61,6 +63,13 @@ interface WorkspaceViewProps {
     action: DecisionAction,
     answerText?: string
   ) => Promise<void>;
+  onAckAttention: (id: string, expectedRevision?: number) => Promise<void>;
+  onResolveAttention: (
+    id: string,
+    resolution?: unknown,
+    expectedRevision?: number
+  ) => Promise<void>;
+  onDismissAttention: (id: string, expectedRevision?: number) => Promise<void>;
   onRefresh: () => Promise<void>;
   onNotice: (msg: string) => void;
 }
@@ -75,6 +84,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   botGroups,
   collabRuns,
   asks,
+  attentionEntries,
   onlinePeersCount,
   modelCatalog,
   installedRuntimes,
@@ -94,6 +104,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   subscribeSessionStream,
   subscribeBotStream,
   onDecideAsk,
+  onAckAttention,
+  onResolveAttention,
+  onDismissAttention,
   onRefresh,
   onNotice,
 }) => {
@@ -175,6 +188,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             botGroups={botGroups}
             collabRuns={collabRuns}
             asks={asks}
+            attentionEntries={attentionEntries}
             target={target}
             onSelectTarget={onSelectTarget}
             onSelectRun={onSelectRun}
@@ -183,6 +197,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             onCreateBot={handleCreateBot}
             onAddProject={handleAddProject}
             onDecideAsk={onDecideAsk}
+            onAckAttention={onAckAttention}
+            onResolveAttention={onResolveAttention}
+            onDismissAttention={onDismissAttention}
           />
           <div
             className="ws-rail-splitter"
@@ -210,6 +227,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             llmProviders={llmProviders}
             subscribeSessionStream={subscribeSessionStream}
             onDecideAsk={onDecideAsk}
+            attentionEntries={attentionEntries}
+            onAckAttention={onAckAttention}
+            onResolveAttention={onResolveAttention}
+            onDismissAttention={onDismissAttention}
             initialSessionId={target.sessionId === "__new__" ? null : target.sessionId}
             externalMode={stageMode}
             onModeChange={onChangeStageMode}

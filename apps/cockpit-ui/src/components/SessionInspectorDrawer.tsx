@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { ApprovalAsk, DecisionAction, SessionTranscriptPayload } from "../contracts/types";
 import type {
+  KernelAttentionEntry,
   ScannedSessionItem,
   SessionAttachmentRecord,
   SessionLineageInfo,
@@ -16,6 +17,7 @@ export interface SessionInspectorDrawerProps {
   lineage: SessionLineageInfo | null;
   attachments: SessionAttachmentRecord[];
   sessionAsks: ApprovalAsk[];
+  sessionAttention?: KernelAttentionEntry[];
   busyAction: boolean;
   onSelectSession: (id: string) => void;
   onRenameSession: (newTitle: string, worktreePath: string) => Promise<void>;
@@ -31,6 +33,13 @@ export interface SessionInspectorDrawerProps {
     action: DecisionAction,
     answerText?: string
   ) => Promise<void>;
+  onAckAttention?: (id: string, expectedRevision?: number) => Promise<void>;
+  onResolveAttention?: (
+    id: string,
+    resolution?: unknown,
+    expectedRevision?: number
+  ) => Promise<void>;
+  onDismissAttention?: (id: string, expectedRevision?: number) => Promise<void>;
   onClose: () => void;
 }
 
@@ -53,6 +62,7 @@ export const SessionInspectorDrawer: React.FC<SessionInspectorDrawerProps> = ({
   lineage,
   attachments,
   sessionAsks,
+  sessionAttention = [],
   busyAction,
   onSelectSession,
   onRenameSession,
@@ -63,6 +73,9 @@ export const SessionInspectorDrawer: React.FC<SessionInspectorDrawerProps> = ({
   onDeleteAttachment,
   onInjectAttachmentToDraft,
   onDecideAsk,
+  onAckAttention,
+  onResolveAttention,
+  onDismissAttention,
   onClose,
 }) => {
   const zh = lang === "zh";
@@ -112,17 +125,21 @@ export const SessionInspectorDrawer: React.FC<SessionInspectorDrawerProps> = ({
         </button>
       </div>
 
-      {/* Section 1: Pending Approvals (Three-state cards) */}
+      {/* Section 1: Pending Approvals & Durable Attention Ledger */}
       <div className="inspector-section">
         <div className="inspector-sec-head">
-          <span>{zh ? "待审批请求" : "Pending Approvals"}</span>
-          <span className={`md-pill tabular-nums ${sessionAsks.length > 0 ? "warn" : ""}`}>
-            {sessionAsks.length}
+          <span>{zh ? "待审批与注意力台账" : "Approvals & Attention"}</span>
+          <span
+            className={`md-pill tabular-nums ${
+              sessionAsks.length + sessionAttention.length > 0 ? "warn" : ""
+            }`}
+          >
+            {sessionAsks.length + sessionAttention.length}
           </span>
         </div>
-        {sessionAsks.length === 0 ? (
+        {sessionAsks.length === 0 && sessionAttention.length === 0 ? (
           <div className="muted" style={{ fontSize: 11.5 }}>
-            {zh ? "当前会话无阻塞审批。" : "No blocking approvals in this session."}
+            {zh ? "当前会话无阻塞审批或待确认台账。" : "No blocking approvals or attention items."}
           </div>
         ) : (
           <div style={{ display: "grid", gap: 8 }}>
@@ -135,6 +152,84 @@ export const SessionInspectorDrawer: React.FC<SessionInspectorDrawerProps> = ({
                 compact
                 onDecide={onDecideAsk}
               />
+            ))}
+            {sessionAttention.map((entry) => (
+              <div
+                key={entry.id}
+                className={`attention-ledger-card is-${entry.kind}`}
+                data-testid={`inspector-attention-${entry.id}`}
+              >
+                <div className="attention-ledger-head">
+                  <div className="attention-badges">
+                    <span
+                      className={`md-pill ${
+                        entry.kind === "failed"
+                          ? "bad"
+                          : entry.kind === "completed"
+                            ? "ok"
+                            : entry.kind === "question"
+                              ? "info"
+                              : "warn"
+                      }`}
+                    >
+                      {entry.kind}
+                    </span>
+                    <span className="muted mono" style={{ fontSize: 10 }}>
+                      rev #{entry.revision}
+                    </span>
+                  </div>
+                </div>
+                <div className="attention-ledger-title">{entry.title}</div>
+                {entry.summary && (
+                  <div className="attention-ledger-summary">{entry.summary}</div>
+                )}
+                <div className="attention-ledger-actions">
+                  {entry.status === "pending" && onAckAttention && (
+                    <button
+                      type="button"
+                      className="md-btn sm"
+                      disabled={busyAction}
+                      onClick={() => void onAckAttention(entry.id, entry.revision)}
+                    >
+                      {zh ? "已阅" : "Ack"}
+                    </button>
+                  )}
+                  {onResolveAttention && (
+                    <button
+                      type="button"
+                      className="md-btn sm primary"
+                      disabled={busyAction}
+                      onClick={() =>
+                        void onResolveAttention(
+                          entry.id,
+                          entry.kind === "approval"
+                            ? { action: "allow-once" }
+                            : { action: "resolved" },
+                          entry.revision
+                        )
+                      }
+                    >
+                      {entry.kind === "approval"
+                        ? zh
+                          ? "允许"
+                          : "Allow"
+                        : zh
+                          ? "解决"
+                          : "Resolve"}
+                    </button>
+                  )}
+                  {onDismissAttention && (
+                    <button
+                      type="button"
+                      className="attention-ghost-btn"
+                      disabled={busyAction}
+                      onClick={() => void onDismissAttention(entry.id, entry.revision)}
+                    >
+                      {zh ? "忽略" : "Dismiss"}
+                    </button>
+                  )}
+                </div>
+              </div>
             ))}
           </div>
         )}

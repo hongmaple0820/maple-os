@@ -20,6 +20,7 @@ import type {
   IntelBriefingPayload,
   IntelDealsPayload,
   IntelResetsPayload,
+  KernelAttentionEntry,
   MeshStatusPayload,
   ModelCatalogGroup,
   PluginHealth,
@@ -77,6 +78,8 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
   const [llmProviders, setLlmProviders] = useState<LlmProviderRecord[]>([]);
   const [modelCatalog, setModelCatalog] = useState<ModelCatalogGroup[]>([]);
   const [installedRuntimes, setInstalledRuntimes] = useState<InstalledRuntimeInfo[]>([]);
+  const [attentionEntries, setAttentionEntries] = useState<KernelAttentionEntry[]>([]);
+  const [attentionPendingCount, setAttentionPendingCount] = useState<number>(0);
   const [autostartOn, setAutostartOn] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [settingsOverride, setSettingsOverride] = useState<Partial<HudSettings> | null>(null);
@@ -139,6 +142,14 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
     setInstalledRuntimes(rtRes.runtimes);
   }, []);
 
+  const refreshAttention = useCallback(async (activeClient: DeckClient) => {
+    const res = await activeClient.listKernelAttention().catch(() => null);
+    if (res) {
+      setAttentionEntries(res.entries);
+      setAttentionPendingCount(res.pendingCount);
+    }
+  }, []);
+
   const refreshAll = useCallback(
     async (activeClient: DeckClient, curPeriod = period) => {
       try {
@@ -175,6 +186,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
           catRes,
           rtRes,
           gwRes,
+          attRes,
         ] = await Promise.all([
           snapPromise,
           activeClient.listPlugins(),
@@ -191,6 +203,7 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
           activeClient.getModelsCatalog().catch(() => ({ at: 0, groups: [] })),
           activeClient.listAgentRuntimes().catch(() => ({ at: 0, runtimes: [] })),
           activeClient.getGatewayStatus().catch(() => null),
+          activeClient.listKernelAttention().catch(() => null),
         ]);
         setPlugins(plugRes.plugins);
         setPetPacks(packRes.packs);
@@ -206,6 +219,10 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
         setModelCatalog(catRes.groups);
         setInstalledRuntimes(rtRes.runtimes);
         if (gwRes) setGatewayStatus(gwRes);
+        if (attRes) {
+          setAttentionEntries(attRes.entries);
+          setAttentionPendingCount(attRes.pendingCount);
+        }
         setConnected(true);
       } catch (err) {
         setConnected(false);
@@ -304,11 +321,27 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
             return;
           }
 
-          if (["settings", "asks", "channel", "sessions", "usage", "pets"].includes(evt)) {
+          if (evt === "attention") {
+            scheduleDomain("attention", 160, async () => {
+              const res = await dc.listKernelAttention().catch(() => null);
+              if (alive && res) {
+                setAttentionEntries(res.entries);
+                setAttentionPendingCount(res.pendingCount);
+              }
+            });
+          } else if (["settings", "asks", "channel", "sessions", "usage", "pets"].includes(evt)) {
             scheduleDomain("core", 240, async () => {
               const reqSeq = settingsSeqRef.current;
-              const snap = await dc.getSnapshot(periodRef.current);
-              if (alive) applySnapshot(snap, reqSeq);
+              const [snap, attRes] = await Promise.all([
+                dc.getSnapshot(periodRef.current),
+                evt === "asks" ? dc.listKernelAttention().catch(() => null) : Promise.resolve(null),
+              ]);
+              if (!alive) return;
+              applySnapshot(snap, reqSeq);
+              if (attRes) {
+                setAttentionEntries(attRes.entries);
+                setAttentionPendingCount(attRes.pendingCount);
+              }
             });
           } else if (evt === "agents") {
             scheduleDomain("agents", 240, async () => {
@@ -440,6 +473,45 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
     }
   };
 
+  const handleAckAttention = async (id: string, expectedRevision?: number) => {
+    if (!client) return;
+    try {
+      await client.ackKernelAttention(id, expectedRevision);
+      await refreshAttention(client);
+    } catch (err) {
+      setStatusBanner(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleResolveAttention = async (
+    id: string,
+    resolution?: unknown,
+    expectedRevision?: number
+  ) => {
+    if (!client) return;
+    try {
+      await client.resolveKernelAttention(id, { resolution, expectedRevision });
+      await Promise.all([
+        refreshAttention(client),
+        client.getSnapshot(periodRef.current).then((snap) => {
+          applySnapshot(snap, settingsSeqRef.current);
+        }).catch(() => {}),
+      ]);
+    } catch (err) {
+      setStatusBanner(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDismissAttention = async (id: string, expectedRevision?: number) => {
+    if (!client) return;
+    try {
+      await client.dismissKernelAttention(id, expectedRevision);
+      await refreshAttention(client);
+    } catch (err) {
+      setStatusBanner(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return {
     client,
     connected,
@@ -462,11 +534,14 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
     llmProviders,
     modelCatalog,
     installedRuntimes,
+    attentionEntries,
+    attentionPendingCount,
     autostartOn,
     setAutostartOn,
     statusBanner,
     setStatusBanner,
     refreshAll,
+    refreshAttention,
     refreshLlmAndModels,
     refreshRuntimes,
     subscribeSessionStream,
@@ -474,5 +549,8 @@ export function useCockpitData(period: "24h" | "7d" | "30d") {
     subscribeVoiceWake,
     updateSettings,
     handleDecideAsk,
+    handleAckAttention,
+    handleResolveAttention,
+    handleDismissAttention,
   };
 }

@@ -1,31 +1,48 @@
 import React, { useState } from "react";
 import type { ApprovalAsk, DecisionAction } from "../contracts/types";
+import type { KernelAttentionEntry } from "../lib/apiTypes";
 import { riskBadgeClass } from "../lib/format";
 import type { Lang } from "../lib/i18n";
 
 interface NeedsYouStripProps {
   lang: Lang;
   asks: ApprovalAsk[];
+  attentionEntries?: KernelAttentionEntry[];
   onFocusAsk: (ask: ApprovalAsk) => void;
+  onFocusSession?: (sessionId: string) => void;
   onDecideAsk: (
     askId: string,
     fenceToken: number,
     action: DecisionAction,
     answerText?: string
   ) => Promise<void>;
+  onAckAttention?: (id: string, expectedRevision?: number) => Promise<void>;
+  onResolveAttention?: (
+    id: string,
+    resolution?: unknown,
+    expectedRevision?: number
+  ) => Promise<void>;
+  onDismissAttention?: (id: string, expectedRevision?: number) => Promise<void>;
 }
 
 export const NeedsYouStrip: React.FC<NeedsYouStripProps> = ({
   lang,
   asks,
+  attentionEntries = [],
   onFocusAsk,
+  onFocusSession,
   onDecideAsk,
+  onAckAttention,
+  onResolveAttention,
+  onDismissAttention,
 }) => {
   const zh = lang === "zh";
   const [collapsed, setCollapsed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  if (asks.length === 0) {
+  const totalCount = asks.length + attentionEntries.length;
+
+  if (totalCount === 0) {
     return (
       <div className="needs-you-clear" data-testid="needs-you-clear">
         <span className="needs-you-ok-dot" />
@@ -60,7 +77,7 @@ export const NeedsYouStrip: React.FC<NeedsYouStripProps> = ({
           <span>{zh ? "待你确认" : "Needs You"}</span>
         </span>
         <span className="md-pill warn tabular-nums">
-          {asks.length} {collapsed ? "▸" : "▾"}
+          {totalCount} {collapsed ? "▸" : "▾"}
         </span>
       </button>
 
@@ -118,6 +135,144 @@ export const NeedsYouStrip: React.FC<NeedsYouStripProps> = ({
                         {zh ? "拒绝" : "Deny"}
                       </button>
                     </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          {attentionEntries.slice(0, 4).map((entry) => {
+            const busy = busyId === entry.id;
+            const kindLabel =
+              entry.kind === "approval"
+                ? zh
+                  ? "审批"
+                  : "Approval"
+                : entry.kind === "question"
+                  ? zh
+                    ? "提问"
+                    : "Question"
+                  : entry.kind === "failed"
+                    ? zh
+                      ? "异常"
+                      : "Failed"
+                    : zh
+                      ? "完成"
+                      : "Completed";
+            const pillCls =
+              entry.kind === "failed"
+                ? "md-pill bad"
+                : entry.kind === "completed"
+                  ? "md-pill ok"
+                  : entry.kind === "question"
+                    ? "md-pill info"
+                    : "md-pill warn";
+            const runAtt = async (e: React.MouseEvent, task?: () => Promise<void>) => {
+              e.stopPropagation();
+              if (!task) return;
+              setBusyId(entry.id);
+              try {
+                await task();
+              } finally {
+                setBusyId(null);
+              }
+            };
+            return (
+              <div
+                key={entry.id}
+                className="needs-you-item"
+                data-testid={`needs-you-attention-${entry.id}`}
+                role="button"
+                tabIndex={0}
+                onClick={() => onFocusSession?.(entry.sessionId)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") onFocusSession?.(entry.sessionId);
+                }}
+              >
+                <div className="needs-you-row">
+                  <span className="needs-you-tool">{entry.title}</span>
+                  <span className={pillCls}>{kindLabel}</span>
+                </div>
+                {entry.summary && (
+                  <div className="needs-you-summary" title={entry.summary}>
+                    {entry.summary}
+                  </div>
+                )}
+                <div className="needs-you-actions">
+                  {entry.status === "pending" && onAckAttention && (
+                    <button
+                      type="button"
+                      className="md-btn sm"
+                      disabled={busy}
+                      onClick={(e) =>
+                        void runAtt(e, () => onAckAttention(entry.id, entry.revision))
+                      }
+                    >
+                      {zh ? "已阅" : "Ack"}
+                    </button>
+                  )}
+                  {entry.kind === "approval" && onResolveAttention ? (
+                    <>
+                      <button
+                        type="button"
+                        className="md-btn sm primary"
+                        disabled={busy}
+                        onClick={(e) =>
+                          void runAtt(e, () =>
+                            onResolveAttention(
+                              entry.id,
+                              { action: "allow-once" },
+                              entry.revision
+                            )
+                          )
+                        }
+                      >
+                        {zh ? "允许" : "Allow"}
+                      </button>
+                      <button
+                        type="button"
+                        className="md-btn sm danger"
+                        disabled={busy}
+                        onClick={(e) =>
+                          void runAtt(e, () =>
+                            onResolveAttention(entry.id, { action: "deny" }, entry.revision)
+                          )
+                        }
+                      >
+                        {zh ? "拒绝" : "Deny"}
+                      </button>
+                    </>
+                  ) : (
+                    onResolveAttention && (
+                      <button
+                        type="button"
+                        className="md-btn sm primary"
+                        disabled={busy}
+                        onClick={(e) =>
+                          void runAtt(e, () =>
+                            onResolveAttention(
+                              entry.id,
+                              { action: "resolved" },
+                              entry.revision
+                            )
+                          )
+                        }
+                      >
+                        {zh ? "解决" : "Resolve"}
+                      </button>
+                    )
+                  )}
+                  {onDismissAttention && (
+                    <button
+                      type="button"
+                      className="attention-ghost-btn"
+                      disabled={busy}
+                      onClick={(e) =>
+                        void runAtt(e, () => onDismissAttention(entry.id, entry.revision))
+                      }
+                    >
+                      {zh ? "忽略" : "Dismiss"}
+                    </button>
                   )}
                 </div>
               </div>

@@ -3750,5 +3750,111 @@ textarea.input {
   padding: 16px 20px 28px;
 }
 
+/* --- Attention Center Drawer & Durable Attention Ledger --- */
+.attention-drawer-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.attention-section {
+  display: grid;
+  gap: 10px;
+}
+
+.attention-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.attention-card-list {
+  display: grid;
+  gap: 10px;
+}
+
+.attention-ask-wrap {
+  display: grid;
+  gap: 4px;
+}
+
+.attention-card-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.attention-ledger-card {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+
+.attention-ledger-card.is-approval {
+  background: var(--security-bg);
+  border-color: var(--security-border);
+}
+
+.attention-ledger-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.attention-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.attention-ledger-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.attention-ledger-summary {
+  font-size: 11.5px;
+  color: var(--fg-2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.attention-ledger-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.attention-ghost-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.attention-ghost-btn:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--card-hover, rgba(128, 128, 128, 0.12));
+}
+
+.attention-ghost-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 
 
