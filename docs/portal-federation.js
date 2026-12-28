@@ -79,6 +79,7 @@
       if (!builtSlides.length) return
       if (!ctrl) {
         ctrl = mdc.mountUnifiedCarousel(rail, {
+          palette: 'maple-os',
           role: 'sponsor',
           sticky: 'sticky',
           headerSelector: '.site-header',
@@ -177,6 +178,7 @@
       const slides = buildItems()
       if (!ctrl) {
         ctrl = mdc.mountUnifiedCarousel(host, {
+          palette: 'maple-os',
           role: 'notice',
           sticky: false,
           theme: 'auto',
