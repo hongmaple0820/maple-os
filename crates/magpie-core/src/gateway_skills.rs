@@ -344,7 +344,9 @@ mod tests {
             .unwrap()
             .as_nanos();
         let tmp = std::env::temp_dir().join(format!("magpie-skills-install-{nanos}"));
-        let written = install_maple_skills_to_roots("TEST-PC", 3478, &[tmp.clone()], None).unwrap();
+        let written =
+            install_maple_skills_to_roots("TEST-PC", 3478, std::slice::from_ref(&tmp), None)
+                .unwrap();
         assert_eq!(written.len(), 6);
         for path in &written {
             assert!(Path::new(path).is_file());

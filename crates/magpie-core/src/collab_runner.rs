@@ -49,6 +49,7 @@ fn emit_paper_plane(state: &AppState, from_actor: &str, to_target: &str, summary
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn record_llm_usage(
     state: &AppState,
     session_id: &str,
@@ -70,8 +71,8 @@ pub fn record_llm_usage(
     let priced = cost_of(
         &snaps,
         model,
-        in_t.max(0) as u64,
-        out_t.max(0) as u64,
+        in_t,
+        out_t,
         0,
         0,
         None,

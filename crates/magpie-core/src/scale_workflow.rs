@@ -1216,7 +1216,7 @@ pub enum AdvanceWorkflowError {
     BadRequest(String),
     EvidenceGateBlocked {
         message: String,
-        verification: WorkflowGateVerification,
+        verification: Box<WorkflowGateVerification>,
     },
     Internal(String),
 }
@@ -1266,7 +1266,7 @@ pub fn advance_workflow_run(
                         verification.failed_gates.join(","),
                         verification.pending_decision_gates
                     ),
-                    verification,
+                    verification: Box::new(verification),
                 });
             }
             let now = now_ms();

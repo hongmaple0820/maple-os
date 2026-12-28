@@ -26,6 +26,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+pub type SessionOverrideRow = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImBindingRow {
@@ -2428,7 +2436,7 @@ impl Storage {
     ) -> Result<(), String> {
         let now = Self::now_ms() as i64;
         let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
-        let existing: Option<(Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
+        let existing: Option<SessionOverrideRow> = conn
             .query_row(
                 "SELECT model, reasoning_effort, provider_id, instance_id, pty_id FROM session_overrides WHERE session_id = ?1",
                 [session_id],
@@ -2461,7 +2469,7 @@ impl Storage {
     pub fn get_session_override(
         &self,
         session_id: &str,
-    ) -> Result<Option<(Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)>, String> {
+    ) -> Result<Option<SessionOverrideRow>, String> {
         let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
         conn.query_row(
             "SELECT model, reasoning_effort, provider_id, instance_id, pty_id FROM session_overrides WHERE session_id = ?1",

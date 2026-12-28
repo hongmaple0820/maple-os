@@ -216,11 +216,11 @@ rl.on("line", (line) => {
     let resource_uri = format!("{base}/mcp");
 
     let auth_url = format!(
-        "{base}/oauth/authorize?client_id={}&redirect_uri={}&response_type=code&code_challenge={}&code_challenge_method=S256&resource={}&state=xyz123",
+        "{base}/oauth/authorize?client_id={}&redirect_uri={}&response_type=code&code_challenge={}&code_challenge_method=S256&resource=http%3A%2F%2F127.0.0.1%3A{}%2Fmcp&state=xyz123",
         oauth_client_id,
         "http%3A%2F%2F127.0.0.1%3A49888%2Fcb",
         challenge,
-        format!("http%3A%2F%2F127.0.0.1%3A{}%2Fmcp", daemon.port),
+        daemon.port,
     );
     let (st_authz, authz_res) = http_json(&http, reqwest::Method::GET, auth_url, None, None).await;
     assert_eq!(st_authz, 200, "authorize failed: {authz_res}");
@@ -263,11 +263,11 @@ rl.on("line", (line) => {
 
     // Fresh consent + valid PKCE verifier + matching RFC 8707 resource -> mints real `maple_gw_*` token!
     let auth_url2 = format!(
-        "{base}/oauth/authorize?client_id={}&redirect_uri={}&response_type=code&code_challenge={}&code_challenge_method=S256&resource={}",
+        "{base}/oauth/authorize?client_id={}&redirect_uri={}&response_type=code&code_challenge={}&code_challenge_method=S256&resource=http%3A%2F%2F127.0.0.1%3A{}%2Fmcp",
         oauth_client_id,
         "http%3A%2F%2F127.0.0.1%3A49888%2Fcb",
         challenge,
-        format!("http%3A%2F%2F127.0.0.1%3A{}%2Fmcp", daemon.port),
+        daemon.port,
     );
     let (_, authz2) = http_json(&http, reqwest::Method::GET, auth_url2, None, None).await;
     let consent_id2 = authz2["consent"]["consentId"].as_str().unwrap().to_string();

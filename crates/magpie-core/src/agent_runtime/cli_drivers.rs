@@ -458,10 +458,8 @@ where
 
     let final_text = if !accumulated_text.trim().is_empty() {
         accumulated_text.trim().to_string()
-    } else if let Some(res) = final_result {
-        res
     } else {
-        String::new()
+        final_result.unwrap_or_default()
     };
 
     if !cancelled && (!status.success() || stream_error) && final_text.is_empty() {

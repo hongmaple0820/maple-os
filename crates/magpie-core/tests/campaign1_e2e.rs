@@ -126,10 +126,9 @@ async fn start_mock_openai_server() -> (String, Arc<Mutex<Vec<Value>>>, tokio::t
     (format!("http://127.0.0.1:{}", addr.port()), captured, handle)
 }
 
-fn spawn_sse_collector(
-    port: u16,
-    token: String,
-) -> (Arc<Mutex<Vec<(String, Value)>>>, tokio::task::JoinHandle<()>) {
+type SseEventCollector = (Arc<Mutex<Vec<(String, Value)>>>, tokio::task::JoinHandle<()>);
+
+fn spawn_sse_collector(port: u16, token: String) -> SseEventCollector {
     let events = Arc::new(Mutex::new(Vec::new()));
     let events_ref = Arc::clone(&events);
     let handle = tokio::spawn(async move {

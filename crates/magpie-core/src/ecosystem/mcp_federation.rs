@@ -429,6 +429,7 @@ impl McpFederationManager {
     }
 
     /// Registers an ad-hoc stdio server spec directly (used by `dsh-agent-pack` bridge or tests).
+    #[allow(clippy::too_many_arguments)]
     pub fn register_server(
         &self,
         id: &str,

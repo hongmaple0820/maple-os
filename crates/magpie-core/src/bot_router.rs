@@ -12,6 +12,7 @@
 //!    - Guard 2: Ping-Pong cycle breaker (`A -> B -> A` with `artifact_delta == 0`).
 //!    - Guard 3: Per-bot turn budget within a single dispatch (`2` for workers, `3` for coordinator).
 //!    - Guard 4: Idempotent handoff deduplication (`(source_operation_id, target_bot_id)`).
+//!
 //!    Plus Stop/Steer cancellation & stale-turn suppression.
 //! 4. **Single-Bot Execution Turn FSM (`BotTurnFsm`)**: Strictly validates transitions across
 //!    `Queued -> PreparingWorkspace -> Thinking -> Streaming/Tooling/AwaitingApproval -> Completed/Failed/Cancelled`.
@@ -812,16 +813,22 @@ impl BotTurnState {
                 next.as_str()
             ));
         }
-        let valid = match (self, next) {
-            (_, Self::Failed | Self::Cancelled) => true,
-            (Self::Queued, Self::PreparingWorkspace) => true,
-            (Self::PreparingWorkspace, Self::Thinking) => true,
-            (Self::Thinking, Self::Streaming | Self::Tooling | Self::AwaitingApproval | Self::Completed) => true,
-            (Self::Streaming, Self::Tooling | Self::AwaitingApproval | Self::Completed | Self::Thinking) => true,
-            (Self::Tooling, Self::Thinking | Self::Streaming | Self::AwaitingApproval) => true,
-            (Self::AwaitingApproval, Self::Tooling | Self::Thinking) => true,
-            _ => false,
-        };
+        let valid = matches!(
+            (self, next),
+            (_, Self::Failed | Self::Cancelled)
+                | (Self::Queued, Self::PreparingWorkspace)
+                | (Self::PreparingWorkspace, Self::Thinking)
+                | (
+                    Self::Thinking,
+                    Self::Streaming | Self::Tooling | Self::AwaitingApproval | Self::Completed
+                )
+                | (
+                    Self::Streaming,
+                    Self::Tooling | Self::AwaitingApproval | Self::Completed | Self::Thinking
+                )
+                | (Self::Tooling, Self::Thinking | Self::Streaming | Self::AwaitingApproval)
+                | (Self::AwaitingApproval, Self::Tooling | Self::Thinking)
+        );
         if valid {
             Ok(next)
         } else {

@@ -1224,7 +1224,7 @@ async fn require_bearer_auth(
                 } else {
                     req.extensions_mut()
                         .insert(crate::mcp_gateway::ResolvedMcpPrincipal::ScopedClient(
-                            client_rec,
+                            Box::new(client_rec),
                         ));
                     next.run(req).await
                 }

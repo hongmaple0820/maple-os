@@ -181,7 +181,7 @@ impl ToolProfile {
 #[derive(Debug, Clone)]
 pub enum ResolvedMcpPrincipal {
     HostAdmin,
-    ScopedClient(GatewayClientRecord),
+    ScopedClient(Box<GatewayClientRecord>),
 }
 
 impl ResolvedMcpPrincipal {
@@ -1618,7 +1618,7 @@ async fn execute_native_tool(
                         format!("Unknown MapleOS skill `{sid}`"),
                     )
                 })?;
-                return Ok(serde_json::to_string_pretty(&doc).unwrap_or_else(|_| doc.markdown));
+                return Ok(serde_json::to_string_pretty(&doc).unwrap_or(doc.markdown));
             }
             let skills: Vec<_> = crate::gateway_skills::builtin_maple_skills(
                 &state.config.host_name,
@@ -2502,7 +2502,7 @@ mod tests {
             created_at: 1,
             updated_at: 1,
         };
-        let principal = ResolvedMcpPrincipal::ScopedClient(client);
+        let principal = ResolvedMcpPrincipal::ScopedClient(Box::new(client));
         let eff = principal.effective_policy(&host_policy);
         assert_eq!(eff.max_level, PermissionLevel::WorkspaceWrite);
         assert_eq!(eff.active_level, PermissionLevel::WorkspaceWrite);

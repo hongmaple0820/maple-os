@@ -1,6 +1,6 @@
 use std::fs;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -171,7 +171,7 @@ async fn spawn_mock_openai_audio_server() -> (u16, MockAudioState, tokio::task::
     (port, state, handle)
 }
 
-fn create_mock_whisper_cli(dir: &PathBuf) -> PathBuf {
+fn create_mock_whisper_cli(dir: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         let script = dir.join("mock-whisper-cli.cmd");
@@ -224,7 +224,7 @@ echo "Offline Whisper RTX transcript"
     }
 }
 
-fn create_mock_piper_cli(dir: &PathBuf, fixture_wav: &PathBuf) -> PathBuf {
+fn create_mock_piper_cli(dir: &Path, fixture_wav: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         let script = dir.join("mock-piper-cli.cmd");
