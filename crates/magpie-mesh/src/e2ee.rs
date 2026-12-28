@@ -120,16 +120,28 @@ fn handshake_init_sig_payload(
     .into_bytes()
 }
 
-fn handshake_accept_sig_payload(
-    session_id: &str,
-    mailbox_id: &str,
-    host_env_id: &str,
-    client_env_id: &str,
-    host_eph_pub_b64: &str,
-    client_eph_pub_b64: &str,
-    nonce_c_b64: &str,
-    nonce_h_b64: &str,
-) -> Vec<u8> {
+struct HandshakeAcceptSigFields<'a> {
+    session_id: &'a str,
+    mailbox_id: &'a str,
+    host_env_id: &'a str,
+    client_env_id: &'a str,
+    host_eph_pub_b64: &'a str,
+    client_eph_pub_b64: &'a str,
+    nonce_c_b64: &'a str,
+    nonce_h_b64: &'a str,
+}
+
+fn handshake_accept_sig_payload(fields: HandshakeAcceptSigFields<'_>) -> Vec<u8> {
+    let HandshakeAcceptSigFields {
+        session_id,
+        mailbox_id,
+        host_env_id,
+        client_env_id,
+        host_eph_pub_b64,
+        client_eph_pub_b64,
+        nonce_c_b64,
+        nonce_h_b64,
+    } = fields;
     format!(
         "maple-e2ee-v1:accept|{session_id}|{mailbox_id}|{host_env_id}|{client_env_id}|{host_eph_pub_b64}|{client_eph_pub_b64}|{nonce_c_b64}|{nonce_h_b64}"
     )
@@ -338,16 +350,16 @@ impl E2eePendingClient {
         let sig_bytes = STANDARD
             .decode(accept.sig_b64.as_bytes())
             .map_err(|e| format!("invalid accept sigB64: {e}"))?;
-        let sig_payload = handshake_accept_sig_payload(
-            &self.session_id,
-            &self.mailbox_id,
-            &self.host_env_id,
-            &self.client_env_id,
-            &accept.host_eph_pub_b64,
-            &self.client_eph_pub_b64,
-            &self.nonce_c_b64,
-            &accept.nonce_h_b64,
-        );
+        let sig_payload = handshake_accept_sig_payload(HandshakeAcceptSigFields {
+            session_id: &self.session_id,
+            mailbox_id: &self.mailbox_id,
+            host_env_id: &self.host_env_id,
+            client_env_id: &self.client_env_id,
+            host_eph_pub_b64: &accept.host_eph_pub_b64,
+            client_eph_pub_b64: &self.client_eph_pub_b64,
+            nonce_c_b64: &self.nonce_c_b64,
+            nonce_h_b64: &accept.nonce_h_b64,
+        });
         MeshIdentity::verify_peer_signature(&self.expected_host_pub_hex, &sig_payload, &sig_bytes)
             .map_err(|e| format!("E2EE_SIG_MISMATCH: {e}"))?;
 
@@ -455,16 +467,16 @@ impl E2eeSession {
         })
         .map_err(|_| "X25519 key agreement failed".to_string())??;
 
-        let accept_sig_payload = handshake_accept_sig_payload(
-            &init.session_id,
-            &init.mailbox_id,
-            &host_identity.environment_id,
-            &init.from_env_id,
-            &host_eph_pub_b64,
-            &init.client_eph_pub_b64,
-            &init.nonce_c_b64,
-            &nonce_h_b64,
-        );
+        let accept_sig_payload = handshake_accept_sig_payload(HandshakeAcceptSigFields {
+            session_id: &init.session_id,
+            mailbox_id: &init.mailbox_id,
+            host_env_id: &host_identity.environment_id,
+            client_env_id: &init.from_env_id,
+            host_eph_pub_b64: &host_eph_pub_b64,
+            client_eph_pub_b64: &init.client_eph_pub_b64,
+            nonce_c_b64: &init.nonce_c_b64,
+            nonce_h_b64: &nonce_h_b64,
+        });
         let accept_sig_b64 = STANDARD.encode(host_identity.sign(&accept_sig_payload));
 
         let accept = E2eeHandshakeAccept {

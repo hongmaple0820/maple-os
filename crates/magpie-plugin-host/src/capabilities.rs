@@ -360,8 +360,7 @@ fn parse_skill_frontmatter(content: &str) -> ParsedSkillFrontmatter {
 fn escape_yaml_double_quoted(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace('\r', " ")
-        .replace('\n', " ")
+        .replace(['\r', '\n'], " ")
 }
 
 fn is_safe_skill_id(id: &str) -> bool {
