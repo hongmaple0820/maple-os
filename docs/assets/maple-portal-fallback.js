@@ -1,7 +1,7 @@
-/* Auto-generated offline fallback data snapshot from scale-os SSOT (2026-12-28T06:47:42.185Z) */
+/* Auto-generated offline fallback data snapshot from scale-os SSOT (2026-12-28T10:16:57.710Z) */
 /* Data only: sponsors + works + friends (announcements are strictly subsite-local) */
 window.__MAPLE_PORTAL_FALLBACK__ = {
-  "generatedAt": "2026-12-28T06:47:42.185Z",
+  "generatedAt": "2026-12-28T10:16:57.710Z",
   "schemaVersion": 2,
   "sponsors": {
     "ok": true,
@@ -140,8 +140,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
       "announcementsApiUrl": "https://scale-os.hongmaple.top/api/announcements"
     },
     "disclosure": {
-      "zh": "标注为赞助/合作伙伴的链接含返佣或推广参数，通过链接购买作者可能获得佣金；作者官网为自有站点，非赞助位。",
-      "en": "Links marked as Sponsor/Partner include affiliate parameters; the author site entry is self-owned and not sponsored."
+      "zh": "生态合作伙伴链接均按规范标注；作者官网为自有站点，非商业合作位。",
+      "en": "Partner links are labeled accordingly; the author site entry is self-owned and not a commercial placement."
     }
   },
   "works": {

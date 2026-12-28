@@ -486,8 +486,67 @@
     }
   }
 
+  var syncNavOverflowRef = null;
+
+  function initMobileNav() {
+    var header = document.getElementById("siteHeader") || document.querySelector(".site-header");
+    var nav = document.getElementById("siteNav");
+    var toggle = document.getElementById("navToggle");
+    if (!header || !nav || !toggle) return;
+
+    function setOpen(open) {
+      nav.classList.toggle("is-open", open);
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    function syncNavOverflow() {
+      var wasOpen = nav.classList.contains("is-open");
+      if (window.innerWidth <= 760) {
+        header.classList.add("is-nav-compact");
+        return;
+      }
+      header.classList.remove("is-nav-compact");
+      nav.classList.remove("is-open");
+      var overflows = nav.scrollWidth > nav.clientWidth + 1;
+      header.classList.toggle("is-nav-compact", overflows);
+      if (!overflows) setOpen(false);
+      else if (wasOpen) setOpen(true);
+    }
+
+    syncNavOverflowRef = syncNavOverflow;
+
+    toggle.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      setOpen(!nav.classList.contains("is-open"));
+    });
+
+    nav.addEventListener("click", function (ev) {
+      if (ev.target && ev.target.closest("a")) setOpen(false);
+    });
+
+    document.addEventListener("click", function (ev) {
+      if (nav.classList.contains("is-open") && !nav.contains(ev.target) && !toggle.contains(ev.target)) {
+        setOpen(false);
+      }
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && nav.classList.contains("is-open")) {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+
+    window.addEventListener("resize", syncNavOverflow);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(syncNavOverflow);
+    }
+    syncNavOverflow();
+  }
+
   function boot() {
     initTheme();
+    initMobileNav();
     bindInstaller();
     bindCopy();
     bindLightbox();
@@ -496,11 +555,13 @@
     if (langBtn) {
       langBtn.addEventListener("click", function () {
         applyLang(state.lang === "zh" ? "en" : "zh");
+        if (syncNavOverflowRef) syncNavOverflowRef();
       });
     }
 
     var savedLang = load("magpie_deck.lang");
     applyLang(savedLang === "zh" ? "zh" : "en");
+    if (syncNavOverflowRef) syncNavOverflowRef();
   }
 
   if (document.readyState === "loading") {
