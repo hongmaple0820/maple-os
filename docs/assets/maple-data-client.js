@@ -1,31 +1,16 @@
 /*!
- * Maple Portal Pure Data Client (v2.3.0) — Federated SSOT Client + Master-Parity Carousel Marquee
+ * Maple Portal Pure Data & Unified Master-Parity Carousel Client (v2.4.0)
  *
- * Strictly theme-respecting (zero hardcoded brand takeover):
- * Each subsite renders Sponsors, Works Matrix, Friends, and its OWN local announcements
- * using its own native theme variables while inheriting Master-parity carousel polish.
- *
- * Unified Capabilities (v2.3.0):
- * - `MAX_CAROUSEL_DOTS = 5` & `computePaginationWindow(activeIndex, total, maxDots = 5)`:
- *   guarantees pagination dots NEVER exceed 5 even when a subsite has 6+ notices/slides.
- * - Adaptive Right-to-Left Smart Marquee (`computeMarqueePlan`, `bindSmartMarquee`, `enhanceSubsiteCarousels`):
- *   automatically un-hides full sponsor/notice copy on narrow viewports, smoothly scrolls right-to-left
- *   ONLY when text overflows its viewport (1.1s lead pause -> 44px/s GPU translate3d -> tail hold),
- *   pauses on hover/focus, respects `prefers-reduced-motion: reduce`, and keeps Master-parity badge
- *   + compact pill CTA unclipped at 360px.
- * - Unified 3-QR Master Assets (`resolveCommunityQrUrls` + `bindResilientImg` / `bindInstantQrImg`):
- *   wechat (Group QR), zsxq (Knowledge Planet QR), wechatPublic (Official Account QR) —
- *   renders release-synced local backup at 0ms (zero blank box during edge cold start),
- *   then silently probes master `/api/assets/<key>` off-screen via `new Image()` and
- *   hot-swaps seamlessly once decoded (`naturalWidth > 0`).
- *
- * Federated Master Data Sources (https://scale-os.hongmaple.top):
- * - GET /api/sponsors?surface=subsite  (Slot 0 ALWAYS locked to Master Official Site, sponsored:false)
- * - GET /api/works                     (Works Matrix SSOT)
- * - GET /api/friends                   (Friends SSOT, auto-filtering current subsite)
- * - GET /api/assets/{wechat-group-qr,knowledge-planet-qr,wechat-public-qr}
- *
- * Announcements are intentionally EXCLUDED: every subsite owns its own independent announcement system.
+ * Unified v2.4.0 Carousel Standard (aligned 1:1 with Master scale-os Figure 1):
+ * - Sponsor Rail (ALWAYS pinned sticky/fixed, solid opaque bg):
+ *     Subsite: [Slot 0: Master Official Site (sponsored:false)] + [Slot 1..N: Commercial Sponsors synced with Master]
+ *     Master:  [Commercial Sponsors]
+ * - Notice Bar (ALWAYS position:relative, non-sticky, scrolls naturally):
+ *     Master & Subsite: [Slot 0: Sponsor Entry] -> [Slot 1: Community/About] -> [Slot 2..N: Local Announcements]
+ * - Layout: Far-left `<` arrow, centered [Colored Badge] + [Adaptive RTL Marquee] + [Pill CTA] + [<=5 Sliding Dots],
+ *     far-right [Counter] + `>` arrow (+ optional `×` ONLY when `dismissible: true` for C-end game/weather apps;
+ *     default `dismissible: false` for all official/landing/docs sites).
+ * - Unified 3-QR Master Assets (`resolveCommunityQrUrls` + `bindResilientImg` / `bindInstantQrImg`)
  */
 (function (global) {
   'use strict';
@@ -384,11 +369,10 @@
   }
 
   /**
-   * Build deterministic subsite top sponsor carousel slides:
+   * Build deterministic subsite top sponsor carousel slides (v2.4.0):
    *   [0] ALWAYS Master Official Site (scale-os.hongmaple.top, sponsored:false, zero ref/utm)
-   *   [1..N] Commercial sponsors from Master /api/sponsors?surface=subsite
-   *   [N+1] Optional subsite About / Community guide
-   *   [N+2] Optional subsite Sponsor page guide (skipped when isSponsorPage=true)
+   *   [1..N] Commercial sponsors synced identically with Master /api/sponsors?surface=subsite
+   * (Sponsor Entry & Community/About guides now live at Slot 0 & Slot 1 of `buildSubsiteNoticeSlides`.)
    */
   function buildSubsiteRailSlides(payload, opts) {
     var lang = detectLang(opts && opts.lang);
@@ -426,7 +410,7 @@
         external: true,
         mark: s.mark || (s.name || 'SP').slice(0, 2).toUpperCase(),
         tier: s.tier || 'partner',
-        badge: isEn ? (s.badgeEn || 'Sponsor') : (s.badge || '赞助商'),
+        badge: isEn ? (s.badgeEn || 'Sponsor') : (s.badge || '首席赞助'),
         name: isEn ? (s.nameEn || s.name) : s.name,
         copy: isEn
           ? (s.bannerTextEn || s.taglineEn || s.bannerText || s.tagline || '')
@@ -437,39 +421,80 @@
       });
     }
 
-    var aboutCfg = opts && opts.aboutGuide;
-    if (aboutCfg && aboutCfg.href) {
+    return slides;
+  }
+
+  /**
+   * Build deterministic notice carousel slides (v2.4.0 unified standard):
+   *   [0] 1st slot: Sponsor Entry (sponsorGuide -> default Master /sponsors; skipped only on sponsor page)
+   *   [1] 2nd slot: Community / About guide (aboutGuide -> default Master /#content-system)
+   *   [2..N] Site-local announcements
+   */
+  function buildSubsiteNoticeSlides(localItems, opts) {
+    var lang = detectLang(opts && opts.lang);
+    var isEn = lang === 'en';
+    var slides = [];
+
+    var sponsorCfg = (opts && opts.sponsorGuide) || {};
+    if (!(opts && opts.isSponsorPage) && sponsorCfg !== false) {
+      var spHref = sponsorCfg.href || (MASTER_ORIGIN + '/sponsors');
       slides.push({
-        id: 'subsite-about-community',
+        id: 'notice-sponsor-entry',
+        kind: 'recruit',
+        slot: slides.length,
+        sponsored: false,
+        external: typeof sponsorCfg.external === 'boolean' ? sponsorCfg.external : /^https?:\/\//i.test(spHref),
+        badge: isEn ? (sponsorCfg.badgeEn || 'Sponsor') : (sponsorCfg.badge || '赞助支持'),
+        name: isEn ? (sponsorCfg.nameEn || sponsorCfg.name || 'Partner Slot Open') : (sponsorCfg.name || '伙伴位开放中'),
+        copy: isEn
+          ? (sponsorCfg.copyEn || sponsorCfg.copy || 'Open for quality AI & developer tools — clean fixed placement, transparent disclosure')
+          : (sponsorCfg.copy || '面向优质 AI 与开发者产品开放 · 无弹窗贴片、固定展位长期呈现'),
+        cta: isEn ? (sponsorCfg.ctaEn || 'Become a Sponsor') : (sponsorCfg.cta || '前往赞助页'),
+        href: spHref,
+        onClick: typeof sponsorCfg.onClick === 'function' ? sponsorCfg.onClick : null,
+      });
+    }
+
+    var aboutCfg = (opts && opts.aboutGuide) || {};
+    if (aboutCfg !== false) {
+      var abHref = aboutCfg.href || (MASTER_ORIGIN + '/#content-system');
+      slides.push({
+        id: 'notice-community-about',
         kind: 'community',
         slot: slides.length,
         sponsored: false,
-        external: /^https?:\/\//i.test(aboutCfg.href),
-        mark: '社',
+        external: typeof aboutCfg.external === 'boolean' ? aboutCfg.external : /^https?:\/\//i.test(abHref),
         badge: isEn ? (aboutCfg.badgeEn || 'Community') : (aboutCfg.badge || '加入社区'),
-        name: isEn ? (aboutCfg.nameEn || aboutCfg.name || 'About & Community') : (aboutCfg.name || '关于与社区'),
-        copy: isEn ? (aboutCfg.copyEn || aboutCfg.copy || '') : (aboutCfg.copy || ''),
-        cta: isEn ? (aboutCfg.ctaEn || 'Join Community') : (aboutCfg.cta || '关于与社区'),
-        href: aboutCfg.href,
+        name: isEn ? (aboutCfg.nameEn || aboutCfg.name || 'Fenglin Agent Community') : (aboutCfg.name || '枫琳 Agent 社群'),
+        copy: isEn
+          ? (aboutCfg.copyEn || aboutCfg.copy || 'WeChat group, Knowledge Planet, Official Account & project docs')
+          : (aboutCfg.copy || '微信交流群 · 知识星球 · 微信公众号与工程实战讨论'),
+        cta: isEn ? (aboutCfg.ctaEn || 'Join Community') : (aboutCfg.cta || '加入社区'),
+        href: abHref,
         onClick: typeof aboutCfg.onClick === 'function' ? aboutCfg.onClick : null,
       });
     }
 
-    var sponsorCfg = opts && opts.sponsorGuide;
-    if (sponsorCfg && sponsorCfg.href && !(opts && opts.isSponsorPage)) {
+    var list = Array.isArray(localItems) ? localItems : [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it) continue;
+      var href = it.href || it.url || '#';
+      var titleText = it.name || it.title || it.text || '';
+      var copyText = it.name || it.title ? (it.copy || it.desc || '') : '';
+      if (!titleText && !copyText) continue;
       slides.push({
-        id: 'subsite-sponsor-guide',
-        kind: 'recruit',
+        id: it.id || ('local-notice-' + i),
+        kind: 'notice',
         slot: slides.length,
         sponsored: false,
-        external: /^https?:\/\//i.test(sponsorCfg.href),
-        mark: '+',
-        badge: isEn ? (sponsorCfg.badgeEn || 'Sponsor') : (sponsorCfg.badge || '赞助支持'),
-        name: isEn ? (sponsorCfg.nameEn || sponsorCfg.name || 'Sponsor Slot') : (sponsorCfg.name || '赞助商与伙伴席位'),
-        copy: isEn ? (sponsorCfg.copyEn || sponsorCfg.copy || '') : (sponsorCfg.copy || ''),
-        cta: isEn ? (sponsorCfg.ctaEn || 'Sponsorship') : (sponsorCfg.cta || '前往赞助页'),
-        href: sponsorCfg.href,
-        onClick: typeof sponsorCfg.onClick === 'function' ? sponsorCfg.onClick : null,
+        external: typeof it.external === 'boolean' ? it.external : /^https?:\/\//i.test(href),
+        badge: it.badge || it.tag || (isEn ? 'NOTICE' : '公告'),
+        name: titleText,
+        copy: copyText,
+        cta: it.cta || (isEn ? 'Details' : '查看详情'),
+        href: href,
+        onClick: typeof it.onClick === 'function' ? it.onClick : null,
       });
     }
 
@@ -947,6 +972,7 @@
     for (var b = 0; b < bars.length; b++) {
       var bar = bars[b];
       if (!bar || bar.tagName === 'BODY' || bar.tagName === 'HTML') continue;
+      if (bar.getAttribute('data-mdc-unified') === '1') continue;
       bar.setAttribute('data-mdc-carousel', '1');
       refreshBar(bar);
       barsEnhanced++;
@@ -1019,8 +1045,484 @@
     }
   }
 
+  /* ── v2.4.0 Unified Master-Parity Carousel Renderer (1:1 Scale-OS Standard) ── */
+
+  var MDC_UNIFIED_STYLE_ID = 'mdc-unified-carousel-v24-style';
+
+  function escHtmlStr(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function svgIcon(kind) {
+    if (kind === 'author' || kind === 'partner') {
+      return '<svg class="mdc-u-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>';
+    }
+    if (kind === 'recruit') {
+      return '<svg class="mdc-u-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>';
+    }
+    if (kind === 'community') {
+      return '<svg class="mdc-u-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+    }
+    return '<svg class="mdc-u-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+  }
+
+  function injectUnifiedV24Styles(doc) {
+    if (!doc || typeof doc.getElementById !== 'function' || typeof doc.createElement !== 'function') return;
+    if (doc.getElementById(MDC_UNIFIED_STYLE_ID)) return;
+    var head = doc.head || doc.documentElement;
+    if (!head || typeof head.appendChild !== 'function') return;
+
+    var style = doc.createElement('style');
+    style.id = MDC_UNIFIED_STYLE_ID;
+    style.textContent = [
+      '@keyframes mdc-u-marquee{from{transform:translate3d(0,0,0)}to{transform:translate3d(var(--mdc-shift,0px),0,0)}}',
+      '@keyframes mdc-u-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}',
+      '@keyframes mdc-u-in{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:translateX(0)}}',
+
+      /* Base bar container — Light default (exact Master SCALE OS palette) */
+      '.mdc-u-bar{display:block!important;box-sizing:border-box;width:100%!important;max-width:100%!important;overflow:hidden!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;--mdc-bg-sponsor:#FFF4E4;--mdc-bg-notice:#F7F1E7;--mdc-bd-sponsor:#E5D5BE;--mdc-bd-notice:#E8DFD2;--mdc-fg:#292D2F;--mdc-muted:#4A4E51;--mdc-ctrl:#6B6E70;--mdc-sep:#C8BEB0;--mdc-orange:#C24900;--mdc-orange-bg:rgba(194,73,0,.13);--mdc-orange-bd:rgba(194,73,0,.30);--mdc-orange-fg:#FFFFFF;--mdc-green:#1F4D36;--mdc-green-bg:rgba(31,77,54,.12);--mdc-green-bd:rgba(31,77,54,.26);--mdc-green-fg:#FFFFFF;--mdc-dot:#D4C7B5}',
+      /* Dark mode override: forced data-mdc-theme="dark", or host html/body dark classes/attrs */
+      '.mdc-u-bar[data-mdc-theme="dark"],html.dark .mdc-u-bar[data-mdc-theme="auto"],html[data-theme="dark"] .mdc-u-bar[data-mdc-theme="auto"],body.dark .mdc-u-bar[data-mdc-theme="auto"],body[data-theme="dark"] .mdc-u-bar[data-mdc-theme="auto"],body.theme-dark .mdc-u-bar[data-mdc-theme="auto"],[data-color-scheme="dark"] .mdc-u-bar[data-mdc-theme="auto"]{--mdc-bg-sponsor:#1A1511;--mdc-bg-notice:#141311;--mdc-bd-sponsor:rgba(255,255,255,.11);--mdc-bd-notice:rgba(255,255,255,.08);--mdc-fg:#F5F2EC;--mdc-muted:#C4BEB4;--mdc-ctrl:#A39E96;--mdc-sep:rgba(255,255,255,.25);--mdc-orange:#FF8533;--mdc-orange-bg:rgba(255,133,51,.18);--mdc-orange-bd:rgba(255,133,51,.36);--mdc-orange-fg:#0F0E0D;--mdc-green:#9FD8C4;--mdc-green-bg:rgba(159,216,196,.15);--mdc-green-bd:rgba(159,216,196,.30);--mdc-green-fg:#0F0E0D;--mdc-dot:rgba(255,255,255,.25)}',
+
+      '.mdc-u-bar *{box-sizing:border-box}',
+      '.mdc-u-bar[data-mdc-role="sponsor"]{background:var(--mdc-bg-sponsor)!important;border-bottom:1px solid var(--mdc-bd-sponsor)!important;height:44px!important;min-height:44px!important;padding:0!important;margin:0!important;box-shadow:0 2px 10px -4px rgba(0,0,0,.16);z-index:45}',
+      '.mdc-u-bar[data-mdc-role="sponsor"][data-mdc-sticky="sticky"]{position:sticky!important;top:var(--mdc-top,0px)}',
+      '.mdc-u-bar[data-mdc-role="sponsor"][data-mdc-sticky="fixed"]{position:fixed!important;left:0;right:0;top:var(--mdc-top,0px)}',
+      '.mdc-u-bar[data-mdc-role="notice"]{position:relative!important;top:auto!important;background:var(--mdc-bg-notice)!important;border-bottom:1px solid var(--mdc-bd-notice)!important;height:36px!important;min-height:36px!important;padding:0!important;margin:0!important;z-index:20}',
+      '.mdc-u-bar[hidden]{display:none!important}',
+
+      /* 3-column Master layout: far-left < | centered slide + dots | far-right counter + > (+ optional x) */
+      '.mdc-u-inner{width:100%;max-width:1440px;height:100%;margin:0 auto;padding:0 6px;display:flex;align-items:center;justify-content:space-between;gap:6px}',
+      '@media (min-width:640px){.mdc-u-inner{padding:0 24px;gap:10px}}',
+      '@media (min-width:1024px){.mdc-u-inner{padding:0 36px}}',
+
+      '.mdc-u-btn{appearance:none;border:0;background:transparent;color:var(--mdc-ctrl);width:28px;height:28px;padding:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;transition:background .15s,color .15s;line-height:1}',
+      '.mdc-u-bar[data-mdc-role="notice"] .mdc-u-btn{width:24px;height:24px}',
+      '.mdc-u-btn:hover:not(:disabled){background:rgba(128,128,128,.12);color:var(--mdc-orange)}',
+      '.mdc-u-bar[data-mdc-role="notice"] .mdc-u-btn:hover:not(:disabled){color:var(--mdc-green)}',
+      '.mdc-u-btn:disabled{opacity:.32;pointer-events:none}',
+      '.mdc-u-btn svg{width:15px;height:15px;display:block}',
+      '.mdc-u-bar[data-mdc-role="notice"] .mdc-u-btn svg{width:14px;height:14px}',
+
+      '.mdc-u-center{flex:1 1 auto;min-width:0;height:100%;display:flex;align-items:center;justify-content:center;gap:8px;overflow:hidden}',
+      '.mdc-u-slide{max-width:100%;min-width:0;display:inline-flex;align-items:center;gap:6px;text-decoration:none!important;color:inherit;white-space:nowrap;overflow:hidden;font-size:12px;line-height:1.2;animation:mdc-u-in 200ms cubic-bezier(.22,1,.36,1) both}',
+      '@media (max-width:480px){.mdc-u-slide{font-size:11px;gap:5px}}',
+
+      /* Left colored badge tag (1:1 Master style) */
+      '.mdc-u-badge{flex:none;display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;font-size:10px;font-weight:700;line-height:1.25;letter-spacing:.01em;white-space:nowrap;border:1px solid var(--mdc-orange-bd);background:var(--mdc-orange-bg);color:var(--mdc-orange)}',
+      '.mdc-u-badge.is-green{border-color:var(--mdc-green-bd);background:var(--mdc-green-bg);color:var(--mdc-green)}',
+      '.mdc-u-ico{width:11px;height:11px;flex:none;display:inline-block}',
+      '@media (max-width:400px){.mdc-u-ico{display:none}.mdc-u-badge{padding:1.5px 5px;font-size:9.5px}}',
+
+      /* Adaptive RTL Marquee track */
+      '.mdc-u-track{position:relative;flex:0 1 auto;min-width:0;max-width:100%;display:inline-flex;align-items:center;overflow:hidden}',
+      '.mdc-u-track.is-scrolling{justify-content:flex-start;mask-image:linear-gradient(90deg,transparent 0,#000 8px,#000 calc(100% - 14px),transparent 100%);-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 8px,#000 calc(100% - 14px),transparent 100%)}',
+      '.mdc-u-m-inner{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none;will-change:transform}',
+      '.mdc-u-track.is-scrolling .mdc-u-m-inner{animation-name:mdc-u-marquee;animation-timing-function:linear;animation-fill-mode:both;animation-iteration-count:1}',
+      '.mdc-u-bar:hover .mdc-u-m-inner,.mdc-u-bar:focus-within .mdc-u-m-inner,.mdc-u-bar.is-paused .mdc-u-m-inner{animation-play-state:paused!important}',
+
+      '.mdc-u-name{font-weight:700;color:var(--mdc-fg);transition:color .15s}',
+      '.mdc-u-slide:hover .mdc-u-name{color:var(--mdc-orange)}',
+      '.mdc-u-bar[data-mdc-role="notice"] .mdc-u-slide:hover .mdc-u-name{color:var(--mdc-green)}',
+      '.mdc-u-sep{color:var(--mdc-sep);user-select:none}',
+      '.mdc-u-copy{color:var(--mdc-muted);font-weight:400}',
+
+      /* Compact Pill CTA */
+      '.mdc-u-cta{flex:none;display:inline-flex;align-items:center;gap:2px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.15;white-space:nowrap;transition:background .15s,color .15s,border-color .15s}',
+      '.mdc-u-cta.is-solid{background:var(--mdc-orange);color:var(--mdc-orange-fg);border:1px solid transparent}',
+      '.mdc-u-slide:hover .mdc-u-cta.is-solid{opacity:.9}',
+      '.mdc-u-cta.is-outline-orange{background:transparent;color:var(--mdc-orange);border:1px solid var(--mdc-orange-bd)}',
+      '.mdc-u-slide:hover .mdc-u-cta.is-outline-orange{background:var(--mdc-orange);color:var(--mdc-orange-fg)}',
+      '.mdc-u-cta.is-outline-green{background:transparent;color:var(--mdc-green);border:1px solid var(--mdc-green-bd)}',
+      '.mdc-u-slide:hover .mdc-u-cta.is-outline-green{background:var(--mdc-green);color:var(--mdc-green-fg)}',
+      '@media (max-width:480px){.mdc-u-cta{padding:2px 7px;font-size:10px}}',
+
+      /* <= 5 Sliding Dots (visible on >= 768px like Master) */
+      '.mdc-u-dots{display:none;align-items:center;gap:4px;margin-left:4px;flex:none}',
+      '@media (min-width:768px){.mdc-u-dots{display:inline-flex}}',
+      '.mdc-u-dot{appearance:none;border:0;padding:0;height:6px;width:6px;border-radius:999px;background:var(--mdc-dot);cursor:pointer;transition:width .18s,background .18s,opacity .18s}',
+      '.mdc-u-dot.is-edge{width:4px;opacity:.65}',
+      '.mdc-u-dot.is-active{width:14px;background:var(--mdc-orange)}',
+      '.mdc-u-bar[data-mdc-role="notice"] .mdc-u-dot.is-active{background:var(--mdc-green)}',
+      '.mdc-u-bar[data-mdc-role="notice"] .mdc-u-dot.is-active.is-orange{background:var(--mdc-orange)}',
+
+      /* Far-right side */
+      '.mdc-u-right{flex:none;display:inline-flex;align-items:center;gap:4px}',
+      '.mdc-u-count{display:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:var(--mdc-ctrl);font-variant-numeric:tabular-nums}',
+      '@media (min-width:1024px){.mdc-u-count{display:inline}}',
+      '.mdc-u-all{display:none;font-size:11px;font-weight:500;color:var(--mdc-ctrl);text-decoration:none!important;white-space:nowrap;padding:0 4px}',
+      '.mdc-u-all:hover{color:var(--mdc-green)}',
+      '@media (min-width:640px){.mdc-u-all{display:inline}}',
+
+      /* Bottom 2px progress bar on sponsor rail */
+      '.mdc-u-prog-wrap{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(128,128,128,.12);pointer-events:none}',
+      '.mdc-u-prog{height:100%;background:var(--mdc-orange);opacity:.78;transform-origin:left center;animation-name:mdc-u-progress;animation-timing-function:linear;animation-fill-mode:forwards}',
+      '.mdc-u-bar:hover .mdc-u-prog,.mdc-u-bar:focus-within .mdc-u-prog,.mdc-u-bar.is-paused .mdc-u-prog{animation-play-state:paused!important}',
+      '@media (prefers-reduced-motion:reduce){.mdc-u-slide,.mdc-u-prog{animation:none!important}}',
+    ].join('\n');
+    head.appendChild(style);
+  }
+
+  /**
+   * Mount a 1:1 Master-parity unified carousel onto any host element.
+   *
+   * @param {HTMLElement} hostEl  Container element (e.g. `#partner-rail`, `#memloomNoticeBar`, `#patronStrip`).
+   * @param {object} config
+   *   - role: 'sponsor' | 'notice'
+   *   - slides: Array<{ id, kind, badge, name, copy, cta, href, external, sponsored, onClick }>
+   *   - sticky: 'sticky' | 'fixed' | false  (defaults: 'sticky' for sponsor, false for notice)
+   *   - headerSelector: CSS selector for top header to sync `top` offset when sticky/fixed
+   *   - theme: 'auto' | 'light' | 'dark' (default 'auto')
+   *   - dismissible: boolean (default FALSE — only set TRUE for C-end game/weather interactive apps)
+   *   - onDismiss: optional callback when dismissible=true and user clicks `×`
+   *   - minIntervalMs: number (default 4500 for sponsor, 6000 for notice)
+   *   - allLink: optional `{ label, href }` (e.g. "全部公告")
+   *   - lang: 'zh' | 'en'
+   */
+  function mountUnifiedCarousel(hostEl, config) {
+    if (!hostEl || typeof document === 'undefined') return null;
+    var cfg = config || {};
+    var doc = hostEl.ownerDocument || document;
+    injectUnifiedV24Styles(doc);
+
+    // Clean up any previous controller mounted on the same hostEl
+    if (hostEl._mdcUnifiedCtrl && typeof hostEl._mdcUnifiedCtrl.destroy === 'function') {
+      hostEl._mdcUnifiedCtrl.destroy();
+    }
+
+    var role = cfg.role === 'notice' ? 'notice' : 'sponsor';
+    var stickyMode = role === 'notice'
+      ? false
+      : (cfg.sticky === 'fixed' ? 'fixed' : cfg.sticky === false ? false : 'sticky');
+    var theme = cfg.theme === 'dark' || cfg.theme === 'light' ? cfg.theme : 'auto';
+    var dismissible = Boolean(cfg.dismissible);
+    var minIntervalMs = typeof cfg.minIntervalMs === 'number' && cfg.minIntervalMs >= 1500
+      ? cfg.minIntervalMs
+      : (role === 'notice' ? 6000 : RAIL_INTERVAL_MS);
+
+    hostEl.setAttribute('data-mdc-unified', '1');
+    hostEl.setAttribute('data-mdc-role', role);
+    hostEl.setAttribute('data-mdc-theme', theme);
+    if (stickyMode) hostEl.setAttribute('data-mdc-sticky', stickyMode);
+    else hostEl.removeAttribute('data-mdc-sticky');
+    hostEl.classList.add('mdc-u-bar');
+    hostEl.setAttribute('role', 'region');
+    hostEl.setAttribute('aria-roledescription', 'carousel');
+    if (cfg.ariaLabel) hostEl.setAttribute('aria-label', cfg.ariaLabel);
+
+    var slides = Array.isArray(cfg.slides) ? cfg.slides.slice() : [];
+    var idx = 0;
+    var epoch = 0;
+    var timer = 0;
+    var paused = false;
+    var destroyed = false;
+    var holdMs = minIntervalMs;
+    var activeRo = null;
+
+    var syncTopOffset = function () {
+      if (!stickyMode || !cfg.headerSelector) return;
+      var header = doc.querySelector(cfg.headerSelector);
+      if (header) {
+        var h = Math.round(header.getBoundingClientRect().height);
+        if (h >= 0 && h < 160) hostEl.style.setProperty('--mdc-top', h + 'px');
+      }
+    };
+    syncTopOffset();
+
+    var stopTimer = function () {
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+    };
+
+    var scheduleNext = function () {
+      stopTimer();
+      if (destroyed || paused || hostEl.hidden || doc.hidden || slides.length < 2) return;
+      timer = setTimeout(function () {
+        idx = (idx + 1) % slides.length;
+        epoch += 1;
+        paint();
+      }, Math.max(minIntervalMs, holdMs));
+    };
+
+    var disconnectTrackObserver = function () {
+      if (activeRo) {
+        try { activeRo.disconnect(); } catch (_) {}
+        activeRo = null;
+      }
+    };
+
+    var measureActiveMarquee = function () {
+      if (destroyed || hostEl.hidden) return;
+      var track = hostEl.querySelector('.mdc-u-track');
+      var inner = hostEl.querySelector('.mdc-u-m-inner');
+      var prog = hostEl.querySelector('.mdc-u-prog');
+      if (!track || !inner) {
+        holdMs = minIntervalMs;
+        scheduleNext();
+        return;
+      }
+      var reduced = isReducedMotionPreferred();
+      var plan = computeMarqueePlan(inner.scrollWidth, track.clientWidth, {
+        minHoldMs: minIntervalMs,
+        speedPxPerSec: reduced ? 36 : 44,
+      });
+      if (plan.shouldScroll) {
+        var prevShift = inner.style.getPropertyValue('--mdc-shift');
+        var nextShift = '-' + plan.overflowPx + 'px';
+        if (prevShift !== nextShift || !track.classList.contains('is-scrolling')) {
+          inner.style.setProperty('--mdc-shift', nextShift);
+          inner.style.animationDelay = plan.leadPauseMs + 'ms';
+          inner.style.animationDuration = plan.scrollDurationMs + 'ms';
+          track.classList.remove('is-scrolling');
+          void inner.offsetWidth;
+          track.classList.add('is-scrolling');
+        }
+        track.setAttribute('data-marquee-scrolling', 'true');
+        holdMs = plan.recommendedHoldMs;
+      } else {
+        track.classList.remove('is-scrolling');
+        track.setAttribute('data-marquee-scrolling', 'false');
+        inner.style.removeProperty('--mdc-shift');
+        inner.style.animationDelay = '';
+        inner.style.animationDuration = '';
+        holdMs = minIntervalMs;
+      }
+      if (prog) {
+        prog.style.animationDuration = Math.max(minIntervalMs, holdMs) + 'ms';
+      }
+      scheduleNext();
+    };
+
+    var paint = function () {
+      disconnectTrackObserver();
+      stopTimer();
+      if (destroyed) return;
+      if (!slides.length) {
+        hostEl.hidden = true;
+        return;
+      }
+      hostEl.hidden = false;
+      if (idx < 0 || idx >= slides.length) idx = 0;
+
+      var isEn = detectLang(cfg.lang) === 'en';
+      var item = slides[idx];
+      var total = slides.length;
+      var win = computePaginationWindow(idx, total, MAX_CAROUSEL_DOTS);
+
+      var isGreenBadge = item.kind === 'community' || item.kind === 'notice';
+      var ctaCls = role === 'sponsor'
+        ? 'mdc-u-cta is-solid'
+        : (item.kind === 'recruit' ? 'mdc-u-cta is-outline-orange' : 'mdc-u-cta is-outline-green');
+      var ctaArrow = item.external ? '&#8599;' : '&#8594;';
+      var extAttrs = item.external
+        ? (' target="_blank" rel="' + (item.sponsored ? 'noopener noreferrer sponsored' : 'noopener noreferrer') + '"')
+        : '';
+
+      var dotsHtml = total > 1
+        ? ('<div class="mdc-u-dots" role="tablist" aria-label="' + (isEn ? 'Switch slide' : '切换轮播') + '">' +
+            win.indices.map(function (dotIdx, pos) {
+              var isEdge = (pos === 0 && win.hasPrevWindow) || (pos === win.indices.length - 1 && win.hasNextWindow);
+              var isOrangeDot = slides[dotIdx] && slides[dotIdx].kind === 'recruit';
+              return '<button type="button" class="mdc-u-dot' +
+                (dotIdx === idx ? ' is-active' : '') +
+                (isEdge ? ' is-edge' : '') +
+                (isOrangeDot ? ' is-orange' : '') +
+                '" data-mdc-dot="' + dotIdx + '" role="tab" aria-selected="' + String(dotIdx === idx) +
+                '" aria-label="' + escHtmlStr(slides[dotIdx].name || ('Slide ' + (dotIdx + 1))) + '"></button>';
+            }).join('') +
+          '</div>')
+        : '';
+
+      var allLinkHtml = (cfg.allLink && cfg.allLink.href)
+        ? ('<a class="mdc-u-all" href="' + escHtmlStr(cfg.allLink.href) + '"' +
+            (/^https?:\/\//i.test(cfg.allLink.href) ? ' target="_blank" rel="noopener noreferrer"' : '') +
+            '>' + escHtmlStr(cfg.allLink.label || (isEn ? 'All' : '全部公告')) + '</a>')
+        : '';
+
+      var closeBtnHtml = dismissible
+        ? ('<button type="button" class="mdc-u-btn" data-mdc-close aria-label="' + (isEn ? 'Temporarily hide' : '暂时收起') + '" title="' + (isEn ? 'Hide temporarily (restores on reload)' : '暂时收起（刷新自动恢复）') + '">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>' +
+          '</button>')
+        : '';
+
+      var progHtml = (role === 'sponsor' && total > 1)
+        ? ('<div class="mdc-u-prog-wrap" aria-hidden="true"><div class="mdc-u-prog" style="animation-duration:' + minIntervalMs + 'ms"></div></div>')
+        : '';
+
+      hostEl.innerHTML =
+        '<div class="mdc-u-inner">' +
+          '<button type="button" class="mdc-u-btn" data-mdc-prev' + (total < 2 ? ' disabled' : '') + ' aria-label="' + (isEn ? 'Previous' : '上一条') + '" title="' + (isEn ? 'Previous' : '上一条') + '">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>' +
+          '</button>' +
+          '<div class="mdc-u-center">' +
+            '<a class="mdc-u-slide" href="' + escHtmlStr(item.href || '#') + '"' + extAttrs + ' data-mdc-active-link="1" data-kind="' + escHtmlStr(item.kind || '') + '">' +
+              '<span class="mdc-u-badge' + (isGreenBadge ? ' is-green' : '') + '">' + svgIcon(item.kind) + '<span>' + escHtmlStr(item.badge || '') + '</span></span>' +
+              '<span class="mdc-u-track" data-marquee-scrolling="false">' +
+                '<span class="mdc-u-m-inner">' +
+                  '<span class="mdc-u-name">' + escHtmlStr(item.name || '') + '</span>' +
+                  (item.copy ? ('<span class="mdc-u-sep" aria-hidden="true">·</span><span class="mdc-u-copy">' + escHtmlStr(item.copy) + '</span>') : '') +
+                '</span>' +
+              '</span>' +
+              (item.cta ? ('<span class="' + ctaCls + '"><span>' + escHtmlStr(item.cta) + '</span><span aria-hidden="true">' + ctaArrow + '</span></span>') : '') +
+            '</a>' +
+            dotsHtml +
+          '</div>' +
+          '<div class="mdc-u-right">' +
+            (total > 1 ? ('<span class="mdc-u-count" aria-hidden="true">' + (idx + 1) + '/' + total + '</span>') : '') +
+            allLinkHtml +
+            '<button type="button" class="mdc-u-btn" data-mdc-next' + (total < 2 ? ' disabled' : '') + ' aria-label="' + (isEn ? 'Next' : '下一条') + '" title="' + (isEn ? 'Next' : '下一条') + '">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>' +
+            '</button>' +
+            closeBtnHtml +
+          '</div>' +
+        '</div>' +
+        progHtml;
+
+      var prevEl = hostEl.querySelector('[data-mdc-prev]');
+      var nextEl = hostEl.querySelector('[data-mdc-next]');
+      var closeEl = hostEl.querySelector('[data-mdc-close]');
+      var linkEl = hostEl.querySelector('[data-mdc-active-link]');
+
+      if (prevEl) prevEl.addEventListener('click', function () { step(-1); });
+      if (nextEl) nextEl.addEventListener('click', function () { step(1); });
+      if (closeEl && dismissible) {
+        closeEl.addEventListener('click', function () {
+          stopTimer();
+          disconnectTrackObserver();
+          hostEl.hidden = true;
+          if (typeof cfg.onDismiss === 'function') {
+            try { cfg.onDismiss(); } catch (_) {}
+          }
+        });
+      }
+      if (linkEl && typeof item.onClick === 'function') {
+        linkEl.addEventListener('click', function (e) {
+          item.onClick(e, item);
+        });
+      }
+      hostEl.querySelectorAll('[data-mdc-dot]').forEach(function (dot) {
+        dot.addEventListener('click', function () {
+          var nextIdx = Number(dot.getAttribute('data-mdc-dot'));
+          if (Number.isFinite(nextIdx) && nextIdx !== idx) {
+            idx = nextIdx;
+            epoch += 1;
+            paint();
+          }
+        });
+      });
+
+      var raf = typeof global.requestAnimationFrame === 'function'
+        ? global.requestAnimationFrame
+        : function (fn) { return setTimeout(fn, 16); };
+      raf(measureActiveMarquee);
+      setTimeout(measureActiveMarquee, 180);
+
+      if (typeof global.ResizeObserver === 'function') {
+        var tr = hostEl.querySelector('.mdc-u-track');
+        var inn = hostEl.querySelector('.mdc-u-m-inner');
+        if (tr && inn) {
+          activeRo = new global.ResizeObserver(function () { measureActiveMarquee(); });
+          activeRo.observe(tr);
+          activeRo.observe(inn);
+        }
+      }
+    };
+
+    var step = function (delta) {
+      if (slides.length < 2) return;
+      idx = (idx + delta + slides.length) % slides.length;
+      epoch += 1;
+      paint();
+    };
+
+    var onEnter = function () { paused = true; hostEl.classList.add('is-paused'); stopTimer(); };
+    var onLeave = function () { paused = false; hostEl.classList.remove('is-paused'); scheduleNext(); };
+    var onFocusOut = function (e) {
+      if (!hostEl.contains(e.relatedTarget)) onLeave();
+    };
+    var onKeyDown = function (e) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    };
+    var touchX = null;
+    var onTouchStart = function (e) { touchX = e.touches && e.touches[0] ? e.touches[0].clientX : null; };
+    var onTouchEnd = function (e) {
+      if (touchX == null) return;
+      var endX = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : touchX;
+      var dx = endX - touchX;
+      touchX = null;
+      if (Math.abs(dx) >= 36) step(dx < 0 ? 1 : -1);
+    };
+    var onVis = function () {
+      if (doc.hidden) { stopTimer(); hostEl.classList.add('is-paused'); }
+      else if (!paused) { hostEl.classList.remove('is-paused'); scheduleNext(); }
+    };
+    var onResize = function () { syncTopOffset(); measureActiveMarquee(); };
+
+    hostEl.addEventListener('pointerenter', onEnter);
+    hostEl.addEventListener('pointerleave', onLeave);
+    hostEl.addEventListener('focusin', onEnter);
+    hostEl.addEventListener('focusout', onFocusOut);
+    hostEl.addEventListener('keydown', onKeyDown);
+    hostEl.addEventListener('touchstart', onTouchStart, { passive: true });
+    hostEl.addEventListener('touchend', onTouchEnd, { passive: true });
+    doc.addEventListener('visibilitychange', onVis);
+    if (typeof global.addEventListener === 'function') {
+      global.addEventListener('resize', onResize, { passive: true });
+    }
+
+    paint();
+
+    var ctrl = {
+      update: function (nextSlides, nextCfg) {
+        if (nextCfg) {
+          if (nextCfg.lang) cfg.lang = nextCfg.lang;
+          if (nextCfg.allLink !== undefined) cfg.allLink = nextCfg.allLink;
+          if (nextCfg.theme) {
+            theme = nextCfg.theme;
+            hostEl.setAttribute('data-mdc-theme', theme);
+          }
+        }
+        slides = Array.isArray(nextSlides) ? nextSlides.slice() : [];
+        if (idx >= slides.length) idx = 0;
+        epoch += 1;
+        paint();
+      },
+      show: function () {
+        hostEl.hidden = false;
+        paint();
+      },
+      step: step,
+      destroy: function () {
+        destroyed = true;
+        stopTimer();
+        disconnectTrackObserver();
+        hostEl.removeEventListener('pointerenter', onEnter);
+        hostEl.removeEventListener('pointerleave', onLeave);
+        hostEl.removeEventListener('focusin', onEnter);
+        hostEl.removeEventListener('focusout', onFocusOut);
+        hostEl.removeEventListener('keydown', onKeyDown);
+        hostEl.removeEventListener('touchstart', onTouchStart);
+        hostEl.removeEventListener('touchend', onTouchEnd);
+        doc.removeEventListener('visibilitychange', onVis);
+        if (typeof global.removeEventListener === 'function') {
+          global.removeEventListener('resize', onResize);
+        }
+      },
+    };
+    hostEl._mdcUnifiedCtrl = ctrl;
+    return ctrl;
+  }
+
   global.MapleDataClient = {
-    version: '2.3.0',
+    version: '2.4.0',
     MASTER_ORIGIN: MASTER_ORIGIN,
     RAIL_INTERVAL_MS: RAIL_INTERVAL_MS,
     MAX_CAROUSEL_DOTS: MAX_CAROUSEL_DOTS,
@@ -1029,12 +1531,14 @@
     computeMarqueePlan: computeMarqueePlan,
     bindSmartMarquee: bindSmartMarquee,
     enhanceSubsiteCarousels: enhanceSubsiteCarousels,
+    mountUnifiedCarousel: mountUnifiedCarousel,
     getFallback: getBundledFallback,
     loadSponsors: loadSponsors,
     loadWorks: loadWorks,
     loadFriends: loadFriends,
     getCommercialSponsors: getCommercialSponsors,
     buildSubsiteRailSlides: buildSubsiteRailSlides,
+    buildSubsiteNoticeSlides: buildSubsiteNoticeSlides,
     isCurrentWork: isCurrentWork,
     filterFriendsForSubsite: filterFriendsForSubsite,
     resolveCommunityQrUrls: resolveCommunityQrUrls,

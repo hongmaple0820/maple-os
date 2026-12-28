@@ -62,275 +62,133 @@
 
   function mountPartnerRail(mdc) {
     const rail = document.getElementById('mapleOsPartnerRail')
-    if (!rail) return null
-    try { if (sessionStorage.getItem('mapleos:rail:closed') === '1') { rail.hidden = true; return null } } catch (_) {}
+    if (!rail || !mdc || typeof mdc.mountUnifiedCarousel !== 'function') return null
 
-    const header = document.querySelector('.site-header')
-    const syncTop = () => {
-      if (header) rail.style.top = Math.round(header.getBoundingClientRect().height) + 'px'
-    }
-    syncTop()
-    window.addEventListener('resize', syncTop, { passive: true })
-
-    const motionQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
-    const applyMotion = () => rail.classList.toggle('is-instant', Boolean(motionQ && motionQ.matches))
-    applyMotion()
-    if (motionQ && motionQ.addEventListener) motionQ.addEventListener('change', applyMotion)
-
-    let builtSlides = []
-    let idx = 0
-    let timer = 0
+    let ctrl = null
     let lastData = null
-
-    const stop = () => { if (timer) { clearInterval(timer); timer = 0 } }
-    const paint = () => {
-      if (!builtSlides.length || rail.hidden) return
-      if (idx < 0 || idx >= builtSlides.length) idx = 0
-      const zh = isZh()
-      const labels = builtSlides.map((s) => s.name)
-
-      rail.innerHTML =
-        '<div class="wrap mos-rail-inner">' +
-          '<div class="mos-rail-side">' +
-            '<span class="mos-rail-tag">' + (zh ? '主站与伙伴' : 'PARTNERS') + '</span>' +
-            (builtSlides.length > 1 ? '<button type="button" class="mos-rail-nav" data-pr-prev aria-label="' + (zh ? '上一条' : 'Previous') + '">&#8249;</button>' : '') +
-          '</div>' +
-          '<div class="mos-rail-viewport">' +
-            builtSlides.map((item, k) => {
-              const ext = item.external ? (' target="_blank" rel="' + (item.sponsored ? 'sponsored noopener noreferrer' : 'noopener noreferrer') + '"') : ''
-              const badgeCls = item.kind === 'author' ? 'mos-rail-badge is-author' : 'mos-rail-badge'
-              return '<a class="mos-rail-slide' + (k === idx ? ' is-active' : '') + '" aria-hidden="' + String(k !== idx) + '"' + (k === idx ? '' : ' tabindex="-1"') + ' href="' + esc(item.href) + '"' + ext + '>' +
-                '<span class="' + badgeCls + '">' + esc(item.badge) + '</span>' +
-                '<span class="mos-rail-name">' + esc(item.name) + '</span>' +
-                '<span class="mos-rail-copy">' + esc(item.copy) + '</span>' +
-                '<span class="mos-rail-cta">' + esc(item.cta) + ' ↗</span>' +
-              '</a>'
-            }).join('') +
-          '</div>' +
-          '<div class="mos-rail-side">' +
-            renderDotsHtml(mdc, idx, builtSlides.length, labels, 'data-pr-dot', 'mos-dots', 'mos-dot') +
-            (builtSlides.length > 1 ? '<button type="button" class="mos-rail-nav" data-pr-next aria-label="' + (zh ? '下一条' : 'Next') + '">&#8250;</button>' : '') +
-            '<button type="button" class="mos-rail-close" data-pr-close aria-label="' + (zh ? '关闭' : 'Close') + '">×</button>' +
-          '</div>' +
-        '</div>'
-
-      const pBtn = rail.querySelector('[data-pr-prev]')
-      const nBtn = rail.querySelector('[data-pr-next]')
-      const cBtn = rail.querySelector('[data-pr-close]')
-      if (pBtn) pBtn.addEventListener('click', () => step(-1))
-      if (nBtn) nBtn.addEventListener('click', () => step(1))
-      if (cBtn) cBtn.addEventListener('click', () => {
-        stop()
-        rail.hidden = true
-        try { sessionStorage.setItem('mapleos:rail:closed', '1') } catch (_) {}
-      })
-      rail.querySelectorAll('[data-pr-dot]').forEach((dot) => {
-        dot.addEventListener('click', () => {
-          const next = Number(dot.getAttribute('data-pr-dot'))
-          if (Number.isFinite(next)) { idx = next; paint(); start() }
-        })
-      })
-    }
-
-    const start = () => {
-      stop()
-      if (builtSlides.length < 2 || rail.hidden || document.hidden) return
-      timer = window.setInterval(() => { idx = (idx + 1) % builtSlides.length; paint() }, RAIL_INTERVAL_MS)
-    }
-    const step = (d) => {
-      if (builtSlides.length < 2) return
-      idx = (idx + d + builtSlides.length) % builtSlides.length
-      paint()
-      start()
-    }
 
     const render = (payload) => {
       if (!payload) return
       lastData = payload
-      const zh = isZh()
-      builtSlides = mdc.buildSubsiteRailSlides(payload, {
+      const lang = isZh() ? 'zh' : 'en'
+      const builtSlides = mdc.buildSubsiteRailSlides(payload, {
         siteId: 'maple-os',
         siteName: 'MapleOS',
-        lang: zh ? 'zh' : 'en',
-        aboutGuide: {
-          href: '#community',
-          name: 'MapleOS · 社区与关于',
-          nameEn: 'MapleOS · About & Community',
-          copy: '加入微信技术交流群与知识星球，交流多 Agent 指挥工作站与路线图',
-          copyEn: 'Join WeChat group, Knowledge Planet & explore MapleOS roadmap',
-          cta: '关于与社区',
-          ctaEn: 'Community',
-        },
-        sponsorGuide: {
-          href: '#sponsors',
-          name: '赞助商与伙伴席位',
-          nameEn: 'Sponsor & Partner Slot',
-          copy: '付费或分成合作 · 面向优质 AI 与开发者产品开放，查看赞助区',
-          copyEn: 'Paid or revenue-share placement for AI & developer products',
-          cta: '查看赞助区',
-          ctaEn: 'Sponsors',
-        },
+        lang,
       }) || []
       if (!builtSlides.length) return
-      idx = 0
-      paint()
-      start()
+      if (!ctrl) {
+        ctrl = mdc.mountUnifiedCarousel(rail, {
+          role: 'sponsor',
+          sticky: 'sticky',
+          headerSelector: '.site-header',
+          theme: 'auto',
+          dismissible: false,
+          lang,
+          ariaLabel: lang === 'en' ? 'Official site and sponsors' : '主站与首席赞助商轮播',
+          slides: builtSlides,
+        })
+      } else {
+        ctrl.update(builtSlides, { lang })
+      }
     }
-
-    rail.addEventListener('pointerenter', stop)
-    rail.addEventListener('pointerleave', start)
-    rail.addEventListener('focusin', stop)
-    rail.addEventListener('focusout', start)
-    rail.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1) }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); step(1) }
-    })
-    let touchX = null
-    rail.addEventListener('touchstart', (e) => { touchX = e.touches && e.touches[0] ? e.touches[0].clientX : null }, { passive: true })
-    rail.addEventListener('touchend', (e) => {
-      if (touchX == null) return
-      const dx = (e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : touchX) - touchX
-      touchX = null
-      if (Math.abs(dx) >= 36) step(dx < 0 ? 1 : -1)
-    }, { passive: true })
-    document.addEventListener('visibilitychange', () => (document.hidden ? stop() : start()))
 
     return { render, rerender: () => { if (lastData) render(lastData) } }
   }
 
   function mountLocalNotice(mdc) {
     const host = document.getElementById('mapleOsNoticeBar')
-    if (!host) return null
-    try { if (sessionStorage.getItem('mapleos:notice:closed') === '1') { host.hidden = true; return null } } catch (_) {}
+    if (!host || !mdc || typeof mdc.mountUnifiedCarousel !== 'function') return null
 
-    let timer = 0
-    let idx = 0
-    let items = []
-    const stop = () => { if (timer) { clearInterval(timer); timer = 0 } }
+    let ctrl = null
 
     const buildItems = () => {
       const zh = isZh()
-      return [
+      const list = [
         {
           tag: 'v3.0.0',
-          text: zh
-            ? 'MapleOS v3.0.0 主线已落地：15 个纯 Rust Crate 微内核、Tauri 2 桌面端、原生 MCP 网关与多桌宠离线语音。'
-            : 'MapleOS v3.0.0 mainline: 15 pure-Rust crates, Tauri 2 desktop, native MCP gateway & offline multi-pet voice.',
+          name: zh ? 'MapleOS v3.0.0 主线已落地' : 'MapleOS v3.0.0 mainline',
+          copy: zh
+            ? '15 个纯 Rust Crate 微内核、Tauri 2 桌面端、原生 MCP 网关与多桌宠离线语音。'
+            : '15 pure-Rust crates, Tauri 2 desktop, native MCP gateway & offline multi-pet voice.',
           href: '#features',
+          cta: zh ? '核心特性' : 'Features',
         },
         {
           tag: zh ? '多端联动' : 'MESH',
-          text: zh
-            ? '支持 Tailscale / 局域网 Pinned-TLS Ed25519 多机互联、Android 悬浮桌宠伴侣与企微/飞书/钉钉/QQ 审批。'
-            : 'Pinned-TLS Ed25519 multi-PC mesh, Android Companion floating pet & WeCom/Feishu/DingTalk/QQ approvals.',
+          name: zh ? 'Pinned-TLS 多机互联与移动端伴侣' : 'Pinned-TLS Multi-PC Mesh & Mobile Companion',
+          copy: zh
+            ? '支持 Tailscale / 局域网 Ed25519 多机互联、Android 悬浮桌宠与企微/飞书/钉钉/QQ 审批。'
+            : 'Ed25519 mesh, Android floating pet & WeCom/Feishu/DingTalk/QQ approvals.',
           href: '#workspace',
+          cta: zh ? '工作台' : 'Workspace',
         },
         {
           tag: zh ? '真值门禁' : 'HONESTY',
-          text: zh
-            ? '严格真值诚实性与零密钥干涉：绝不触碰用户模型 API Key 与供应商配置，支持 AGPL 洁净室隔离。'
-            : 'Strict truth honesty & zero provider interference — never touches your API keys or vendor configs.',
+          name: zh ? '严格真值诚实性与零密钥干涉' : 'Strict truth honesty & zero key interference',
+          copy: zh
+            ? '绝不触碰用户模型 API Key 与供应商配置，支持 AGPL 洁净室隔离。'
+            : 'Never touches your API keys or vendor configs; clean-room AGPL isolation.',
           href: '#install',
+          cta: zh ? '安装指南' : 'Install',
         },
         {
           tag: zh ? '工作台' : 'T3 LAB',
-          text: zh
-            ? '惰性 T3 工作台空闲零内存：按需拉起 Git Worktree、回合快照、行级 Diff 与原生 PTY 终端。'
-            : 'Lazy T3 Workbench (0.0 MB idle): on-demand Git Worktrees, turn checkpoints, diffs & native PTY streaming.',
+          name: zh ? '惰性 T3 工作台空闲零内存' : 'Lazy T3 Workbench (0.0 MB idle)',
+          copy: zh
+            ? '按需拉起 Git Worktree、回合快照、行级 Diff 与原生 PTY 终端。'
+            : 'On-demand Git Worktrees, turn checkpoints, diffs & native PTY streaming.',
           href: '#workspace',
+          cta: zh ? '查看' : 'Explore',
         },
         {
           tag: 'SDK v2',
-          text: zh
-            ? '开放 @magpie-deck/plugin-sdk 与 PetPack v1 声明式桌宠规范，支持最小权限沙箱扩展。'
-            : 'Open @magpie-deck/plugin-sdk & PetPack v1 declarative pet format with sandboxed plugin host.',
+          name: '@magpie-deck/plugin-sdk & PetPack v1',
+          copy: zh ? '声明式桌宠规范，支持最小权限沙箱扩展。' : 'Declarative pet format with sandboxed plugin host.',
           href: './PLUGIN-SDK.md',
+          cta: zh ? '查看文档' : 'Docs',
         },
       ]
+      return mdc.buildSubsiteNoticeSlides(list, {
+        lang: zh ? 'zh' : 'en',
+        sponsorGuide: {
+          href: '#sponsors',
+          name: '赞助商与伙伴席位',
+          nameEn: 'Sponsor & Partner Slot',
+          copy: '付费或分成合作 · 面向优质 AI 与开发者产品开放，查看赞助区',
+          copyEn: 'Paid or revenue-share placement for AI & developer products',
+          cta: '前往赞助区',
+          ctaEn: 'Sponsors',
+        },
+        aboutGuide: {
+          href: '#community',
+          name: 'MapleOS · 社区与关于',
+          nameEn: 'MapleOS · About & Community',
+          copy: '加入微信技术交流群与知识星球，交流多 Agent 指挥工作站与路线图',
+          copyEn: 'Join WeChat group, Knowledge Planet & explore MapleOS roadmap',
+          cta: '加入社区',
+          ctaEn: 'Community',
+        },
+      })
     }
 
-    const paint = () => {
-      if (!items.length || host.hidden) return
-      if (idx < 0 || idx >= items.length) idx = 0
-      const zh = isZh()
-      const labels = items.map((i) => i.tag)
-
-      host.innerHTML =
-        '<div class="wrap ln-inner">' +
-          '<div class="ln-side">' +
-            '<span class="ln-pill">' + (zh ? '站内公告' : 'NOTICE') + '</span>' +
-            (items.length > 1 ? '<button type="button" class="ln-ctrl" data-ln-prev aria-label="' + (zh ? '上一条公告' : 'Previous notice') + '">&#8249;</button>' : '') +
-          '</div>' +
-          '<div class="ln-viewport" role="status" aria-live="polite">' +
-            items.map((it, k) =>
-              '<a class="ln-slide' + (k === idx ? ' is-active' : '') + '" aria-hidden="' + String(k !== idx) + '"' + (k === idx ? '' : ' tabindex="-1"') + ' href="' + esc(it.href) + '">' +
-                '<span class="ln-tag">[' + esc(it.tag) + ']</span>' +
-                '<span class="ln-text">' + esc(it.text) + '</span>' +
-              '</a>'
-            ).join('') +
-          '</div>' +
-          '<div class="ln-side">' +
-            renderDotsHtml(mdc, idx, items.length, labels, 'data-ln-dot', 'ln-dots', 'ln-dot') +
-            (items.length > 1 ? '<button type="button" class="ln-ctrl" data-ln-next aria-label="' + (zh ? '下一条公告' : 'Next notice') + '">&#8250;</button>' : '') +
-            '<button type="button" class="ln-ctrl" data-ln-close aria-label="' + (zh ? '收起公告' : 'Dismiss notice') + '">×</button>' +
-          '</div>' +
-        '</div>'
-
-      const pBtn = host.querySelector('[data-ln-prev]')
-      const nBtn = host.querySelector('[data-ln-next]')
-      const cBtn = host.querySelector('[data-ln-close]')
-      if (pBtn) pBtn.addEventListener('click', () => step(-1))
-      if (nBtn) nBtn.addEventListener('click', () => step(1))
-      if (cBtn) cBtn.addEventListener('click', () => {
-        stop()
-        host.hidden = true
-        try { sessionStorage.setItem('mapleos:notice:closed', '1') } catch (_) {}
-      })
-      host.querySelectorAll('[data-ln-dot]').forEach((dot) => {
-        dot.addEventListener('click', () => {
-          const next = Number(dot.getAttribute('data-ln-dot'))
-          if (Number.isFinite(next)) { idx = next; paint(); start() }
+    const render = () => {
+      const lang = isZh() ? 'zh' : 'en'
+      const slides = buildItems()
+      if (!ctrl) {
+        ctrl = mdc.mountUnifiedCarousel(host, {
+          role: 'notice',
+          sticky: false,
+          theme: 'auto',
+          dismissible: false,
+          lang,
+          ariaLabel: lang === 'en' ? 'Sponsors, community & MapleOS notices' : '赞助入口、社区与站内公告轮播',
+          slides,
         })
-      })
-    }
-
-    const start = () => {
-      stop()
-      if (items.length > 1 && !host.hidden && !document.hidden) {
-        timer = window.setInterval(() => { idx = (idx + 1) % items.length; paint() }, NOTICE_INTERVAL_MS)
+      } else {
+        ctrl.update(slides, { lang })
       }
     }
-    const step = (d) => {
-      if (items.length < 2) return
-      idx = (idx + d + items.length) % items.length
-      paint()
-      start()
-    }
-    const render = () => {
-      stop()
-      items = buildItems()
-      idx = 0
-      paint()
-      start()
-    }
-
-    host.addEventListener('pointerenter', stop)
-    host.addEventListener('pointerleave', start)
-    host.addEventListener('focusin', stop)
-    host.addEventListener('focusout', start)
-    host.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1) }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); step(1) }
-    })
-    let touchX = null
-    host.addEventListener('touchstart', (e) => { touchX = e.touches && e.touches[0] ? e.touches[0].clientX : null }, { passive: true })
-    host.addEventListener('touchend', (e) => {
-      if (touchX == null) return
-      const dx = (e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : touchX) - touchX
-      touchX = null
-      if (Math.abs(dx) >= 36) step(dx < 0 ? 1 : -1)
-    }, { passive: true })
-    document.addEventListener('visibilitychange', () => (document.hidden ? stop() : start()))
 
     render()
     return { rerender: render }
