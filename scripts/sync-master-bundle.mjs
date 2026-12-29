@@ -1,32 +1,31 @@
 #!/usr/bin/env node
 /**
- * Portable Subsite Release-Time Master Data & QR Asset Syncer (Zero External Dependencies, Node >= 18)
+ * Portable Subsite Release-Time Master Data & QR Asset Syncer (v2.7, Zero External Dependencies, Node >= 18)
  *
  * Designed to run automatically during every subsite's own release / deploy / build pipeline:
- * 1. Fetches latest live SSOT from Master (https://scale-os.hongmaple.top):
- *    - JSON: /api/sponsors?surface=subsite, /api/works, /api/friends
+ * 1. Fetches latest live snapshot from Dual Master Origins with automatic failover
+ *    (`https://hongmaple.top` <-> `https://scale-os.hongmaple.top`):
+ *    - JSON: /api/sponsors?surface=subsite, /api/works, /api/friends, /api/announcements
  *    - Binary QRs: /api/assets/wechat-group-qr, /api/assets/knowledge-planet-qr, /api/assets/wechat-public-qr
  * 2. Offline / timeout fallback: reads sibling local `scale-os` directory (if available on build host)
  *    for pre-built `maple-portal-fallback.js` and `public/images/*` assets.
  * 3. Total-outage resilience: preserves existing bundled fallback files and exits 0 with warning,
  *    so master downtime NEVER blocks any subsite release.
  * 4. Single-copy overwrite: always overwrites the fixed latest filenames (zero versioned duplicates).
- *    Optional `--json-out=<path>` emits a pure JSON snapshot (for Next.js / React apps) and
- *    `--extra-qr-dir=<path>` mirrors the 3 single-copy QRs to an additional target directory in the same run.
  *
  * Usage:
- *   node sync-master-bundle.mjs --data-dir=./docs/assets --qr-dir=./docs/assets [--json-out=./public/portal-data/master-snapshot.json] [--extra-qr-dir=./public/portal-data] [--master=https://scale-os.hongmaple.top] [--timeout=10000] [--strict]
+ *   node sync-master-bundle.mjs --data-dir=./docs/assets --qr-dir=./docs/assets [--json-out=./public/portal-data/master-snapshot.json] [--extra-qr-dir=./public/portal-data] [--master=https://hongmaple.top] [--timeout=10000] [--strict]
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 
-const DEFAULT_MASTER = 'https://scale-os.hongmaple.top'
+const MASTER_ORIGINS = ['https://hongmaple.top', 'https://scale-os.hongmaple.top']
 const DEFAULT_TIMEOUT_MS = 10000
 
 function parseArgs(argv) {
   const opts = {
-    master: DEFAULT_MASTER,
+    master: '',
     dataDir: '',
     qrDir: '',
     jsonOut: '',
@@ -49,6 +48,11 @@ function parseArgs(argv) {
     }
   }
   return opts
+}
+
+function getOrderedMasters(explicit) {
+  if (!explicit) return [...MASTER_ORIGINS]
+  return [...new Set([explicit, ...MASTER_ORIGINS])]
 }
 
 async function fetchWithTimeout(url, accept, timeoutMs = DEFAULT_TIMEOUT_MS) {
@@ -91,6 +95,31 @@ function validateFriends(v) {
   return Boolean(v && typeof v === 'object' && Array.isArray(v.friends) && v.friends.length > 0)
 }
 
+function compactAnnouncementsPayload(raw) {
+  const arr = raw?.data?.announcements || raw?.announcements || []
+  if (!Array.isArray(arr)) return { data: { announcements: [], categoryCounts: {} } }
+  const items = arr
+    .filter((a) => a && typeof a.title === 'string' && a.title.trim())
+    .map((a) => ({
+      id: a.id || a.slug,
+      slug: a.slug || a.id,
+      title: a.title,
+      category: a.category || 'release',
+      priority: a.priority || 'normal',
+      summary: a.summary || '',
+      actionLabel: a.actionLabel ?? null,
+      actionUrl: a.actionUrl ?? null,
+      pinned: Boolean(a.pinned),
+      publishedAt: a.publishedAt || '',
+    }))
+  return {
+    data: {
+      announcements: items,
+      categoryCounts: raw?.data?.categoryCounts || {},
+    },
+  }
+}
+
 function detectLocalMaster(explicit) {
   const candidates = [
     explicit,
@@ -120,6 +149,7 @@ async function main() {
     console.error('[sync-master-bundle] Missing required --data-dir=<path> or --json-out=<path>')
     process.exit(1)
   }
+  const masters = getOrderedMasters(opts.master)
   const dataDir = opts.dataDir ? path.resolve(process.cwd(), opts.dataDir) : null
   const qrDirs = [
     ...(opts.qrDir ? [path.resolve(process.cwd(), opts.qrDir)] : dataDir ? [dataDir] : []),
@@ -134,7 +164,8 @@ async function main() {
   for (const d of uniqueQrDirs) fs.mkdirSync(d, { recursive: true })
 
   const summary = {
-    master: opts.master,
+    masters,
+    activeMaster: null,
     data: 'preserved',
     jsonOut: jsonOutPath ? 'preserved' : 'disabled',
     dataClient: 'preserved',
@@ -142,31 +173,43 @@ async function main() {
     warnings: [],
   }
 
-  // 1. Sync JSON fallback snapshot (sponsors + works + friends; announcements are strictly subsite-local)
+  // 1. Sync JSON fallback snapshot with dual-master failover (sponsors + works + friends + compact announcements)
   let resolvedPayload = null
-  try {
-    const [sponsors, works, friends] = await Promise.all([
-      fetchJson(`${opts.master}/api/sponsors?surface=subsite`, opts.timeoutMs),
-      fetchJson(`${opts.master}/api/works?group=all`, opts.timeoutMs),
-      fetchJson(`${opts.master}/api/friends?category=all`, opts.timeoutMs),
-    ])
-    if (!validateSponsors(sponsors) || !validateWorks(works) || !validateFriends(friends)) {
-      throw new Error('schema validation failed on live master payload')
+  let lastLiveErr = null
+  for (const origin of masters) {
+    try {
+      const [sponsors, works, friends, announcementsRaw] = await Promise.all([
+        fetchJson(`${origin}/api/sponsors?surface=subsite`, opts.timeoutMs),
+        fetchJson(`${origin}/api/works?group=all`, opts.timeoutMs),
+        fetchJson(`${origin}/api/friends?category=all`, opts.timeoutMs),
+        fetchJson(`${origin}/api/announcements`, opts.timeoutMs).catch(() => null),
+      ])
+      if (!validateSponsors(sponsors) || !validateWorks(works) || !validateFriends(friends)) {
+        throw new Error(`schema validation failed on ${origin}`)
+      }
+      const announcements = compactAnnouncementsPayload(announcementsRaw)
+      resolvedPayload = {
+        generatedAt: new Date().toISOString(),
+        schemaVersion: 2,
+        sponsors,
+        works,
+        friends,
+        announcements,
+      }
+      summary.activeMaster = origin
+      if (dataDir) {
+        const js = `/* Auto-synced single-copy offline fallback from ${origin} (${resolvedPayload.generatedAt}) */\n/* Shared data: sponsors + works + friends + compact public announcements */\nwindow.__MAPLE_PORTAL_FALLBACK__ = ${JSON.stringify(resolvedPayload, null, 2)};\n`
+        fs.writeFileSync(path.join(dataDir, 'maple-portal-fallback.js'), js, 'utf8')
+      }
+      summary.data = `live@${origin} (works=${works.works.length}, sponsors=${sponsors.sponsors.length}, friends=${friends.friends.length}, announcements=${announcements.data.announcements.length})`
+      break
+    } catch (err) {
+      lastLiveErr = err
+      summary.warnings.push(`live JSON sync failed on ${origin}: ${err.message}`)
     }
-    resolvedPayload = {
-      generatedAt: new Date().toISOString(),
-      schemaVersion: 2,
-      sponsors,
-      works,
-      friends,
-    }
-    if (dataDir) {
-      const js = `/* Auto-synced single-copy offline fallback from ${opts.master} (${resolvedPayload.generatedAt}) */\n/* Data only: sponsors + works + friends (announcements are strictly subsite-local) */\nwindow.__MAPLE_PORTAL_FALLBACK__ = ${JSON.stringify(resolvedPayload, null, 2)};\n`
-      fs.writeFileSync(path.join(dataDir, 'maple-portal-fallback.js'), js, 'utf8')
-    }
-    summary.data = `live (works=${works.works.length}, sponsors=${sponsors.sponsors.length}, friends=${friends.friends.length})`
-  } catch (err) {
-    summary.warnings.push(`live JSON sync failed: ${err.message}`)
+  }
+
+  if (!resolvedPayload) {
     const localFallback = localMaster && path.join(localMaster, 'scripts/federation/maple-portal-fallback.js')
     if (localFallback && fs.existsSync(localFallback)) {
       if (dataDir) fs.copyFileSync(localFallback, path.join(dataDir, 'maple-portal-fallback.js'))
@@ -174,14 +217,14 @@ async function main() {
       summary.data = 'local-master-copy'
     } else if (dataDir && fs.existsSync(path.join(dataDir, 'maple-portal-fallback.js'))) {
       resolvedPayload = extractFallbackJsonFromJs(path.join(dataDir, 'maple-portal-fallback.js'))
-    } else if (opts.strict) {
-      throw err
+    } else if (opts.strict && lastLiveErr) {
+      throw lastLiveErr
     }
   }
 
   if (jsonOutPath && resolvedPayload) {
     fs.writeFileSync(jsonOutPath, JSON.stringify(resolvedPayload, null, 2) + '\n', 'utf8')
-    summary.jsonOut = `written (works=${resolvedPayload.works?.works?.length ?? 0}, sponsors=${resolvedPayload.sponsors?.sponsors?.length ?? 0}, friends=${resolvedPayload.friends?.friends?.length ?? 0})`
+    summary.jsonOut = `written (works=${resolvedPayload.works?.works?.length ?? 0}, sponsors=${resolvedPayload.sponsors?.sponsors?.length ?? 0}, friends=${resolvedPayload.friends?.friends?.length ?? 0}, announcements=${resolvedPayload.announcements?.data?.announcements?.length ?? 0})`
   }
 
   // 2. Sync latest pure data client if local master exists
@@ -191,33 +234,28 @@ async function main() {
     summary.dataClient = 'local-master-copy'
   }
 
-  // 3. Sync all 3 QR images (single latest copy overwritten in place across all requested QR dirs)
+  // 3. Sync all 3 QR images across dual-master origins (single latest copy overwritten in place)
+  const orderedForQr = summary.activeMaster
+    ? [...new Set([summary.activeMaster, ...masters])]
+    : masters
+
   const QR_JOBS = [
     {
       key: 'wechat-group-qr',
       destName: 'wechat-group-qr.webp',
-      liveUrls: [
-        `${opts.master}/api/assets/wechat-group-qr`,
-        `${opts.master}/images/wechat-group-qr.webp`,
-      ],
+      liveUrls: orderedForQr.flatMap((o) => [`${o}/api/assets/wechat-group-qr`, `${o}/images/wechat-group-qr.webp`]),
       localRel: 'public/images/wechat-group-qr.webp',
     },
     {
       key: 'knowledge-planet-qr',
       destName: 'knowledge-planet-poster.webp',
-      liveUrls: [
-        `${opts.master}/api/assets/knowledge-planet-qr`,
-        `${opts.master}/images/knowledge-planet-poster.webp`,
-      ],
+      liveUrls: orderedForQr.flatMap((o) => [`${o}/api/assets/knowledge-planet-qr`, `${o}/images/knowledge-planet-poster.webp`]),
       localRel: 'public/images/knowledge-planet-poster.webp',
     },
     {
       key: 'wechat-public-qr',
       destName: 'wechat-public-qr.jpg',
-      liveUrls: [
-        `${opts.master}/api/assets/wechat-public-qr`,
-        `${opts.master}/images/wechat-qr.jpg`,
-      ],
+      liveUrls: orderedForQr.flatMap((o) => [`${o}/api/assets/wechat-public-qr`, `${o}/images/wechat-qr.jpg`]),
       localRel: 'public/images/wechat-qr.jpg',
     },
   ]

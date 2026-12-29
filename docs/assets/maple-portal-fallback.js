@@ -1,7 +1,7 @@
-/* Auto-generated offline fallback data snapshot from scale-os SSOT (2026-12-28T10:16:57.710Z) */
-/* Data only: sponsors + works + friends (announcements are strictly subsite-local) */
+/* Auto-generated offline fallback data snapshot (2026-12-29T10:32:50.644Z) */
+/* Shared data: sponsors + works + friends + compact public announcements */
 window.__MAPLE_PORTAL_FALLBACK__ = {
-  "generatedAt": "2026-12-28T10:16:57.710Z",
+  "generatedAt": "2026-12-29T10:32:50.644Z",
   "schemaVersion": 2,
   "sponsors": {
     "ok": true,
@@ -157,11 +157,11 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
     },
     "updatedAt": "2026-12-24T09:30:00.000Z",
     "group": "all",
-    "total": 12,
+    "total": 13,
     "groups": {
       "flagship": 1,
       "opensource": 5,
-      "online": 6
+      "online": 7
     },
     "works": [
       {
@@ -792,6 +792,61 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         ]
       },
       {
+        "id": "holiday-engine",
+        "name": "2027 拼假计算器 · Holiday Engine",
+        "group": "online",
+        "badge": "2027 拼假",
+        "category": "2027 Holiday Planner · 3D Festival Stage & Travel Guide",
+        "tagline": "依据官方 2027 放假安排打造的拼假与旅行决策应用 —— 年假动态规划最优解（春节请 4 休 13、国庆请 1 休 8）、六种语气请假话术、9 套 3D 节日主题舞台与明信片导出。",
+        "mono": "pinjia.scale-os.hongmaple.top · 9 3D themes · DP planner · .ics export",
+        "siteLabel": "打开拼假计算器",
+        "siteUrl": "https://pinjia.scale-os.hongmaple.top/",
+        "githubUrl": null,
+        "install": null,
+        "screenshot": "/images/works/holiday-engine.webp",
+        "screenshotUrl": "https://scale-os.hongmaple.top/images/works/holiday-engine.webp",
+        "screenshotAlt": "2027 拼假计算器 Holiday Engine 首页预览截图",
+        "accent": "amber",
+        "tags": [
+          "在线应用",
+          "2027 拼假",
+          "3D 节日舞台",
+          "旅行规划"
+        ],
+        "stats": [
+          {
+            "value": "29 天",
+            "label": "2027 法定假"
+          },
+          {
+            "value": "9 套",
+            "label": "3D 节日舞台"
+          },
+          {
+            "value": "请4休13",
+            "label": "春节最优解"
+          },
+          {
+            "value": "Web",
+            "label": "免登直用"
+          }
+        ],
+        "features": [
+          {
+            "title": "年假动态规划与官方日历",
+            "desc": "输入年假天数自动计算最优拼假组合，支持七大节日调休全景一览与 .ics 日历导出"
+          },
+          {
+            "title": "六种语气请假话术与协作投票",
+            "desc": "一键生成职场礼貌、轻松幽默等六种请假话术，并支持邀请旅伴协同投票选方案"
+          },
+          {
+            "title": "9 套 3D 节日舞台与旅行明信片",
+            "desc": "涵盖元旦、春节、清明、五一、端午、中秋、国庆、圣诞与星夜主题，支持纯净观赏与 3D 漫游"
+          }
+        ]
+      },
+      {
         "id": "ai-news",
         "name": "AI 资讯",
         "group": "online",
@@ -853,9 +908,9 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
     "source": "scale-os",
     "updatedAt": "2026-12-25T03:30:00.000Z",
     "category": "all",
-    "total": 9,
+    "total": 10,
     "categories": {
-      "sister": 4,
+      "sister": 5,
       "ecosystem": 5
     },
     "friends": [
@@ -914,6 +969,20 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "badge": "精选子站",
         "badgeEn": "Sister Site",
         "iconKey": "gamepad"
+      },
+      {
+        "id": "holiday-engine",
+        "name": "2027 拼假计算器 · Holiday Engine",
+        "tagline": "2027 官方放假与调休日历、年假动态规划最优解、六种请假话术与 9 套 3D 节日主题舞台。",
+        "taglineEn": "Official 2027 holiday calendar, dynamic annual-leave planner, leave message generator & 9 interactive 3D festival stages.",
+        "url": "https://pinjia.scale-os.hongmaple.top/",
+        "displayUrl": "pinjia.scale-os.hongmaple.top",
+        "pluginUrl": null,
+        "pluginLabel": null,
+        "category": "sister",
+        "badge": "精选子站",
+        "badgeEn": "Sister Site",
+        "iconKey": "cloud-sun"
       },
       {
         "id": "quxiang-toolbox",
@@ -994,6 +1063,77 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
       "contactWechat": "mapleCx330",
       "contactEmail": "2496155694@qq.com",
       "text": "站点名称：鸿枫 hongmaple · SCALE OS\n站点链接：https://scale-os.hongmaple.top\n站点简介：SCALE Engine、Memloom、ModelAtlas 与 AI 资讯引擎作者官网\n站点图标：https://scale-os.hongmaple.top/brand/hongmaple-icon.svg"
+    }
+  },
+  "announcements": {
+    "data": {
+      "announcements": [
+        {
+          "id": "scale-os-v13-4-brand-upgrade",
+          "slug": "scale-os-v13-4-brand-upgrade",
+          "title": "鸿枫官网与 SCALE OS v13.4.0 全面升级",
+          "category": "release",
+          "priority": "high",
+          "summary": "全站切换鸿枫 Maple 品牌视觉体系，关于/作品/方法论/FAQ 独立成页，并上线统一分享卡片与站内公告中心。",
+          "actionLabel": "浏览作品矩阵",
+          "actionUrl": "/works",
+          "pinned": true,
+          "publishedAt": "2026-12-19T12:00:00.000Z"
+        },
+        {
+          "id": "ai-news-models-2026-12-live",
+          "slug": "ai-news-models-2026-12-live",
+          "title": "2026 年 12 月权威模型排行榜、额度重置监控与 Token 羊毛上线",
+          "category": "feature",
+          "priority": "high",
+          "summary": "AI 资讯频道全面闭环：新增站内沉浸式阅读器、Artificial Analysis 实时模型榜、5 平台额度重置日历与免费 API 目录。",
+          "actionLabel": "前往模型排行榜",
+          "actionUrl": "/ai-news/models",
+          "pinned": true,
+          "publishedAt": "2026-12-19T10:30:00.000Z"
+        },
+        {
+          "id": "agent-connect-hub-launch",
+          "slug": "agent-connect-hub-launch",
+          "title": "Agent 接入中心与能力中心升级：支持 Skill / MCP / RSS / API",
+          "category": "feature",
+          "priority": "normal",
+          "summary": "新增 /ai-news/agent 接入指南，同时能力中心统一整合 Skills、MCP 服务器与 CLI 工具，匿名只读零配置接入。",
+          "actionLabel": "打开 Agent 接入页",
+          "actionUrl": "/ai-news/agent",
+          "pinned": false,
+          "publishedAt": "2026-12-19T09:00:00.000Z"
+        },
+        {
+          "id": "blog-wechat-x-syndication-ready",
+          "slug": "blog-wechat-x-syndication-ready",
+          "title": "SCALE OS 博客现已支持微信公众号与 X (Twitter) 自动化同步与相似标题去重",
+          "category": "feature",
+          "priority": "normal",
+          "summary": "博客系统新增跨平台自动采集接口与智能合并策略：同一主题在公众号与 X 同步发布时自动聚合成单篇卡片，支持站内 Markdown 预览与双平台原文跳转。",
+          "actionLabel": "浏览技术博客",
+          "actionUrl": "/blog",
+          "pinned": false,
+          "publishedAt": "2026-12-19T08:00:00.000Z"
+        },
+        {
+          "id": "fenglin-agent-planet-community",
+          "slug": "fenglin-agent-planet-community",
+          "title": "知识星球「枫琳 Agent 社群」长期开放：全栈架构复盘与独家模板库",
+          "category": "community",
+          "priority": "normal",
+          "summary": "围绕 SCALE OS、Memloom 与真实 AI 工程实践，持续分享源码架构拆解、Coding Agent 实测配置与作者优先答疑。",
+          "actionLabel": "查看社群详情",
+          "actionUrl": "/#community-knowledge-planet",
+          "pinned": false,
+          "publishedAt": "2026-12-18T10:00:00.000Z"
+        }
+      ],
+      "categoryCounts": {
+        "release": 1,
+        "feature": 3,
+        "community": 1
+      }
     }
   }
 };

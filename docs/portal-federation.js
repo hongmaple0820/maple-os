@@ -152,6 +152,8 @@
       ]
       return mdc.buildSubsiteNoticeSlides(list, {
         lang: zh ? 'zh' : 'en',
+        includeMasterAnnouncements: true,
+        maxMasterNotices: 2,
         sponsorGuide: {
           href: '#sponsors',
           name: '赞助商与伙伴席位',
@@ -227,7 +229,7 @@
             '</article>'
           ).join('') +
         '</div>' +
-        '<p class="note">' + (zh ? '生态合作外链均按规范标注 rel="sponsored"，外部服务由对应平台提供。' : 'Partner links carry rel="sponsored". External services are provided by their respective platforms.') + '</p>' +
+        '<p class="note">' + (zh ? '生态合作外链均已清晰区分，外部服务由对应平台提供。' : 'Partner links are clearly distinguished. External services are provided by their respective platforms.') + '</p>' +
       '</div>'
   }
 
@@ -388,6 +390,10 @@
     const railApi = mountPartnerRail(mdc)
     const worksApi = createWorksRenderer(mdc)
     const friendsApi = createFriendsRenderer(mdc)
+    const pulseHost = document.getElementById('mapleOsSitePulse')
+    const hudCtrl = pulseHost && typeof mdc.mountSiteTelemetryHud === 'function'
+      ? mdc.mountSiteTelemetryHud(pulseHost, { site: 'maple-os', palette: 'maple-os', theme: 'auto', variant: 'compact', lang: isZh() ? 'zh' : 'en' })
+      : null
     let latestSponsors = null
 
     const applySponsors = (res) => {
@@ -417,6 +423,7 @@
         setTimeout(() => {
           if (noticeApi) noticeApi.rerender()
           if (railApi) railApi.rerender()
+          if (hudCtrl) hudCtrl.update({ lang: isZh() ? 'zh' : 'en' })
           if (latestSponsors) {
             renderSponsorsSection(mdc, latestSponsors)
             renderCommunityQr(mdc, latestSponsors)
