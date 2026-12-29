@@ -15,17 +15,17 @@
       navSponsors: "Sponsors",
       navWorksMatrix: "Works Matrix",
       navFriends: "Friends",
-      heroEyebrow: "v3.0.0-rc.1 · Pure Rust Microkernel · Native MCP Gateway · Tauri 2 · Android Companion",
+      heroEyebrow: "v3.0.0 · Pure Rust Microkernel · Native MCP Gateway · Tauri 2 · Android Companion",
       heroTitle: "One Native Cross-Device Workstation for Multi-Agent Orchestration, Approvals, Offline Voice & Desktop Pets",
       heroLead: "Monitor real Claude Code, Codex, OpenCode, Gemini CLI, Qwen, and DSH sessions with strict truth honesty, govern SCALE workflows and native MCP tools, and enforce monotonic approval fences across Desktop, Android Companion & Floating Pet, Wrist Wearables, and WeCom/Feishu/DingTalk/QQ IM bots—without ever touching your API keys or provider configs.",
-      heroCta: "Install v3.0.0-rc.1",
+      heroCta: "Install v3.0.0",
       heroSdk: "Plugin & PetPack SDK",
       heroRepo: "Releases on GitHub",
       stat1: "Pure Rust Workspace (:3478)",
       stat2: "Scanners & Agent Registry",
       stat3: "Wearable & IM Breaker",
       stat4: "NSIS · MSI · DMG · AppImage",
-      featTitle: "Complete v3.0.0-rc.1 Capabilities",
+      featTitle: "Complete v3.0.0 Capabilities",
       featSub: "Zero fake data, zero model provider interference, strict honesty gates, and sandboxed extensibility.",
       f1Title: "Strict Truth Honesty & 108+ Agents",
       f1Body: "Heuristics from mtime always stay unknown; unpriced models show null (—) rather than fake $0.00; 27 client scanners sync WSL automatically.",
@@ -39,7 +39,7 @@
       f5Body: "Activates on demand for Git Worktrees, hidden Git Ref turn checkpoints, line Diff, native auth CLI launch, and portable-pty xterm.js streaming.",
       f6Title: "IM Bot Bus & Plugin SDK v2",
       f6Body: "WeCom/WeChat KF AES-256-CBC, Feishu Event v2, DingTalk HMAC-SHA256, QQ OneBot v11/Official WS, DM /bind allowlists, 6 MCP companion Skills & @magpie-deck/plugin-sdk.",
-      showTitle: "Live v3.0.0-rc.1 Visual Showcase",
+      showTitle: "Live v3.0.0 Visual Showcase",
       showSub: "Obsidian & Ceramic cockpit themes, compact HUD, multi-pet stage, Pinned-TLS Mesh, and Lazy T3 Workbench (click to zoom).",
       capCockpitDark: "Obsidian Dark Cockpit · Multi-PC & Approvals",
       capCockpitLight: "Ceramic Light · Quotas & 3D Receipt 2.0",
@@ -72,8 +72,8 @@
       lblSourceOpts: "Source Verification Options",
       cmdLabel: "Command / Release Artifact",
       copyBtn: "Copy",
-      extraInstallerWin: "Download MapleOS_3.0.0-rc.1_x64-setup.exe (NSIS with Add/Remove uninstall & optional data cleanup) or .msi.",
-      extraInstallerMac: "Download MapleOS_3.0.0-rc.1_universal.dmg from GitHub Releases and drag to /Applications.",
+      extraInstallerWin: "Download MapleOS_3.0.0_x64-setup.exe (NSIS with Add/Remove uninstall & optional data cleanup) or .msi.",
+      extraInstallerMac: "Download MapleOS_3.0.0_aarch64.dmg (Apple Silicon) or MapleOS_3.0.0_x64.dmg (Intel) from GitHub Releases and drag to /Applications.",
       extraInstallerLinux: "Download .AppImage or .deb from GitHub Releases (requires WebKitGTK 4.1 on Ubuntu/Debian).",
       extraPmWin: "Installs Windows NSIS release directly via winget with zero Node.js dependency.",
       extraPmUnix: "Installs the native Tauri 2 package cleanly via Homebrew.",
@@ -118,17 +118,17 @@
       navSponsors: "赞助商",
       navWorksMatrix: "作品矩阵",
       navFriends: "友情链接",
-      heroEyebrow: "v2.0.0 GA · 纯 Rust 微内核 · Tauri 2 原生壳 · Flutter 手机与穿戴",
-      heroTitle: "面向极客的多 Agent 实时指挥甲板、灵动 HUD、多桌宠舞台与跨端审批中枢",
-      heroLead: "以严格真值诚实性实时观测本机 Claude Code、Codex、OpenCode、Gemini CLI、Qwen 与 DSH 会话，打通桌面端、Tailscale 手机端、手环/手表及企微/QQ 机器人单调栅栏审批——全程绝不触碰你的模型配置与 API Key。",
-      heroCta: "安装 v2.0.0 GA",
+      heroEyebrow: "v3.0.0 · 纯 Rust 微内核 · 原生 MCP 网关 · Tauri 2 · Android 伴侣",
+      heroTitle: "面向极客的多 Agent 实时指挥工作站、灵动 HUD、多桌宠离线语音与跨端审批中枢",
+      heroLead: "以严格真值诚实性实时观测本机 Claude Code、Codex、OpenCode、Gemini CLI、Qwen 与 DSH 会话，打通桌面端、Android 悬浮桌宠伴侣、手环/手表及企微/飞书/钉钉/QQ 机器人单调栅栏审批——全程绝不触碰你的模型配置与 API Key。",
+      heroCta: "安装 v3.0.0",
       heroSdk: "插件与桌宠 SDK",
       heroRepo: "前往 GitHub Releases",
       stat1: "纯 Rust 微内核 (:3478)",
       stat2: "扫描器与 Agent 注册表",
       stat3: "腕端帧上限与高危熔断",
       stat4: "原生安装包全平台覆盖",
-      featTitle: "v2.0.0 GA 全栈能力闭环",
+      featTitle: "v3.0.0 全栈能力闭环",
       featSub: "零写死假数据、零模型供应商干涉、严格诚实性门禁与最小权限沙箱扩展。",
       f1Title: "7 态真值诚实性与 108+ Agent",
       f1Body: "仅凭 mtime 启发式强制保持 unknown；未收录价格保持 null（—）绝不伪造 $0.00；27 类扫描器自动同步 WSL。",
@@ -142,7 +142,7 @@
       f5Body: "打开即用 Git Worktree 并发舱、隐藏 Git Ref 无污染回合快照、行级 Diff、零干涉启动本机 CLI 与 portable-pty 终端。",
       f6Title: "IM 机器人总线与社区插件 SDK",
       f6Body: "企微/微信客服 AES-256-CBC 加密回调、QQ OneBot v11 / 官方 WS、私聊 /bind 白名单、B 站弹幕桌宠隔离与插件 SDK。",
-      showTitle: "v3.0.0-rc.1 实机界面一览",
+      showTitle: "v3.0.0 实机界面一览",
       showSub: "Obsidian 深岩与 Ceramic 釉白双态界面、四态灵动 HUD、多桌宠协作舞台与 T3 工作台（点击大图灯箱查看）。",
       capCockpitDark: "Obsidian 深岩驾驶舱 · 多机节点与审批",
       capCockpitLight: "Ceramic 釉白主题 · 额度与 3D 热敏小票 2.0",
@@ -175,8 +175,8 @@
       lblSourceOpts: "源码验证选项",
       cmdLabel: "安装命令 / 发行包说明",
       copyBtn: "复制",
-      extraInstallerWin: "推荐：从 Releases 下载 MapleOS_3.0.0-rc.1_x64-setup.exe（NSIS 图形安装器，支持应用与功能卸载）或 .msi。",
-      extraInstallerMac: "下载 MapleOS_3.0.0-rc.1_universal.dmg 拖入「应用程序」即可运行。",
+      extraInstallerWin: "推荐：从 Releases 下载 MapleOS_3.0.0_x64-setup.exe（NSIS 图形安装器，支持应用与功能卸载）或 .msi。",
+      extraInstallerMac: "下载 MapleOS_3.0.0_aarch64.dmg（Apple Silicon）或 MapleOS_3.0.0_x64.dmg（Intel）拖入「应用程序」即可运行。",
       extraInstallerLinux: "下载 .AppImage 或 .deb 包运行（Ubuntu/Debian 需系统带有 WebKitGTK 4.1）。",
       extraPmWin: "通过 Windows winget 一键安装发行版，无需预装 Node.js。",
       extraPmUnix: "通过 Homebrew 一键安装原生 Tauri 2 桌面应用。",
@@ -250,20 +250,20 @@
     if (state.method === "installer") {
       if (state.os === "win") {
         return [
-          "# Download from " + REPO + "/releases/tag/v3.0.0-rc.1",
-          ".\\MapleOS_3.0.0-rc.1_x64-setup.exe   # NSIS installer (or .msi)",
+          "# Download from " + REPO + "/releases/tag/v3.0.0",
+          ".\\MapleOS_3.0.0_x64-setup.exe   # NSIS installer (or .msi)",
           "# Zero Node.js dependency · Native tray, autostart & clean uninstall"
         ].join("\n");
       }
       if (state.os === "mac") {
         return [
-          "# Download from " + REPO + "/releases/tag/v3.0.0-rc.1",
-          "open 'MapleOS_3.0.0-rc.1_universal.dmg'"
+          "# Download from " + REPO + "/releases/tag/v3.0.0",
+          "open 'MapleOS_3.0.0_aarch64.dmg'   # or MapleOS_3.0.0_x64.dmg"
         ].join("\n");
       }
       return [
-        "# Download from " + REPO + "/releases/tag/v3.0.0-rc.1",
-        "chmod +x MapleOS_3.0.0-rc.1_amd64.AppImage && ./MapleOS_3.0.0-rc.1_amd64.AppImage"
+        "# Download from " + REPO + "/releases/tag/v3.0.0",
+        "chmod +x MapleOS_3.0.0_amd64.AppImage && ./MapleOS_3.0.0_amd64.AppImage"
       ].join("\n");
     }
 
@@ -274,19 +274,19 @@
       if (state.os === "mac") {
         return "brew install --cask hongmaple0820/tap/maple-os";
       }
-      return "# Install .deb or .AppImage via GitHub Releases\nsudo dpkg -i MapleOS_3.0.0-rc.1_amd64.deb";
+      return "# Install .deb or .AppImage via GitHub Releases\nsudo dpkg -i MapleOS_3.0.0_amd64.deb";
     }
 
     if (state.method === "portable") {
       if (state.os === "win") {
         return [
-          "# Download & extract MapleOS-v3.0.0-rc.1-win-x64-portable.zip",
-          "Expand-Archive .\\MapleOS-v3.0.0-rc.1-win-x64-portable.zip -DestinationPath .\\MapleOS",
+          "# Download & extract MapleOS-v3.0.0-win-x64-portable.zip",
+          "Expand-Archive .\\MapleOS-v3.0.0-win-x64-portable.zip -DestinationPath .\\MapleOS",
           ".\\MapleOS\\magpie-deck.exe"
         ].join("\n");
       }
       return [
-        "tar -xzf MapleOS-v3.0.0-rc.1-portable.tar.gz",
+        "tar -xzf MapleOS-v3.0.0-portable.tar.gz",
         "./magpie-deck"
       ].join("\n");
     }
