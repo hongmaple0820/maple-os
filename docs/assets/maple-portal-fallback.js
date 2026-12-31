@@ -1,7 +1,7 @@
-/* Auto-generated offline fallback data snapshot (2026-12-29T10:32:50.644Z) */
+/* Auto-generated offline fallback data snapshot (2026-12-31T01:30:18.500Z) */
 /* Shared data: sponsors + works + friends + compact public announcements */
 window.__MAPLE_PORTAL_FALLBACK__ = {
-  "generatedAt": "2026-12-29T10:32:50.644Z",
+  "generatedAt": "2026-12-31T01:30:18.500Z",
   "schemaVersion": 2,
   "sponsors": {
     "ok": true,
@@ -10,8 +10,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
     "surface": "subsite",
     "updatedAt": "2026-12-25T03:30:00.000Z",
     "railIntervalMs": 4500,
-    "totalSponsors": 1,
-    "totalRailItems": 2,
+    "totalSponsors": 4,
+    "totalRailItems": 5,
     "authorSite": {
       "id": "author-site",
       "kind": "author",
@@ -53,6 +53,69 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "bannerTextEn": "AI-powered design & prototyping workflow for modern product UI",
         "ctaLabel": "立即体验",
         "ctaLabelEn": "Try Now",
+        "since": "2026-12"
+      },
+      {
+        "id": "tencent-cloud",
+        "kind": "partner",
+        "status": "active",
+        "slot": 2,
+        "name": "腾讯云",
+        "mark": "TC",
+        "url": "https://cloud.tencent.com/act/cps/redirect?redirect=2446&cps_key=ce4be2ab278966aaff5883a31182fa5d&from=console&cps_promotion_id=103475",
+        "displayUrl": "cloud.tencent.com",
+        "sponsored": true,
+        "tier": "platinum",
+        "badge": "首席赞助",
+        "badgeEn": "Platinum",
+        "tagline": "【腾讯云】云服务器、云数据库、COS、CDN、短信等云产品特惠热卖中",
+        "taglineEn": "Tencent Cloud — CVM, databases, COS, CDN, SMS & more on special offer",
+        "bannerText": "【腾讯云】云服务器、云数据库、COS、CDN、短信等云产品特惠热卖中",
+        "bannerTextEn": "Tencent Cloud products on special offer — servers, databases, COS, CDN, SMS",
+        "ctaLabel": "查看特惠",
+        "ctaLabelEn": "View Offers",
+        "since": "2026-12"
+      },
+      {
+        "id": "tuantuan",
+        "kind": "partner",
+        "status": "active",
+        "slot": 3,
+        "name": "Tuantuan",
+        "mark": "TT",
+        "url": "https://ttuan.top/",
+        "displayUrl": "ttuan.top",
+        "sponsored": true,
+        "tier": "gold",
+        "badge": "金牌赞助",
+        "badgeEn": "Gold",
+        "tagline": "影视与漫剧 AI 创作智能体工作台，同团队出品",
+        "taglineEn": "AI creation workbench for film, animation & comic-drama production",
+        "bannerText": "Tuantuan · 影视与漫剧 AI 创作智能体工作台",
+        "bannerTextEn": "Tuantuan — AI workbench for film & comic-drama creation",
+        "ctaLabel": "前往体验",
+        "ctaLabelEn": "Explore",
+        "since": "2026-12"
+      },
+      {
+        "id": "metajing-api",
+        "kind": "partner",
+        "status": "active",
+        "slot": 4,
+        "name": "MetaJing API",
+        "mark": "MJ",
+        "url": "https://api.metajing.cn/sign-up?aff=xNFx",
+        "displayUrl": "api.metajing.cn",
+        "sponsored": true,
+        "tier": "gold",
+        "badge": "金牌赞助",
+        "badgeEn": "Gold",
+        "tagline": "多模型 API 聚合与分发平台，统一密钥接入主流大模型",
+        "taglineEn": "Unified multi-model API aggregation & distribution platform",
+        "bannerText": "MetaJing API · 多模型 API 聚合，统一密钥接入主流大模型",
+        "bannerTextEn": "MetaJing API — unified multi-model API gateway",
+        "ctaLabel": "注册体验",
+        "ctaLabelEn": "Sign Up",
         "since": "2026-12"
       }
     ],
@@ -97,6 +160,69 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "bannerTextEn": "AI-powered design & prototyping workflow for modern product UI",
         "ctaLabel": "立即体验",
         "ctaLabelEn": "Try Now",
+        "since": "2026-12"
+      },
+      {
+        "id": "tencent-cloud",
+        "kind": "partner",
+        "status": "active",
+        "slot": 2,
+        "name": "腾讯云",
+        "mark": "TC",
+        "url": "https://cloud.tencent.com/act/cps/redirect?redirect=2446&cps_key=ce4be2ab278966aaff5883a31182fa5d&from=console&cps_promotion_id=103475",
+        "displayUrl": "cloud.tencent.com",
+        "sponsored": true,
+        "tier": "platinum",
+        "badge": "首席赞助",
+        "badgeEn": "Platinum",
+        "tagline": "【腾讯云】云服务器、云数据库、COS、CDN、短信等云产品特惠热卖中",
+        "taglineEn": "Tencent Cloud — CVM, databases, COS, CDN, SMS & more on special offer",
+        "bannerText": "【腾讯云】云服务器、云数据库、COS、CDN、短信等云产品特惠热卖中",
+        "bannerTextEn": "Tencent Cloud products on special offer — servers, databases, COS, CDN, SMS",
+        "ctaLabel": "查看特惠",
+        "ctaLabelEn": "View Offers",
+        "since": "2026-12"
+      },
+      {
+        "id": "tuantuan",
+        "kind": "partner",
+        "status": "active",
+        "slot": 3,
+        "name": "Tuantuan",
+        "mark": "TT",
+        "url": "https://ttuan.top/",
+        "displayUrl": "ttuan.top",
+        "sponsored": true,
+        "tier": "gold",
+        "badge": "金牌赞助",
+        "badgeEn": "Gold",
+        "tagline": "影视与漫剧 AI 创作智能体工作台，同团队出品",
+        "taglineEn": "AI creation workbench for film, animation & comic-drama production",
+        "bannerText": "Tuantuan · 影视与漫剧 AI 创作智能体工作台",
+        "bannerTextEn": "Tuantuan — AI workbench for film & comic-drama creation",
+        "ctaLabel": "前往体验",
+        "ctaLabelEn": "Explore",
+        "since": "2026-12"
+      },
+      {
+        "id": "metajing-api",
+        "kind": "partner",
+        "status": "active",
+        "slot": 4,
+        "name": "MetaJing API",
+        "mark": "MJ",
+        "url": "https://api.metajing.cn/sign-up?aff=xNFx",
+        "displayUrl": "api.metajing.cn",
+        "sponsored": true,
+        "tier": "gold",
+        "badge": "金牌赞助",
+        "badgeEn": "Gold",
+        "tagline": "多模型 API 聚合与分发平台，统一密钥接入主流大模型",
+        "taglineEn": "Unified multi-model API aggregation & distribution platform",
+        "bannerText": "MetaJing API · 多模型 API 聚合，统一密钥接入主流大模型",
+        "bannerTextEn": "MetaJing API — unified multi-model API gateway",
+        "ctaLabel": "注册体验",
+        "ctaLabelEn": "Sign Up",
         "since": "2026-12"
       }
     ],
@@ -155,12 +281,12 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
       "website": "https://scale-os.hongmaple.top/",
       "github": "https://github.com/hongmaple0820"
     },
-    "updatedAt": "2026-12-24T09:30:00.000Z",
+    "updatedAt": "2026-12-30T17:51:58.611Z",
     "group": "all",
-    "total": 13,
+    "total": 14,
     "groups": {
       "flagship": 1,
-      "opensource": 5,
+      "opensource": 6,
       "online": 7
     },
     "works": [
@@ -168,9 +294,9 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "id": "memloom",
         "name": "Memloom",
         "group": "flagship",
-        "badge": "v5.0",
+        "badge": "v5.2.1",
         "category": "Zero-SQLite Tiered Cognitive & Procedural Memory OS",
-        "tagline": "在纯文件记忆库中统一陈述式、情景式与程序式记忆 —— 模块化 Preact Studio、12-Agent 接线板与 8 个自包含平台插件包。",
+        "tagline": "在纯文件记忆库中统一陈述式、情景式与程序式记忆 —— 模块化 Preact Studio、13-Agent 接入矩阵与 9 个自包含平台插件包。",
         "mono": "Local-first · Zero-SQLite · 100% dsh-mnemon compatible",
         "siteLabel": "访问 Memloom 官网",
         "siteUrl": "https://memloom.hongmaple.top/",
@@ -179,6 +305,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/memloom.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/memloom.webp",
         "screenshotAlt": "Memloom 官网首页预览截图",
+        "githubStars": 13,
+        "githubStarUrl": "https://github.com/hongmaple0820/memloom/stargazers",
         "accent": "amber",
         "tags": [
           "开源",
@@ -192,11 +320,11 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
             "label": "Runtime"
           },
           {
-            "value": "12",
+            "value": "13",
             "label": "AI agents"
           },
           {
-            "value": "8",
+            "value": "9",
             "label": "Plugin bundles"
           },
           {
@@ -246,6 +374,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/scale-engine.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/scale-engine.webp",
         "screenshotAlt": "SCALE Engine 官网首页预览截图",
+        "githubStars": 85,
+        "githubStarUrl": "https://github.com/hongmaple0820/scale-engine/stargazers",
         "accent": "orange",
         "tags": [
           "开源",
@@ -259,7 +389,7 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
             "label": "物理门禁"
           },
           {
-            "value": "22+",
+            "value": "23",
             "label": "适配平台"
           },
           {
@@ -290,7 +420,7 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "id": "maple-skills",
         "name": "Maple Skills",
         "group": "opensource",
-        "badge": "v1.2 · npm",
+        "badge": "v1.3.0 · npm",
         "category": "Agent Skills & Workflow Monorepo",
         "tagline": "遵循 agentskills.io/v1 规范的零依赖工程技能库与工作流平台 —— 覆盖开发防线、电脑控制 E2E、前后端架构审计与多模型路由。",
         "mono": "skills.hongmaple.top · @hongmaple0820/maple-skills",
@@ -301,6 +431,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/maple-skills.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/maple-skills.webp",
         "screenshotAlt": "Maple Skills 官网首页预览截图",
+        "githubStars": null,
+        "githubStarUrl": "https://github.com/hongmaple0820/skills/stargazers",
         "accent": "amber",
         "tags": [
           "开源",
@@ -310,7 +442,7 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         ],
         "stats": [
           {
-            "value": "10",
+            "value": "11",
             "label": "核心技能"
           },
           {
@@ -356,6 +488,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/magpie-plugin-pack.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/magpie-plugin-pack.webp",
         "screenshotAlt": "Magpie Plugin Pack 官网首页预览截图",
+        "githubStars": 13,
+        "githubStarUrl": "https://github.com/hongmaple0820/magpie-plugin-pack/stargazers",
         "accent": "sky",
         "tags": [
           "开源",
@@ -415,6 +549,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/dsh-plugin-pack.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/dsh-plugin-pack.webp",
         "screenshotAlt": "DSH Plugin Pack 官网首页预览截图",
+        "githubStars": 8,
+        "githubStarUrl": "https://github.com/hongmaple0820/dsh-plugin-pack/stargazers",
         "accent": "emerald",
         "tags": [
           "开源",
@@ -459,6 +595,64 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         ]
       },
       {
+        "id": "maple-os",
+        "name": "MapleOS",
+        "group": "opensource",
+        "badge": "v3.0.0-rc.1",
+        "category": "Local-first Cross-platform AI Agent Workstation",
+        "tagline": "本地优先的跨端 AI Agent 工作站 —— 以纯 Rust 微内核、Tauri 2 桌面端与 React 驾驶舱为基础，整合原生 MCP 网关、SCALE 工作流治理、多桌宠离线语音、IM 机器人总线与 Android 伴侣。",
+        "mono": "15 Rust crates · Tauri 2 · React 19 · Android + Wearables",
+        "siteLabel": "访问 MapleOS 主页",
+        "siteUrl": "https://hongmaple0820.github.io/maple-os/",
+        "githubUrl": "https://github.com/hongmaple0820/maple-os",
+        "install": null,
+        "screenshot": "/images/works/maple-os.webp",
+        "screenshotUrl": "https://scale-os.hongmaple.top/images/works/maple-os.webp",
+        "screenshotAlt": "MapleOS 官方主页预览截图",
+        "githubStars": 44,
+        "githubStarUrl": "https://github.com/hongmaple0820/maple-os/stargazers",
+        "accent": "orange",
+        "tags": [
+          "开源",
+          "本地优先",
+          "跨端工作站",
+          "多 Agent",
+          "Rust"
+        ],
+        "stats": [
+          {
+            "value": "15",
+            "label": "Rust Crates"
+          },
+          {
+            "value": "108+",
+            "label": "Agent 注册"
+          },
+          {
+            "value": "Tauri 2",
+            "label": "原生桌面"
+          },
+          {
+            "value": "Android",
+            "label": "伴侣端"
+          }
+        ],
+        "features": [
+          {
+            "title": "纯 Rust 微内核",
+            "desc": "以 15 个 Rust Crates 组织运行时、契约、扫描、投递、插件宿主与跨端能力"
+          },
+          {
+            "title": "原生 MCP 网关",
+            "desc": "统一工具接入、权限边界、目录隔离与本机 Agent 工作流"
+          },
+          {
+            "title": "多 Agent 指挥工作站",
+            "desc": "多桌宠、离线语音、IM 机器人与 Android 伴侣协同"
+          }
+        ]
+      },
+      {
         "id": "maple-strike",
         "name": "MapleStrike",
         "group": "opensource",
@@ -473,6 +667,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/maple-strike.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/maple-strike.webp",
         "screenshotAlt": "MapleStrike 竞技场官网首页预览截图",
+        "githubStars": 6,
+        "githubStarUrl": "https://github.com/hongmaple0820/maple-strike/stargazers",
         "accent": "rose",
         "tags": [
           "开源",
@@ -531,6 +727,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/model-atlas.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/model-atlas.webp",
         "screenshotAlt": "ModelAtlas AI 作品盒子官网首页预览截图",
+        "githubStars": null,
+        "githubStarUrl": null,
         "accent": "orange",
         "tags": [
           "在线应用",
@@ -539,8 +737,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         ],
         "stats": [
           {
-            "value": "Live",
-            "label": "站内可玩"
+            "value": "354",
+            "label": "收录作品"
           },
           {
             "value": "Prompt",
@@ -575,8 +773,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "name": "AI Game Vault",
         "group": "online",
         "badge": "Online",
-        "category": "AI Game Collection · 276+ Games",
-        "tagline": "在线 AI 游戏盒子 —— 276 款 AI 创意网页游戏集中收纳，独立域名直达即玩，无需下载安装。",
+        "category": "AI Game Collection · 503+ Games",
+        "tagline": "在线 AI 游戏盒子 —— 503 款 AI 创意网页游戏集中收纳，独立域名直达即玩，无需下载安装。",
         "mono": "ai-game-vault.hongmaple.top · online app",
         "siteLabel": "进入游戏盒子",
         "siteUrl": "https://ai-game-vault.hongmaple.top/",
@@ -585,15 +783,17 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/ai-game-vault.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/ai-game-vault.webp",
         "screenshotAlt": "AI Game Vault 官网首页预览截图",
+        "githubStars": null,
+        "githubStarUrl": null,
         "accent": "violet",
         "tags": [
           "在线应用",
           "AI 游戏",
-          "276+ Games"
+          "503+ Games"
         ],
         "stats": [
           {
-            "value": "276",
+            "value": "503",
             "label": "AI 游戏"
           },
           {
@@ -611,7 +811,7 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         ],
         "features": [
           {
-            "title": "276 款 AI 游戏盒子",
+            "title": "503 款 AI 游戏盒子",
             "desc": "AI 游戏集中收纳于一盒，品类全家桶"
           },
           {
@@ -639,6 +839,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/maplesky.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/maplesky.webp",
         "screenshotAlt": "MapleSky 枫境官网首页预览截图",
+        "githubStars": null,
+        "githubStarUrl": null,
         "accent": "cyan",
         "tags": [
           "在线应用",
@@ -693,6 +895,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/chessverse.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/chessverse.webp",
         "screenshotAlt": "ChessVerse 弈界官网首页预览截图",
+        "githubStars": null,
+        "githubStarUrl": null,
         "accent": "indigo",
         "tags": [
           "在线应用",
@@ -751,6 +955,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/beacon-of-ash.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/beacon-of-ash.webp",
         "screenshotAlt": "Beacon of Ash 灰烬之光 3D 实机截图",
+        "githubStars": null,
+        "githubStarUrl": "https://gitee.com/hongmaple/beacon-of-ash/stargazers",
         "accent": "orange",
         "tags": [
           "3D 游戏",
@@ -806,6 +1012,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/holiday-engine.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/holiday-engine.webp",
         "screenshotAlt": "2027 拼假计算器 Holiday Engine 首页预览截图",
+        "githubStars": null,
+        "githubStarUrl": null,
         "accent": "amber",
         "tags": [
           "在线应用",
@@ -861,6 +1069,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
         "screenshot": "/images/works/ai-news.webp",
         "screenshotUrl": "https://scale-os.hongmaple.top/images/works/ai-news.webp",
         "screenshotAlt": "AI 资讯频道首页预览截图",
+        "githubStars": null,
+        "githubStarUrl": null,
         "accent": "amber",
         "tags": [
           "在线应用",
@@ -959,8 +1169,8 @@ window.__MAPLE_PORTAL_FALLBACK__ = {
       {
         "id": "ai-game-vault",
         "name": "AI Game Vault",
-        "tagline": "276+ 款 AI 创意游戏集中收纳与可分享卡片图鉴。",
-        "taglineEn": "Curated collection of 276+ playable AI web games with shareable cards.",
+        "tagline": "503+ 款 AI 创意游戏集中收纳与可分享卡片图鉴。",
+        "taglineEn": "Curated collection of 503+ playable AI web games with shareable cards.",
         "url": "https://ai-game-vault.hongmaple.top/",
         "displayUrl": "ai-game-vault.hongmaple.top",
         "pluginUrl": null,
