@@ -86,7 +86,7 @@
           theme: 'auto',
           dismissible: false,
           lang,
-          ariaLabel: lang === 'en' ? 'Official site and sponsors' : '主站与首席赞助商轮播',
+          ariaLabel: lang === 'en' ? 'Official site and sponsor partners' : '主站与赞助伙伴轮播',
           slides: builtSlides,
         })
       } else {
