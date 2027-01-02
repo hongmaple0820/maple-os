@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * Portable Subsite Release-Time Master Data & QR Asset Syncer (v2.7, Zero External Dependencies, Node >= 18)
+ * Portable Subsite Release-Time Master Data & QR Asset Syncer (v2.9, Zero External Dependencies, Node >= 18)
  *
  * Designed to run automatically during every subsite's own release / deploy / build pipeline:
  * 1. Fetches latest live snapshot from Dual Master Origins with automatic failover
  *    (`https://hongmaple.top` <-> `https://scale-os.hongmaple.top`):
- *    - JSON: /api/sponsors?surface=subsite, /api/works, /api/friends, /api/announcements
+ *    - JSON: /api/sponsors?surface=subsite, /api/works, /api/friends, /api/announcements, optional /api/theme/skins
+ *    - Theme skins (schemaVersion 3): live /api/theme/skins -> local scale-os fallback -> existing bundled fallback
+ *    - Extension fields (e.g. fenghuPersonas and future schemaVersion >= 3 blocks): local scale-os fallback -> existing bundled fallback
  *    - Binary QRs: /api/assets/wechat-group-qr, /api/assets/knowledge-planet-qr, /api/assets/wechat-public-qr
- * 2. Offline / timeout fallback: reads sibling local `scale-os` directory (if available on build host)
+ * 2. Offline / timeout fallback: reads local `scale-os` directory (if available on build host)
  *    for pre-built `maple-portal-fallback.js` and `public/images/*` assets.
  * 3. Total-outage resilience: preserves existing bundled fallback files and exits 0 with warning,
  *    so master downtime NEVER blocks any subsite release.
@@ -19,9 +21,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
 
 const MASTER_ORIGINS = ['https://hongmaple.top', 'https://scale-os.hongmaple.top']
 const DEFAULT_TIMEOUT_MS = 10000
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const CORE_FALLBACK_KEYS = new Set([
+  'generatedAt',
+  'schemaVersion',
+  'sponsors',
+  'works',
+  'friends',
+  'themeSkins',
+  'announcements',
+])
 
 function parseArgs(argv) {
   const opts = {
@@ -95,7 +108,136 @@ function validateFriends(v) {
   return Boolean(v && typeof v === 'object' && Array.isArray(v.friends) && v.friends.length > 0)
 }
 
-function compactAnnouncementsPayload(raw) {
+export function validateThemeSkins(v) {
+  return Boolean(
+    v &&
+      typeof v === 'object' &&
+      v.bootTable &&
+      typeof v.bootTable === 'object' &&
+      Array.isArray(v.bootTable.solar) &&
+      v.packs &&
+      typeof v.packs === 'object' &&
+      Object.keys(v.packs).length > 0,
+  )
+}
+
+export function validateFenghuPersonas(v) {
+  return Boolean(
+    v &&
+      typeof v === 'object' &&
+      v.siteToPersona &&
+      typeof v.siteToPersona === 'object' &&
+      v.personas &&
+      typeof v.personas === 'object' &&
+      Object.keys(v.personas).length > 0,
+  )
+}
+
+export function normalizeThemeSkinsCandidate(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const candidate = raw.themeSkins || raw.data?.themeSkins || raw.data || raw
+  return validateThemeSkins(candidate) ? candidate : null
+}
+
+export function resolveThemeSkins({ liveRaw = null, localMasterPayload = null, existingPayload = null, origin = '' } = {}) {
+  const fromLive = normalizeThemeSkinsCandidate(liveRaw)
+  if (fromLive) {
+    return {
+      themeSkins: fromLive,
+      schemaVersion: Math.max(3, Number(liveRaw?.schemaVersion) || 3),
+      source: origin ? `live@${origin}` : 'live',
+    }
+  }
+  const fromLocalMaster = normalizeThemeSkinsCandidate(localMasterPayload)
+  if (fromLocalMaster) {
+    return {
+      themeSkins: fromLocalMaster,
+      schemaVersion: Math.max(3, Number(localMasterPayload?.schemaVersion) || 3),
+      source: 'local-master-copy',
+    }
+  }
+  const fromExisting = normalizeThemeSkinsCandidate(existingPayload)
+  if (fromExisting) {
+    return {
+      themeSkins: fromExisting,
+      schemaVersion: Math.max(3, Number(existingPayload?.schemaVersion) || 3),
+      source: 'preserved-existing',
+    }
+  }
+  return {
+    themeSkins: null,
+    schemaVersion: 2,
+    source: 'none',
+  }
+}
+
+export function resolveExtensionFields({ localMasterPayload = null, existingPayload = null } = {}) {
+  const extensions = {}
+  const sources = {}
+  let maxSchemaVersion = 2
+
+  const collectFrom = (payload, sourceLabel) => {
+    if (!payload || typeof payload !== 'object') return
+    const sv = Number(payload.schemaVersion)
+    if (Number.isFinite(sv) && sv > maxSchemaVersion) maxSchemaVersion = sv
+    for (const [key, val] of Object.entries(payload)) {
+      if (CORE_FALLBACK_KEYS.has(key) || val == null) continue
+      if (key === 'fenghuPersonas' && !validateFenghuPersonas(val)) continue
+      if (!(key in extensions)) {
+        extensions[key] = val
+        sources[key] = sourceLabel
+      }
+    }
+  }
+
+  // Priority: local scale-os master copy -> existing bundled fallback
+  collectFrom(localMasterPayload, 'local-master-copy')
+  collectFrom(existingPayload, 'preserved-existing')
+
+  const keys = Object.keys(extensions)
+  return {
+    extensions,
+    sources,
+    keys,
+    schemaVersion: keys.length > 0 ? Math.max(3, maxSchemaVersion) : maxSchemaVersion,
+  }
+}
+
+export function buildSyncedFallbackPayload({
+  generatedAt = new Date().toISOString(),
+  sponsors,
+  works,
+  friends,
+  announcements,
+  themeSkinsResult = null,
+  extensionResult = null,
+}) {
+  const hasThemeSkins = Boolean(themeSkinsResult?.themeSkins)
+  const extEntries = extensionResult?.extensions && typeof extensionResult.extensions === 'object'
+    ? Object.entries(extensionResult.extensions).filter(([k, v]) => !CORE_FALLBACK_KEYS.has(k) && v != null)
+    : []
+  const schemaVersion = Math.max(
+    hasThemeSkins ? Math.max(3, Number(themeSkinsResult.schemaVersion) || 3) : 2,
+    extEntries.length > 0 ? Math.max(3, Number(extensionResult?.schemaVersion) || 3) : 2,
+  )
+  const payload = {
+    generatedAt,
+    schemaVersion,
+    sponsors,
+    works,
+    friends,
+  }
+  if (hasThemeSkins) {
+    payload.themeSkins = themeSkinsResult.themeSkins
+  }
+  for (const [key, val] of extEntries) {
+    payload[key] = val
+  }
+  payload.announcements = announcements
+  return payload
+}
+
+export function compactAnnouncementsPayload(raw) {
   const arr = raw?.data?.announcements || raw?.announcements || []
   if (!Array.isArray(arr)) return { data: { announcements: [], categoryCounts: {} } }
   const items = arr
@@ -123,6 +265,7 @@ function compactAnnouncementsPayload(raw) {
 function detectLocalMaster(explicit) {
   const candidates = [
     explicit,
+    path.resolve(HERE, '../..'),
     path.resolve(process.cwd(), '../scale-os'),
     path.resolve(process.cwd(), '../../scale-os'),
   ].filter(Boolean)
@@ -132,7 +275,7 @@ function detectLocalMaster(explicit) {
   return null
 }
 
-function extractFallbackJsonFromJs(jsPath) {
+export function extractFallbackJsonFromJs(jsPath) {
   try {
     const code = fs.readFileSync(jsPath, 'utf8')
     const sandbox = { window: {} }
@@ -141,6 +284,16 @@ function extractFallbackJsonFromJs(jsPath) {
   } catch {
     return null
   }
+}
+
+export function renderFallbackJs(origin, payload) {
+  const extraKeys = Object.keys(payload).filter(
+    (k) => !['generatedAt', 'schemaVersion', 'sponsors', 'works', 'friends', 'announcements'].includes(k),
+  )
+  const fieldsLabel = extraKeys.length
+    ? `sponsors + works + friends + ${extraKeys.join(' + ')} + compact public announcements`
+    : 'sponsors + works + friends + compact public announcements'
+  return `/* Auto-synced single-copy offline fallback from ${origin} (${payload.generatedAt}) */\n/* Shared data: ${fieldsLabel} */\nwindow.__MAPLE_PORTAL_FALLBACK__ = ${JSON.stringify(payload, null, 2)};\n`
 }
 
 async function main() {
@@ -163,45 +316,70 @@ async function main() {
   if (jsonOutPath) fs.mkdirSync(path.dirname(jsonOutPath), { recursive: true })
   for (const d of uniqueQrDirs) fs.mkdirSync(d, { recursive: true })
 
+  const existingFallbackPath = dataDir ? path.join(dataDir, 'maple-portal-fallback.js') : null
+  const existingPayload = existingFallbackPath && fs.existsSync(existingFallbackPath)
+    ? extractFallbackJsonFromJs(existingFallbackPath)
+    : null
+  const localFallbackPath = localMaster && path.join(localMaster, 'scripts/federation/maple-portal-fallback.js')
+  const localMasterPayload = localFallbackPath && fs.existsSync(localFallbackPath)
+    ? extractFallbackJsonFromJs(localFallbackPath)
+    : null
+
   const summary = {
     masters,
     activeMaster: null,
     data: 'preserved',
+    themeSkins: 'preserved',
+    extensions: {},
     jsonOut: jsonOutPath ? 'preserved' : 'disabled',
     dataClient: 'preserved',
     qrs: {},
     warnings: [],
   }
 
-  // 1. Sync JSON fallback snapshot with dual-master failover (sponsors + works + friends + compact announcements)
+  // 1. Sync JSON fallback snapshot with dual-master failover (sponsors + works + friends + themeSkins + extensions + compact announcements)
   let resolvedPayload = null
   let lastLiveErr = null
   for (const origin of masters) {
     try {
-      const [sponsors, works, friends, announcementsRaw] = await Promise.all([
+      const [sponsors, works, friends, announcementsRaw, themeSkinsRaw] = await Promise.all([
         fetchJson(`${origin}/api/sponsors?surface=subsite`, opts.timeoutMs),
         fetchJson(`${origin}/api/works?group=all`, opts.timeoutMs),
         fetchJson(`${origin}/api/friends?category=all`, opts.timeoutMs),
         fetchJson(`${origin}/api/announcements`, opts.timeoutMs).catch(() => null),
+        fetchJson(`${origin}/api/theme/skins`, Math.min(opts.timeoutMs, 4000)).catch(() => null),
       ])
       if (!validateSponsors(sponsors) || !validateWorks(works) || !validateFriends(friends)) {
         throw new Error(`schema validation failed on ${origin}`)
       }
       const announcements = compactAnnouncementsPayload(announcementsRaw)
-      resolvedPayload = {
+      const themeSkinsResult = resolveThemeSkins({
+        liveRaw: themeSkinsRaw,
+        localMasterPayload,
+        existingPayload,
+        origin,
+      })
+      const extensionResult = resolveExtensionFields({
+        localMasterPayload,
+        existingPayload,
+      })
+      resolvedPayload = buildSyncedFallbackPayload({
         generatedAt: new Date().toISOString(),
-        schemaVersion: 2,
         sponsors,
         works,
         friends,
         announcements,
-      }
+        themeSkinsResult,
+        extensionResult,
+      })
       summary.activeMaster = origin
+      summary.themeSkins = themeSkinsResult.source
+      summary.extensions = extensionResult.sources
       if (dataDir) {
-        const js = `/* Auto-synced single-copy offline fallback from ${origin} (${resolvedPayload.generatedAt}) */\n/* Shared data: sponsors + works + friends + compact public announcements */\nwindow.__MAPLE_PORTAL_FALLBACK__ = ${JSON.stringify(resolvedPayload, null, 2)};\n`
+        const js = renderFallbackJs(origin, resolvedPayload)
         fs.writeFileSync(path.join(dataDir, 'maple-portal-fallback.js'), js, 'utf8')
       }
-      summary.data = `live@${origin} (works=${works.works.length}, sponsors=${sponsors.sponsors.length}, friends=${friends.friends.length}, announcements=${announcements.data.announcements.length})`
+      summary.data = `live@${origin} (schema=v${resolvedPayload.schemaVersion}, works=${works.works.length}, sponsors=${sponsors.sponsors.length}, friends=${friends.friends.length}, announcements=${announcements.data.announcements.length}, themeSkins=${themeSkinsResult.source}${extensionResult.keys.length ? `, extensions=${extensionResult.keys.join(',')}` : ''})`
       break
     } catch (err) {
       lastLiveErr = err
@@ -210,13 +388,16 @@ async function main() {
   }
 
   if (!resolvedPayload) {
-    const localFallback = localMaster && path.join(localMaster, 'scripts/federation/maple-portal-fallback.js')
-    if (localFallback && fs.existsSync(localFallback)) {
-      if (dataDir) fs.copyFileSync(localFallback, path.join(dataDir, 'maple-portal-fallback.js'))
-      resolvedPayload = extractFallbackJsonFromJs(localFallback)
+    if (localFallbackPath && fs.existsSync(localFallbackPath)) {
+      if (dataDir) fs.copyFileSync(localFallbackPath, path.join(dataDir, 'maple-portal-fallback.js'))
+      resolvedPayload = localMasterPayload || extractFallbackJsonFromJs(localFallbackPath)
       summary.data = 'local-master-copy'
-    } else if (dataDir && fs.existsSync(path.join(dataDir, 'maple-portal-fallback.js'))) {
-      resolvedPayload = extractFallbackJsonFromJs(path.join(dataDir, 'maple-portal-fallback.js'))
+      summary.themeSkins = normalizeThemeSkinsCandidate(resolvedPayload) ? 'local-master-copy' : 'none'
+      summary.extensions = resolveExtensionFields({ localMasterPayload: resolvedPayload }).sources
+    } else if (existingPayload) {
+      resolvedPayload = existingPayload
+      summary.themeSkins = normalizeThemeSkinsCandidate(resolvedPayload) ? 'preserved-existing' : 'none'
+      summary.extensions = resolveExtensionFields({ existingPayload: resolvedPayload }).sources
     } else if (opts.strict && lastLiveErr) {
       throw lastLiveErr
     }
@@ -297,7 +478,21 @@ async function main() {
   console.log('[sync-master-bundle]', JSON.stringify(summary, null, 2))
 }
 
-main().catch((err) => {
-  console.error('[sync-master-bundle] FAILED:', err.message)
-  process.exit(1)
-})
+function isDirectRun() {
+  if (!process.argv[1]) return false
+  try {
+    return (
+      fs.realpathSync(path.resolve(process.argv[1])).toLowerCase() ===
+      fs.realpathSync(fileURLToPath(import.meta.url)).toLowerCase()
+    )
+  } catch {
+    return false
+  }
+}
+
+if (isDirectRun()) {
+  main().catch((err) => {
+    console.error('[sync-master-bundle] FAILED:', err.message)
+    process.exit(1)
+  })
+}
